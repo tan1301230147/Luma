@@ -1,0 +1,203 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import '../../domain/provider/vault.dart';
+import '../agent/problem.dart';
+import 'mcp_client.dart';
+import 'mcp_server.dart';
+
+export 'mcp_server.dart';
+
+class McpApproval {
+  final String serverName, url, toolName, arguments;
+  final Future<void> cancelled;
+  const McpApproval(
+    this.serverName,
+    this.url,
+    this.toolName,
+    this.arguments,
+    this.cancelled,
+  );
+}
+
+typedef McpConsent = Future<bool> Function(McpApproval request);
+
+class McpService extends ChangeNotifier {
+  static final instance = McpService();
+  Vault? _vault;
+  List<McpServer> _servers = const [];
+  List<McpServer> get servers => _servers;
+  bool _busy = false;
+  bool get busy => _busy;
+  bool _loadFailed = false;
+  bool get loadFailed => _loadFailed;
+  String? _revoking;
+  bool _permitted(McpServer server) =>
+      server.id != _revoking && servers.contains(server);
+
+  Future<void> load(Vault vault) async {
+    _vault = vault;
+    _servers = const [];
+    _busy = true;
+    notifyListeners();
+    try {
+      final raw = await vault.read('mcp');
+      if (!identical(_vault, vault)) return;
+      if (raw != null) {
+        if (raw['version'] != 1) throw const FormatException();
+        _servers = _checked([
+          for (final entry in raw['servers']) McpServer.fromJson(entry),
+        ]);
+      }
+      _loadFailed = false;
+    } catch (_) {
+      if (identical(_vault, vault)) _loadFailed = true;
+    } finally {
+      if (identical(_vault, vault)) {
+        _busy = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> retry() => load(_vault!);
+
+  List<McpServer> _checked(List<McpServer> next) {
+    final ids = <String>{};
+    for (final server in next) {
+      server.validate();
+      if (!ids.add(server.id) || server.tools.any((t) => !ids.add(t.id))) {
+        throw const FormatException('MCP 标识重复');
+      }
+    }
+    return List.unmodifiable(next);
+  }
+
+  Future<void> put(McpServer item) => _save(item.id, [
+    for (final s in servers)
+      if (s.id != item.id) s else item,
+    if (!servers.any((s) => s.id == item.id)) item,
+  ]);
+
+  Future<void> remove(String id) => _save(id, [
+    for (final server in servers)
+      if (server.id != id) server,
+  ]);
+
+  Future<void> _save(String id, List<McpServer> next) async {
+    if (_busy || _vault == null || _loadFailed) {
+      throw const Problem('请先重新载入 MCP 配置', code: 'mcp');
+    }
+    final vault = _vault!;
+    final checked = _checked(next);
+    _busy = true;
+    _revoking = id;
+    notifyListeners();
+    try {
+      await vault.save('mcp', {
+        'version': 1,
+        'servers': checked.map((s) => s.toJson()).toList(),
+      });
+      if (identical(vault, _vault)) _servers = checked;
+    } catch (_) {
+      throw const Problem('无法保存 MCP 配置，原设置未变更', code: 'mcp');
+    } finally {
+      if (identical(vault, _vault)) {
+        _revoking = null;
+        _busy = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  McpSession forChat({
+    required List<String> serverIds,
+    required List<String> toolIds,
+    required McpConsent onApproval,
+  }) {
+    return McpSession._(this, onApproval, {
+      for (final server in servers)
+        if (server.enabled &&
+            _permitted(server) &&
+            serverIds.contains(server.id))
+          for (final tool in server.tools)
+            if (!tool.blocked && toolIds.contains(tool.id))
+              tool.alias: (server, tool),
+    });
+  }
+}
+
+class McpSession {
+  final McpService _service;
+  final McpConsent _consent;
+  final Map<String, (McpServer, McpTool)> _allowed;
+  final _stopped = Completer<void>();
+  McpClient? _active;
+  bool _pending = false;
+
+  McpSession._(this._service, this._consent, this._allowed);
+
+  List<Json> get mcpTools => [
+    if (!_stopped.isCompleted)
+      for (final (server, tool) in _allowed.values)
+        if (_service._permitted(server))
+          {
+            'type': 'function',
+            'name': tool.alias,
+            'description': '${tool.name} · ${tool.description}',
+            'inputSchema': tool.inputSchema,
+          },
+  ];
+
+  void stop({bool notify = true}) {
+    if (!_stopped.isCompleted) _stopped.complete();
+    _active?.cancel(notify: notify);
+  }
+
+  Future<String> callMcp(String name, Json args) async {
+    final pair = _allowed[name];
+    if (_stopped.isCompleted) throw mcpCancelled;
+    if (_pending || pair == null || !_service._permitted(pair.$1)) {
+      throw const Problem('此助手无权使用该 MCP 工具', code: 'mcp_denied');
+    }
+    final (server, tool) = pair;
+    final input = jsonEncode(args);
+    if (input.length > 32768) throw const Problem('MCP 工具参数过长', code: 'mcp');
+    void revoke() {
+      if (!_service._permitted(server)) stop(notify: false);
+    }
+
+    _pending = true;
+    _service.addListener(revoke);
+    try {
+      final allowed = await Future.any([
+        _consent(
+          McpApproval(
+            server.name,
+            server.url,
+            tool.name,
+            input,
+            _stopped.future,
+          ),
+        ),
+        _stopped.future.then((_) => false),
+      ]);
+      if (_stopped.isCompleted || !_service._permitted(server)) {
+        throw mcpCancelled;
+      }
+      if (!allowed) throw const Problem('已拒绝本次 MCP 工具调用', code: 'mcp_denied');
+      final client = _active = McpClient(server);
+      final output = await client.call(tool, jsonDecode(input));
+      if (_stopped.isCompleted || !_service._permitted(server)) {
+        throw mcpCancelled;
+      }
+      return output;
+    } finally {
+      _service.removeListener(revoke);
+      _pending = false;
+      _active = null;
+    }
+  }
+}

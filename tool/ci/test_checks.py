@@ -31,6 +31,16 @@ def results(*jobs, release="true"):
 class GateTests(unittest.TestCase):
     full = ("docs", "ci", "rust", "flutter")
 
+    def test_missing_readme_image_fails_public_docs_check(self):
+        with TemporaryDirectory() as folder:
+            subprocess.run(["git", "init", "-q"], cwd=folder, timeout=20, check=True)
+            Path(folder, "README.md").write_text('<img src="screenshots/chat.png" width="31%">', encoding="utf-8")
+            subprocess.run(["git", "add", "README.md"], cwd=folder, timeout=20, check=True)
+            result = subprocess.run([sys.executable, str(SCRIPT), "docs"], cwd=folder,
+                                    capture_output=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"screenshots/chat.png", result.stderr)
+
     def test_release_only_after_complete_regression(self):
         self.assertTrue(check_gate(results(*self.full)))
         for jobs in [("docs",), ("rust", "flutter"), self.full]:

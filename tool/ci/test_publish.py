@@ -27,6 +27,16 @@ PACKAGES = {
 }
 
 
+class ReleaseNotesTest(unittest.TestCase):
+    def test_upgrade_notice_and_complete_downloads_for_v2(self):
+        notes = publish.release_notes(REPO, "v2.0.0+123", SHA, "Luma 2", "2.0.0")
+        for topic in ("v2", "不迁移", "重新导入", "API Key", "Claude", "Gemini", "附件"):
+            self.assertIn(topic, notes)
+        self.assertNotIn("1.3.0", notes)
+        urls = re.findall(r"/releases/download/v2\.0\.0%2B123/([^)]+)\)", notes)
+        self.assertCountEqual(urls, PACKAGES | {CHECKS})
+
+
 class PublishTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))

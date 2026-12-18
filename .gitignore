@@ -47,6 +47,12 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 .lab/
+# Local design and implementation notes belong to a private repository.
+/docs/
+/core/AGENTS.md
+/lib/AGENTS.md
+/test/AGENTS.md
+/tool/AGENTS.md
 .signing/
 core/target/
 *.log
@@ -62,6 +68,8 @@ android/app/src/main/jniLibs/
 /out/
 /android/local.properties
 /android/app/.cxx/
+/android/.kotlin/
+/android/build/
 /tool/probe.dart
 config.json
 row-*.json

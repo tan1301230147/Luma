@@ -29,7 +29,7 @@ typedef StreamProducerFactory = BlockingStreamProducer Function(
 /// Each credit reserves [maxEventBytes], so outstanding data never exceeds
 /// [credits] items or 8 MiB. Terminal messages do not consume credits.
 ///
-/// Uses a POSIX pipe on the binding's Android/iOS targets (also Linux/macOS).
+/// Luma desktop adaptation: use a binary CRT pipe on Windows and POSIX elsewhere.
 /// Unlike a ReceivePort, the pipe can wake a synchronous native callback while
 /// the worker isolate's event loop is blocked.
 class StreamBridge {
@@ -286,23 +286,36 @@ class _CreditPipe {
   final int writeFd;
 
   static final DynamicLibrary _lib = Platform.isWindows
-      ? throw UnsupportedError('StreamBridge requires POSIX pipes')
+      ? DynamicLibrary.open('ucrtbase.dll')
       : DynamicLibrary.process();
-  static final _pipe = _lib.lookupFunction<Int32 Function(Pointer<Int32>),
+  // Binary, non-inheritable. Both isolates use the same process-wide UCRT.
+  static final _windowsPipe = _lib.lookupFunction<
+      Int32 Function(Pointer<Int32>, Uint32, Int32),
+      int Function(Pointer<Int32>, int, int)>('_pipe');
+  static int _pipe(Pointer<Int32> fds) => Platform.isWindows
+      ? _windowsPipe(fds, 4096, 0x8000 | 0x0080)
+      : _unixPipe(fds);
+  static final _unixPipe = _lib.lookupFunction<Int32 Function(Pointer<Int32>),
       int Function(Pointer<Int32>)>('pipe');
-  static final _read = _lib.lookupFunction<
+  static final _read = Platform.isWindows
+      ? _lib.lookupFunction<Int32 Function(Int32, Pointer<Uint8>, Uint32),
+          int Function(int, Pointer<Uint8>, int)>('_read')
+      : _lib.lookupFunction<
       IntPtr Function(Int32, Pointer<Uint8>, IntPtr),
       int Function(int, Pointer<Uint8>, int)>('read');
-  static final _write = _lib.lookupFunction<
+  static final _write = Platform.isWindows
+      ? _lib.lookupFunction<Int32 Function(Int32, Pointer<Uint8>, Uint32),
+          int Function(int, Pointer<Uint8>, int)>('_write')
+      : _lib.lookupFunction<
       IntPtr Function(Int32, Pointer<Uint8>, IntPtr),
       int Function(int, Pointer<Uint8>, int)>('write');
   static final _close =
-      _lib.lookupFunction<Int32 Function(Int32), int Function(int)>('close');
+      _lib.lookupFunction<Int32 Function(Int32), int Function(int)>(Platform.isWindows ? '_close' : 'close');
   static final _errno =
       _lib.lookupFunction<Pointer<Int32> Function(), Pointer<Int32> Function()>(
     Platform.isMacOS || Platform.isIOS
         ? '__error'
-        : (Platform.isAndroid ? '__errno' : '__errno_location'),
+        : (Platform.isAndroid ? '__errno' : Platform.isWindows ? '_errno' : '__errno_location'),
   );
 
   static _CreditPipe create() {

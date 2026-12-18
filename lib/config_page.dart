@@ -1,10 +1,12 @@
-import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
+
 import 'data.dart';
+import 'features/settings/config_document.dart';
+import 'features/settings/config_editor.dart';
 import 'file_vault.dart';
 import 'style.dart';
 
-class ConfigPage extends StatelessWidget {
+class ConfigPage extends StatefulWidget {
   final Book Function() read;
   final Future<void> Function(Book) commit;
   final Vault vault;
@@ -16,77 +18,145 @@ class ConfigPage extends StatelessWidget {
     required this.useFilePicker,
     super.key,
   });
-  Future<void> load(BuildContext context) async {
+
+  @override
+  State<ConfigPage> createState() => _ConfigPageState();
+}
+
+class _ConfigPageState extends State<ConfigPage> {
+  static const previous = 'config_previous';
+  bool busy = false;
+
+  Future<bool> apply(
+    BuildContext page,
+    Book book, {
+    bool restore = false,
+  }) async {
+    final accepted = await confirm(
+      page,
+      restore ? '恢复上次配置？' : '应用配置？',
+      '将载入 ${book.items.length} 个供应商，当前供应商切换到 ${Uri.parse(book.active.url).authority}。请确认所有供应商地址可信。仅保留一份旧配置，包含明文密钥。',
+      restore ? '恢复' : '应用',
+    );
+    if (!accepted || !page.mounted) return false;
+    final current = widget.read().toJson();
+    parseConfig(current);
+    Json? prior;
     try {
-      final raw = useFilePicker
-          ? await Vault.channel.invokeMethod<String>('importConfig')
-          : await (vault as FileVault).file('gateway').readAsString();
-      if (raw == null || !context.mounted) return;
-      final book = parseConfig(jsonDecode(raw));
-      if (!await confirm(
-        context,
-        '应用配置？',
-        '将载入 ${book.items.length} 个供应商，当前供应商切换到 ${Uri.parse(book.active.url).authority}。请确认文件来源和所有供应商地址可信。',
-        '应用',
-      )) {
-        return;
-      }
-      await commit(book);
-      if (context.mounted && identical(book, read())) toast(context, '配置已载入');
+      final raw = await widget.vault.read(previous);
+      if (raw != null) prior = parseConfig(raw).toJson();
+    } on FormatException {
+      // A damaged recovery file can be replaced by the valid current book.
+      // I/O failures still abort before touching the active configuration.
+      prior = null;
+    }
+    await widget.vault.save(previous, current);
+    try {
+      await widget.commit(book);
+      // A commit can report an error to the host without rethrowing.
+      if (!identical(widget.read(), book)) throw StateError('配置未应用');
     } catch (_) {
-      if (context.mounted) toast(context, '无法读取配置，请检查 JSON 格式、模型与供应商地址');
+      if (prior != null) await widget.vault.save(previous, prior);
+      rethrow;
+    }
+    if (page.mounted) toast(page, restore ? '已恢复上次配置' : '配置已载入');
+    return true;
+  }
+
+  Future<void> load({bool restore = false}) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final Book book;
+      if (restore) {
+        final raw = await widget.vault.read(previous);
+        if (!mounted) return;
+        if (raw == null) return toast(context, '暂无可恢复的配置');
+        book = parseConfig(raw);
+      } else {
+        final raw = widget.useFilePicker
+            ? await Vault.channel.invokeMethod<String>('importConfig')
+            : await (widget.vault as FileVault).file('gateway').readAsString();
+        if (raw == null) return;
+        book = checkConfigText(raw);
+      }
+      if (mounted) await apply(context, book, restore: restore);
+    } on ConfigIssue catch (issue) {
+      if (mounted) toast(context, issue.message);
+    } catch (_) {
+      if (mounted) toast(context, '无法读取或保存配置，当前设置未更改');
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
-  Future<void> export(BuildContext context) async {
+  Future<void> export() async {
+    if (busy) return;
+    setState(() => busy = true);
     try {
       final ok = await Vault.channel.invokeMethod<bool>('exportConfig', {
-        'json': const JsonEncoder.withIndent('  ').convert(read().toJson()),
+        'json': configEncoder.convert(widget.read().toJson()),
       });
-      if (ok == true && context.mounted) toast(context, '已导出配置');
+      if (ok == true && mounted) toast(context, '已导出配置');
     } catch (_) {
-      if (context.mounted) toast(context, '导出失败');
+      if (mounted) toast(context, '导出失败');
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => ReadingPage('配置文件', [
-    const SizedBox(height: 18),
-    Text('config.json', style: context.strong.copyWith(fontSize: 20)),
-    const SizedBox(height: 12),
-    Text(
-      useFilePicker
-          ? '先导出配置，用文本编辑器修改后再导入。'
-          : '用文本编辑器修改下方文件，保存后点「重新加载」或重启 Luma。',
-      style: const TextStyle(height: 1.6),
-    ),
-    if (!useFilePicker && vault is FileVault) ...[
-      const SizedBox(height: 12),
-      SelectableText((vault as FileVault).file('gateway').path),
-    ],
-    const SizedBox(height: 16),
-    const Text('文件包含明文 API Key，请勿分享或提交到 Git。', style: TextStyle(height: 1.6)),
-    const SizedBox(height: 24),
-    FilledButton.icon(
-      onPressed: () => load(context),
-      icon: Icon(
-        useFilePicker ? Icons.file_upload_outlined : Icons.refresh_rounded,
-      ),
-      label: Text(useFilePicker ? '导入配置' : '重新加载'),
-    ),
-    if (useFilePicker) ...[
-      const SizedBox(height: 12),
-      OutlinedButton.icon(
-        onPressed: () => export(context),
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(48, 52),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(17),
-          ),
+  Widget build(BuildContext context) {
+    final picker = widget.useFilePicker;
+    return PopScope(
+      canPop: !busy,
+      child: ReadingPage('配置文件', [
+        Text('config.json', style: context.strong.copyWith(fontSize: 20)),
+        const SizedBox(height: 12),
+        Text('当前配置与上次配置均包含明文 API Key。请勿分享或提交到 Git。', style: context.small),
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          onPressed: busy
+              ? null
+              : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ConfigEditor(widget.read(), apply),
+                  ),
+                ),
+          icon: const Icon(Icons.edit_note_rounded),
+          label: const Text('编辑 JSON'),
         ),
-        icon: const Icon(Icons.file_download_outlined),
-        label: const Text('导出配置'),
-      ),
-    ],
-  ]);
+        const SizedBox(height: 16),
+        Group([
+          ListTile(
+            leading: Icon(
+              picker ? Icons.file_upload_outlined : Icons.refresh_rounded,
+            ),
+            title: Text(picker ? '导入配置' : '重新加载'),
+            onTap: busy ? null : () => load(),
+          ),
+          if (picker)
+            ListTile(
+              leading: const Icon(Icons.file_download_outlined),
+              title: const Text('导出配置'),
+              subtitle: Text('仅导出供应商与模型设置', style: context.small),
+              onTap: busy ? null : export,
+            ),
+          ListTile(
+            leading: const Icon(Icons.restore_rounded),
+            title: const Text('恢复上次配置'),
+            subtitle: Text('恢复编辑或载入前的设置，不影响对话', style: context.small),
+            onTap: busy ? null : () => load(restore: true),
+          ),
+        ]),
+        if (!picker && widget.vault is FileVault) ...[
+          const SizedBox(height: 20),
+          Text('用文本编辑器修改后，点「重新加载」。', style: context.small),
+          const SizedBox(height: 8),
+          SelectableText((widget.vault as FileVault).file('gateway').path),
+        ],
+      ]),
+    );
+  }
 }

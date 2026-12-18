@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/file_vault.dart';
+import 'protocols/synthetic_api.dart';
 import 'package:luma_agent/agent.dart';
 import 'package:luma_agent/meter.dart';
 
@@ -113,7 +114,7 @@ void main() {
           responses: responses,
         );
         final output = StringBuffer();
-        await Agent(ledger).run(
+        await Agent.withApi(SyntheticApi.new, ledger).run(
           g,
           [
             {'role': 'user', 'content': 'test'},

@@ -54,6 +54,16 @@ jobs:
           PLATFORM: linux
           ARCH: x64
         run: bash tool/ci/setup.sh
+      - name: Load host AIMux SDK and bridge
+        if: matrix.job == 'flutter'
+        env:
+          PLATFORM: linux
+          ARCH: x64
+        run: |
+          bash tool/ci/aimux.sh core/target/debug
+          dart --packages=.dart_tool/package_config.json tool/ci/verify_aimux.dart core/target/debug
+          echo "LD_LIBRARY_PATH=$PWD/core/target/debug${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          echo "LUMA_TEST_AIMUX=1" >> "$GITHUB_ENV"
       - id: tests
         name: Run ${{ matrix.job }} checks
         shell: bash
@@ -101,7 +111,7 @@ jobs:
       needs.gate.result == 'success' && needs.gate.outputs.release == 'true'
     name: ${{ matrix.platform }} · ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 55
+    timeout-minutes: ${{ matrix.timeout || 55 }}
     strategy:
       fail-fast: true
       matrix:
@@ -110,11 +120,11 @@ jobs:
           - {platform: android, arch: armeabi-v7a, runner: ubuntu-24.04}
           - {platform: android, arch: x86_64, runner: ubuntu-24.04}
           - {platform: windows, arch: x64, runner: windows-2025}
-          - {platform: windows, arch: arm64, runner: windows-11-arm}
-          - {platform: macos, arch: x64, runner: macos-15-intel}
+          - {platform: windows, arch: arm64, runner: windows-11-arm, timeout: 75}
+          - {platform: macos, arch: x64, runner: macos-15-intel, timeout: 75}
           - {platform: macos, arch: arm64, runner: macos-15}
           - {platform: linux, arch: x64, runner: ubuntu-24.04}
-          - {platform: linux, arch: arm64, runner: ubuntu-24.04-arm}
+          - {platform: linux, arch: arm64, runner: ubuntu-24.04-arm, timeout: 75}
     env:
       PLATFORM: ${{ matrix.platform }}
       ARCH: ${{ matrix.arch }}
@@ -137,6 +147,10 @@ jobs:
       - name: Flutter and Rust
         shell: bash
         run: bash tool/ci/setup.sh
+      - name: Prepare desktop AIMux SDK and bridge
+        if: matrix.platform != 'android'
+        shell: bash
+        run: bash tool/ci/aimux.sh
       - name: Android APK
         if: matrix.platform == 'android'
         run: bash tool/ci/android.sh

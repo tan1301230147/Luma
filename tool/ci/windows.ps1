@@ -7,12 +7,17 @@ cargo build --locked --release --manifest-path core/Cargo.toml --target $target
 flutter build windows --no-pub --release --build-number $env:BUILD_NO
 $bundle = "build/windows/$arch/runner/Release"
 Copy-Item "core/target/$target/release/luma_core.dll" $bundle
+Copy-Item -LiteralPath 'build/aimux/aimux_ffi.dll','build/aimux/aimux_dart.dll' -Destination $bundle
+Copy-Item -LiteralPath 'vendor/aimux/LICENSE' -Destination "$bundle/AIMux-LICENSE"
 Copy-Item LICENSE $bundle
-foreach ($file in 'Luma.exe','luma_core.dll','flutter_windows.dll') {
+foreach ($file in 'Luma.exe','luma_core.dll','flutter_windows.dll',
+                  'aimux_ffi.dll','aimux_dart.dll',
+                  'file_selector_windows_plugin.dll','url_launcher_windows_plugin.dll') {
     $bytes = [IO.File]::ReadAllBytes((Resolve-Path "$bundle/$file"))
     $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes,60) + 4)
     if (($arch -eq 'arm64' -and $machine -ne 0xaa64) -or ($arch -eq 'x64' -and $machine -ne 0x8664)) { throw "Unexpected architecture for $file" }
 }
+dart --packages=.dart_tool/package_config.json tool/ci/verify_aimux.dart $bundle
 Compress-Archive -Path "$bundle/*" -DestinationPath "dist/Luma-Windows-$arch-portable.zip"
 $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (!(Test-Path $compiler)) {

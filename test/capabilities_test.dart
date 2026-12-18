@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/agent.dart';
 import 'package:luma_agent/data.dart';
+import 'protocols/synthetic_api.dart';
 
 Gateway configured(Json changes) => parseConfig({
   'items': [
@@ -23,7 +24,7 @@ Future<Json> capture(Gateway g, {bool test = false}) async {
     );
     await r.response.close();
   });
-  await Agent().run(
+  await Agent.withApi(SyntheticApi.new).run(
     Gateway.from({...g.toJson(), 'url': 'http://127.0.0.1:${server.port}/v1'}),
     [
       {'role': 'user', 'content': 'hello'},

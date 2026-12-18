@@ -3,6 +3,10 @@ set -euo pipefail
 sdk="$RUNNER_TEMP/flutter"
 if [[ "$RUNNER_OS" == Windows ]]; then
   sdk="$(cygpath -u "$RUNNER_TEMP")/flutter"
+  # Keep native plugin symlink targets on the same volume as the checkout.
+  PUB_CACHE="$(cygpath -w "$RUNNER_TEMP/pub-cache")"
+  export PUB_CACHE
+  echo "PUB_CACHE=$PUB_CACHE" >> "$GITHUB_ENV"
   git config --global core.longpaths true
 fi
 git clone --depth 1 --branch 3.50.3 https://github.com/flutter/flutter.git "$sdk"

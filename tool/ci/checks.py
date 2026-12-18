@@ -25,7 +25,9 @@ def check_docs():
             continue
         text = path.read_text(encoding="utf-8")
         print(f"Checking {name}")
-        for link in re.findall(r"\]\(([^)\s]+)\)", text):
+        links = re.findall(r"\]\(([^)\s]+)\)", text)
+        links.extend(re.findall(r"""<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']""", text, re.I))
+        for link in links:
             url = urlsplit(link)
             if url.scheme or url.netloc or not url.path:
                 continue

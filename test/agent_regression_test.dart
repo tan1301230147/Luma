@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/agent.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/file_vault.dart';
+import 'protocols/synthetic_api.dart';
 import 'package:luma_agent/meter.dart';
 
 String event(Json value) => 'data: ${jsonEncode(value)}\n\n';
@@ -50,7 +51,7 @@ void main() {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
     ledger = Ledger(FileVault(dir));
-    final agent = Agent(ledger);
+    final agent = Agent.withApi(SyntheticApi.new, ledger);
     addTearDown(agent.stop);
     requests = [];
     paths = [];

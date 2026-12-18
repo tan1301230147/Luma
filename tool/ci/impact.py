@@ -13,7 +13,8 @@ JOBS = ("docs", "ci", "rust", "flutter")
 # First match per path, union across both sides of the diff. Native changes
 # also run the Flutter suite, which loads the Rust library through FFI.
 RULES = (
-    (("docs/*", "README.md", "AGENTS.md", "*/AGENTS.md", "*/README.md"), ("docs",)),
+    (("docs/*", "screenshots/*.png", "README.md", "AGENTS.md", "*/AGENTS.md", "*/README.md"), ("docs",)),
+    (("tool/ci/aimux.sh", "tool/ci/aimux.lock", "tool/ci/verify_aimux.dart"), ("ci", "flutter")),
     (("tool/ci/*", ".github/workflows/*", "tool/sign.ps1", "build.ps1"), ("ci",)),
     (("core/*", "lib/native_core.dart"), ("rust", "flutter")),
     (("android/*", "windows/*", "macos/*", "linux/*"), ("ci", "flutter")),

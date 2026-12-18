@@ -7,8 +7,21 @@ import 'package:luma_agent/data.dart';
 import 'package:luma_agent/file_vault.dart';
 import 'package:material_ui/material_ui.dart';
 
+class _ConfigVault extends FileVault {
+  _ConfigVault() : super(Directory('app-private'));
+  final data = <String, Object>{};
+
+  @override
+  Future<dynamic> read(String name) async => data[name];
+
+  @override
+  Future<void> save(String name, Object value) async {
+    data[name] = value;
+  }
+}
+
 void main() {
-  final vault = FileVault(Directory('app-private'));
+  final vault = _ConfigVault();
   final path = vault.file('gateway').path;
 
   testWidgets('Android hides the private path and confirms before importing', (
@@ -46,10 +59,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('example.org'), findsOneWidget);
       expect(book, same(original));
+      expect(vault.data, isEmpty);
       await tester.tap(find.text(action));
       await tester.pumpAndSettle();
     }
     expect(book.active.model, 'demo');
+    expect(vault.data['config_previous'], original.toJson());
   });
 
   testWidgets('Desktop shows the editable path and reload action', (

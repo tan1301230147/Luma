@@ -72,10 +72,15 @@ class ImpactTest(unittest.TestCase):
         return jobs, values["release"]
 
     def test_doc_only_push_runs_only_docs(self):
-        commit("docs/构建发布/发布检查.md", "lib/AGENTS.md")
+        commit("screenshots/chat.png", "README.md")
         self.assertEqual(self.run_plan(), (["docs"], "false"))
         self.assertIn("跳过", Path(".git/summary").read_text(encoding="utf-8"))
         self.gh.assert_not_called()
+
+    def test_modifying_the_native_sdk_pipeline_runs_the_host_integration_check(self):
+        for path in ("tool/ci/aimux.sh", "tool/ci/aimux.lock", "tool/ci/verify_aimux.dart"):
+            with self.subTest(path=path):
+                self.assertEqual(set(impact.required_jobs(path)), {"ci", "flutter"})
 
     def test_push_combines_commits_including_rename_and_deletion(self):
         Path("lib/ui.dart").rename("build.ps1")

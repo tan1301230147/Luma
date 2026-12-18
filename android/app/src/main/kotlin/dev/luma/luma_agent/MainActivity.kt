@@ -2,9 +2,13 @@ package dev.luma.luma_agent
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -34,20 +38,23 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "directory" -> result.success(File(noBackupFilesDir, "Luma").absolutePath)
-                    "importConfig", "exportConfig" -> {
+                    "importConfig", "exportConfig", "selectSkillFolder" -> {
                         if (pending != null) {
                             result.error("busy", "File picker active", null)
                             return@setMethodCallHandler
                         }
                         val export = call.method == "exportConfig"
+                        val folder = call.method == "selectSkillFolder"
                         pending = result
                         payload = call.argument<String>("json")
-                        val intent = Intent(if (export) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
-                        intent.addCategory(Intent.CATEGORY_OPENABLE)
-                        intent.type = if (export) "application/json" else "*/*"
-                        if (export) intent.putExtra(Intent.EXTRA_TITLE, "config.json")
+                        val intent = if (folder) Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                        else Intent(if (export) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = if (export) "application/json" else "*/*"
+                            if (export) putExtra(Intent.EXTRA_TITLE, "config.json")
+                        }
                         try {
-                            startActivityForResult(intent, if (export) 7501 else 7502)
+                            startActivityForResult(intent, if (folder) 7503 else if (export) 7501 else 7502)
                         } catch (_: Exception) {
                             pending = null
                             payload = null
@@ -61,7 +68,7 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Android file picker callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != 7501 && requestCode != 7502) {
+        if (requestCode !in 7501..7503) {
             super.onActivityResult(requestCode, resultCode, data)
             return
         }
@@ -80,6 +87,8 @@ class MainActivity : FlutterActivity() {
                 val value: Any = if (requestCode == 7501) {
                     contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text!!.toByteArray()) }
                     true
+                } else if (requestCode == 7503) {
+                    readSkillFolder(uri)
                 } else {
                     contentResolver.openInputStream(uri)!!.bufferedReader().use { reader ->
                         val output = StringBuilder()
@@ -98,6 +107,52 @@ class MainActivity : FlutterActivity() {
                 runOnUiThread { reply.error("file", "Cannot access file", null) }
             }
         }
+    }
+
+    // Read only the user-selected SAF tree. No persistent grant or filesystem path is needed.
+    private fun readSkillFolder(tree: Uri): Map<String, ByteArray> {
+        val files = mutableMapOf<String, ByteArray>()
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+        val textTypes = setOf("md", "txt", "csv", "json", "yaml", "yml")
+        val buffer = ByteArray(8192)
+        var visited = 0
+        var size = 0
+        fun visit(id: String, prefix: String, depth: Int) {
+            require(depth <= 12)
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
+            requireNotNull(contentResolver.query(children, columns, null, null, null)).use { cursor ->
+                while (cursor.moveToNext()) {
+                    require(++visited <= 4096)
+                    val child = cursor.getString(0)
+                    val name = cursor.getString(1)
+                    require(name.isNotEmpty() && name != ".." && '/' !in name && '\\' !in name)
+                    if (name.startsWith('.')) continue
+                    val path = prefix + name
+                    require(path.length <= 512)
+                    if (cursor.getString(2) == Document.MIME_TYPE_DIR) {
+                        if (name != "scripts" && name != "assets") visit(child, "$path/", depth + 1)
+                        continue
+                    }
+                    if (name != "SKILL.md" && !("/references/" in "/$path" &&
+                            name.substringAfterLast('.', "").lowercase() in textTypes)) continue
+                    require(files.size < 128 && path !in files)
+                    val uri = DocumentsContract.buildDocumentUriUsingTree(tree, child)
+                    requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                        val out = ByteArrayOutputStream()
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            size += n
+                            require(n > 0 && out.size() + n <= 128 * 1024 && size <= 2 * 1024 * 1024)
+                            out.write(buffer, 0, n)
+                        }
+                        files[path] = out.toByteArray()
+                    }
+                }
+            }
+        }
+        visit(DocumentsContract.getTreeDocumentId(tree), "", 0)
+        return files
     }
 
     override fun onDestroy() {

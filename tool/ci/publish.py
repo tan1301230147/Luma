@@ -42,17 +42,29 @@ def check_tag(repo, tag, commit, required=False):
 def release_notes(repo, tag, commit, title, version):
     base = f"https://github.com/{repo}/releases/download/{quote(tag)}/"
     lines = [f"## {title}", ""]
-    if version == "1.4.0":
+    if version == "2.0.0":
+        lines.extend([
+            "- Android 和桌面端统一使用 AIMux。新增 Claude Messages 和 Gemini API，可按模型能力发送图片和文件附件。",
+            "- 重新生成时保留旧回答，可切换版本、从历史问题创建分支或导出 Markdown。",
+            "- 支持临时对话、助手预设、技能和远程 MCP 工具。长文可按目录跳读，选中内容继续追问。",
+            "- 修复缓存命中量分批返回时可能高估费用的问题。统计按新增输入、缓存命中、输出和总额展示，实报总额优先。",
+            "",
+        ])
+    elif version == "1.4.0":
         lines.extend([
             "- 在供应商页面管理模型，按模型选择推理档位。Astra 新增持续推理模式。",
             "- 新增 API 联网工具开关，实际可用性取决于所选供应商和模型。",
             "- 桌面端采用竖屏窗口布局。侧边栏可前往 GitHub 点 Star，关于页面可查看版本或反馈问题。",
             "",
         ])
-    lines.extend([
-        "**升级提示**　1.3.0 起使用明文 JSON，不迁移 1.2.x 的加密数据。请先备份重要资料，勿分享含 API Key 的配置文件。",
-        "", "| 系统 | 下载 |", "| --- | --- |",
-    ])
+    if version.startswith("2."):
+        lines.extend([
+            "**从 1.x 升级前请先备份重要资料。** Luma 2 使用独立的 `v2` 数据目录，保留旧文件，不迁移历史会话。",
+            "请重新导入配置或手动设置供应商。导入前核对供应商地址、API Key 等敏感字段，勿分享明文配置。",
+        ])
+    else:
+        lines.append("**升级提示**　1.3.0 起使用明文 JSON，不迁移 1.2.x 的加密数据。请先备份重要资料，勿分享含 API Key 的配置文件。")
+    lines.extend(["", "| 系统 | 下载 |", "| --- | --- |"])
     for platform, files in PLATFORMS.items():
         links = [f"[{label}]({base}Luma-{platform}-{suffix})" for label, suffix in files]
         lines.append(f"| {platform} | " + " · ".join(links) + " |")

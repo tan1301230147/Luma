@@ -1,0 +1,83 @@
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../project_links.dart';
+import '../../style.dart';
+
+class AboutLuma extends StatelessWidget {
+  const AboutLuma({super.key});
+  @override
+  Widget build(BuildContext context) => ReadingPage('关于 Luma', [
+    const SizedBox(height: 24),
+    const Center(child: Mark(76)),
+    const SizedBox(height: 14),
+    Center(
+      child: Text(
+        'Luma',
+        style: context.strong.copyWith(
+          fontSize: 28,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    ),
+    Center(
+      child: Text(
+        '2.0.0  ·  ${Platform.operatingSystem}',
+        style: context.small,
+      ),
+    ),
+    const SizedBox(height: 20),
+    Group([
+      ListTile(
+        leading: const Icon(Icons.description_outlined),
+        title: const Text('开源许可'),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => showLicensePage(
+          context: context,
+          applicationName: 'Luma',
+          applicationVersion: '2.0.0',
+        ),
+      ),
+      for (final link in ProjectLink.values)
+        ListTile(
+          leading: Icon(link.icon),
+          title: Text(link.label),
+          trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+          onTap: () => openProject(context, link),
+        ),
+    ]),
+    const SizedBox(height: 20),
+    const StarLink(),
+    const SizedBox(height: 20),
+    for (final item in [
+      ('随身的 AI 助手', '连接你选择的模型服务，随时讨论问题、阅读长文和代码。你可以在对话中切换模型、调整推理强度，并按请求核对用量。'),
+      (
+        '数据与隐私',
+        '密钥、历史和请求明细以明文 JSON 保存在本机，请保护配置文件。对话上下文、启用的技能内容和工具结果会发送至所选供应商。MCP 工具参数会发送至对应服务器。',
+      ),
+      (
+        '价格与技术',
+        '参考价来自 CC Switch，估算金额以供应商账单为准。Luma 使用 Flutter、Rust 和 AIMux，Markdown 与代码高亮在本机处理。',
+      ),
+    ])
+      Padding(
+        padding: const EdgeInsets.only(bottom: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(item.$1, style: context.strong.copyWith(fontSize: 16)),
+            const SizedBox(height: 6),
+            Text(
+              item.$2,
+              style: TextStyle(
+                color: context.secondary,
+                height: 1.6,
+                fontSize: 15,
+              ),
+            ),
+          ],
+        ),
+      ),
+  ]);
+}

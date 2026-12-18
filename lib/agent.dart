@@ -1,101 +1,45 @@
 import 'dart:async';
-import 'dart:io';
-import 'native_core.dart';
-import 'desktop_api.dart';
-import 'dart:ffi';
-import 'dart:convert';
-import 'package:ffi/ffi.dart';
-import 'package:aimux/aimux.dart';
-import 'package:aimux/typed_model.dart';
+
 import 'data.dart';
+import 'infrastructure/api/aimux_api.dart';
+import 'infrastructure/api/kimi_search.dart';
 import 'meter.dart';
-import 'transport.dart';
+import 'services/agent/activity.dart';
+import 'services/agent/model_api.dart';
+import 'services/agent/problem.dart';
+import 'services/agent/tool_executor.dart';
 
-String calculate(String expression) {
-  final bytes = utf8.encode(expression);
-  if (bytes.length > 256) return '表达式过长';
-  final fn = openCore()
-      .lookupFunction<
-        Double Function(Pointer<Uint8>, UintPtr),
-        double Function(Pointer<Uint8>, int)
-      >('luma_calculate');
-  final p = calloc<Uint8>(bytes.length + 1);
-  try {
-    p.asTypedList(bytes.length).setAll(0, bytes);
-    final n = fn(p, bytes.length);
-    return n.isFinite
-        ? n.toString().replaceFirst(RegExp(r'\.0$'), '')
-        : '无法计算，请检查表达式或除数';
-  } finally {
-    calloc.free(p);
-  }
-}
+export 'services/agent/problem.dart';
+export 'services/agent/tool_executor.dart' show tools, calculate, McpCaller;
 
-const tools = [
-  {
-    'type': 'function',
-    'name': 'calculate',
-    'description':
-        'Calculate a numeric expression. Supports + - * / and parentheses.',
-    'inputSchema': {
-      'type': 'object',
-      'properties': {
-        'expression': {'type': 'string'},
-      },
-      'required': ['expression'],
-      'additionalProperties': false,
-    },
-  },
-  {
-    'type': 'function',
-    'name': 'local_time',
-    'description': 'Return local date and time on this device.',
-    'inputSchema': {
-      'type': 'object',
-      'properties': <String, dynamic>{},
-      'additionalProperties': false,
-    },
-  },
-];
-
-class Problem implements Exception {
-  final String message;
-  Problem(this.message);
-  @override
-  String toString() => message;
-}
-
-String describe(Object error) {
-  if (error is Problem) return error.message;
-  final msg = error.toString().toLowerCase();
-  if (msg.contains('401') ||
-      msg.contains('403') ||
-      msg.contains('unauthor') ||
-      msg.contains('api key')) {
-    return '鉴权失败，请检查 API Key 和访问权限';
-  }
-  if (msg.contains('429')) return '请求受限，请检查额度或稍后重试';
-  if (msg.contains('404')) return '找不到接口，请核对供应商路径、协议与模型 ID';
-  if (msg.contains('timeout') || msg.contains('timed out')) {
-    return '等待回复超时，请检查网络后重试';
-  }
-  if (msg.contains('400') || msg.contains('422')) return '供应商拒绝请求，请核对模型或尝试关闭工具';
-  return '请求未完成，请检查供应商、网络与流式协议';
-}
-
+/// One instance owns one run, including all tool continuations.
 class Agent {
-  static Aimux? _sdk;
   final Ledger? ledger;
   bool unsaved = false;
-  Agent([this.ledger]);
-  OpsHandle? _abort;
   bool stopped = false;
-  final _desktop = DesktopApi();
+  ModelApi? _api;
+  KimiSearch? _kimi;
+  final _cancelled = Completer<void>();
+  void Function()? _cancelMcp;
+  final ModelApi Function(Gateway, List<Json>, bool)? _factory;
+  Agent([this.ledger]) : _factory = null;
+  Agent.withApi(this._factory, [this.ledger]);
+
   void stop() {
-    _desktop.stop();
+    if (stopped) return;
     stopped = true;
-    final h = _abort;
-    if (h != null && !h.isClosed) _sdk?.abort(h);
+    _cancelled.complete();
+    _api?.stop();
+    _kimi?.close();
+    _cancelMcp?.call();
+  }
+
+  Future<void> _save(Meter meter, String state) async {
+    try {
+      await ledger?.add(meter.finish(state));
+    } catch (_) {
+      unsaved = true;
+    }
   }
 
   Future<void> run(
@@ -104,185 +48,127 @@ class Agent {
     void Function(String) delta,
     void Function(String) note, {
     bool test = false,
+    bool probe = false,
+    void Function()? cancelMcp,
+    String? sessionId,
+    String? turnId,
+    String? attemptId,
+    void Function(Json)? onActivity,
+    List<Json> mcpTools = const [],
+    McpCaller? callMcp,
   }) async {
-    // AIMux normalizes away the raw output items and reasoning fields
-    // required for stateless continuations on these APIs.
-    if (!Platform.isAndroid ||
-        g.persistent ||
-        g.kimiSearch ||
-        (g.localTools && !g.responses && !g.active.openAI)) {
-      await _desktop.run(
-        g,
-        messages,
-        delta,
-        note,
-        test: test,
-        ledger: ledger,
-        saveFailed: () => unsaved = true,
-      );
-      return;
-    }
-    final sdk = _sdk ??= await Aimux.open();
-    final transport = await Transport.open(
-      g,
-      note: (s) {
+    if (stopped) return;
+    if (_api != null) throw const Problem('请求正在进行中');
+    if (checkUrl(g.url) != null) throw const Problem('供应商地址无效');
+    final api = _api = (_factory ?? AimuxApi.new)(g, messages, test);
+    if (!test && g.kimiSearch) _kimi = KimiSearch(g);
+    _cancelMcp = cancelMcp;
+    final activity = ToolActivity(
+      (s) {
         if (!stopped) note(s);
       },
+      (event) {
+        if (!stopped) onActivity?.call(event);
+      },
     );
-    final handles = <OpsHandle>[];
-    Future<OpsHandle> make(String op, Json params, [OpsHandle? parent]) async {
-      final r = await sdk.call(op, handle: parent, params: params) as Map;
-      final h = sdk.adopt(r['handle']);
-      handles.add(h);
-      return h;
+    Future<void> check({
+      bool external = false,
+      List<Json> functions = const [],
+    }) async {
+      await ledger?.checkBudget(
+        g,
+        sessionId: sessionId,
+        turnId: turnId,
+        test: test || probe,
+        messages: [
+          ...api.input,
+          ...api.extraPrompt,
+          ...functions,
+          if (probe && !test) {'role': 'system', 'content': g.instructions},
+        ],
+        externalTool: external,
+      );
     }
 
     try {
-      final p = await make('provider.create', {
-        'package': g.responses ? 'openai' : 'openai_compatible',
-        'settings': {
-          'baseUrl': transport.url,
-          'apiKey': transport.token,
-          if (!g.responses) ...{'name': 'custom', 'includeUsage': true},
-        },
-      });
-      final model = await make('provider.model', {
-        'method': g.responses ? 'responses' : 'chat',
-        'modelId': g.model,
-      }, p);
-      _abort = await make('abort.create', {});
-      for (int step = 0; step < 5 && !stopped; step++) {
-        final calls = <Json>[];
-        var printed = false;
-        final params = {
-          'prompt': messages,
-          'abort': _abort!.wireId,
-          'options': {
-            'maxRetries': 0,
-            if (!test) 'instructions': g.instructions,
-            if (g.localTools && !test && step < 4) 'tools': tools,
-          },
-        };
-        final meter = Meter(g, test);
-        transport.next = meter;
+      final executor = ToolExecutor(
+        g,
+        activity,
+        () => stopped,
+        () => check(external: true),
+        test: test,
+        mcpTools: mcpTools,
+        callMcp: callMcp == null
+            ? null
+            : (name, input) => Future.any([
+                callMcp(name, input),
+                _cancelled.future.then(
+                  (_) => throw const Problem('已停止生成', code: 'stopped'),
+                ),
+              ]),
+        search: _kimi?.search,
+      );
+      for (var step = 0; step <= ToolExecutor.maxRounds && !stopped; step++) {
+        final functions = executor.available(step);
+        await check(functions: functions);
+        if (stopped) return;
+        final meter = Meter(
+          g,
+          test || probe,
+          sessionId: sessionId,
+          turnId: turnId,
+          attemptId: attemptId,
+        );
+        final request = ModelStep(meter, activity, step, functions, delta);
+        await _save(meter, '进行中');
+        var success = false;
+        late List<ToolCall> calls;
         try {
-          await ledger?.add(meter.finish('进行中'));
+          if (stopped) return;
+          meter.clock
+            ..reset()
+            ..start();
+          await api.send(request);
+          if (stopped) return;
+          final failure = request.stream.failure;
+          if (failure != null) throw failure;
+          if (!request.stream.ended ||
+              request.output.isEmpty && request.calls.isEmpty) {
+            throw const Problem('未收到完整流式回复', code: 'incomplete');
+          }
+          calls = executor.validate(step, request.calls);
+          success = true;
         } catch (_) {
-          unsaved = true;
-        }
-        if (stopped) {
-          try {
-            await ledger?.add(meter.finish('已停止'));
-          } catch (_) {
-            unsaved = true;
-          }
-          return;
-        }
-        meter.clock
-          ..reset()
-          ..start();
-        bool finished = false;
-        try {
-          final stream = TypedModel(sdk, model).streamText(params);
-          await for (final event in stream.timeout(
-            Duration(seconds: test ? 30 : 100),
-          )) {
-            if (stopped) return;
-            final e = event.toJson();
-            switch (e['type']) {
-              case 'finish-step':
-                meter.usage(e['usage'] ?? {});
-                meter.responseId = e['response']?['id'];
-                meter.returnedModel = e['response']?['modelId'];
-              case 'finish':
-                meter.usage(e['totalUsage'] ?? {});
-              case 'text-delta':
-                final s = e['text'] as String;
-                if (s.isNotEmpty) {
-                  meter.first ??= meter.clock.elapsedMilliseconds;
-                  delta(s);
-                  printed = true;
-                }
-              case 'tool-call':
-                if (e['providerExecuted'] != true) {
-                  calls.add({
-                    'type': 'tool-call',
-                    'toolCallId': e['toolCallId'],
-                    'toolName': e['toolName'],
-                    'input': e['input'],
-                  });
-                }
-              case 'error':
-                throw StateError(e['error'].toString());
-            }
-          }
-          finished = printed || calls.isNotEmpty;
+          if (stopped) return;
+          final failure = request.stream.failure;
+          if (failure != null) throw failure;
+          rethrow;
         } finally {
-          try {
-            await ledger?.add(
-              meter.finish(
-                stopped
-                    ? '已停止'
-                    : finished
-                    ? '成功'
-                    : '失败',
-              ),
-            );
-          } catch (_) {
-            unsaved = true;
-          }
+          await _save(
+            meter,
+            stopped
+                ? '已停止'
+                : success
+                ? '成功'
+                : '失败',
+          );
         }
-        if (calls.isEmpty) {
-          if (!printed) throw Problem('没有收到文本，请确认模型支持当前流式协议');
-          return;
-        }
-        if (!g.localTools || test || calls.length > 8 || step >= 4) {
-          throw Problem('已达到工具调用限制');
-        }
-        appendTools(calls, messages, note);
-      }
-    } finally {
-      _abort = null;
-      await transport.close();
-      for (final h in handles.reversed) {
-        await h.close();
-      }
-    }
-  }
-}
 
-void appendTools(
-  List<Json> calls,
-  List<Json> messages,
-  void Function(String) note,
-) {
-  final results = <Json>[];
-  for (final c in calls) {
-    final name = c['toolName'];
-    final input = c['input'];
-    String result;
-    if (name == 'local_time') {
-      final now = DateTime.now();
-      result = '$now ${now.timeZoneName}';
-      note('本地时间 · ${now.toString().substring(0, 16)}');
-    } else if (name == 'calculate' &&
-        input is Map &&
-        input['expression'] is String) {
-      final expr = input['expression'] as String;
-      result = calculate(expr);
-      note('计算器 · $expr = $result');
-    } else {
-      throw Problem('模型请求了不可用的工具');
+        if (stopped || calls.isEmpty) return;
+        final results = await executor.execute(calls);
+        if (stopped) return;
+        api.appendResults(request, calls, results);
+      }
+    } catch (error) {
+      if (stopped) return;
+      activity.failRunning(describe(error));
+      rethrow;
+    } finally {
+      _cancelMcp = null;
+      _kimi?.close();
+      _kimi = null;
+      _api = null;
+      await api.close();
     }
-    results.add({
-      'type': 'tool-result',
-      'toolCallId': c['toolCallId'],
-      'toolName': name,
-      'output': {'type': 'text', 'value': result},
-    });
   }
-  messages.addAll([
-    {'role': 'assistant', 'content': calls},
-    {'role': 'tool', 'content': results},
-  ]);
 }

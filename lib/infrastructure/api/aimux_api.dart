@@ -1,0 +1,213 @@
+import 'dart:async';
+
+import 'package:aimux/aimux.dart' show Aimux, OpsHandle;
+import 'package:aimux/typed_model.dart';
+
+import '../../data.dart';
+import '../../services/agent/model_api.dart';
+import '../../services/agent/problem.dart';
+import '../../services/agent/tool_executor.dart';
+import '../../services/attachments/aimux.dart';
+import '../../transport.dart';
+import 'aimux_loader.dart';
+
+class AimuxApi extends ModelApi {
+  static Future<Aimux>? _shared;
+  late final Aimux _sdk;
+  Transport? _transport;
+  final _handles = <OpsHandle>[];
+  // Provider signatures are required only while continuing this request.
+  // Never send them to the conversation or billing callbacks.
+  final _reasoning = <String, StringBuffer>{};
+  final _signatures = <String, Map>{};
+  final _signed = <Json>[];
+  final _callOptions = <String, Json>{};
+  OpsHandle? _abort;
+  late OpsHandle _model;
+
+  AimuxApi(Gateway g, List<Json> history, bool test)
+    : super(g, aimuxMessages(history), test);
+
+  @override
+  Iterable<Json> get extraPrompt => _transport?.replayContext ?? const [];
+
+  @override
+  void stop() {
+    stopped = true;
+    final handle = _abort;
+    if (handle != null && !handle.isClosed) _sdk.abort(handle);
+    // An idle upstream may never send another frame. Closing the loopback
+    // releases the native read immediately, even when the provider is silent.
+    unawaited(_transport?.close());
+  }
+
+  Future<void> _open() async {
+    final opening = _shared ??= openAimux();
+    try {
+      _sdk = await opening;
+    } catch (_) {
+      if (identical(_shared, opening)) _shared = null;
+      rethrow;
+    }
+    if (stopped) return;
+    final g = gateway;
+    final transport = _transport = await Transport.open(g);
+    Future<OpsHandle> make(String op, Json params, [OpsHandle? parent]) async {
+      final result = await _sdk.call(op, handle: parent, params: params) as Map;
+      final handle = _sdk.adopt(result['handle']);
+      _handles.add(handle);
+      return handle;
+    }
+
+    final provider = await make('provider.create', {
+      'package': transport.route.package,
+      'settings': {
+        'baseUrl': transport.url,
+        'apiKey': transport.token,
+        if (g.protocol == 'chat') ...{'name': 'custom', 'includeUsage': true},
+      },
+    });
+    _model = await make('provider.model', {
+      'method': transport.route.method,
+      'modelId': g.model,
+    }, provider);
+    _abort = await make('abort.create', {});
+  }
+
+  @override
+  Future<void> send(ModelStep step) async {
+    if (_transport == null) await _open();
+    if (stopped) return;
+    _reasoning.clear();
+    _signatures.clear();
+    _signed.clear();
+    _callOptions.clear();
+    final state = step.stream;
+    _transport!.begin(state, test: test);
+    final stream = TypedModel(_sdk, _model).streamText({
+      'prompt': input,
+      'abort': _abort!.wireId,
+      'options': {
+        'maxRetries': 0,
+        if (!test) 'instructions': gateway.instructions,
+        if (step.functions.isNotEmpty) 'tools': step.functions,
+      },
+    });
+    await for (final event in stream.timeout(
+      !test && gateway.persistent
+          ? const Duration(hours: 24)
+          : Duration(seconds: test ? 30 : 100),
+    )) {
+      if (stopped) return;
+      observe(step, event.toJson());
+    }
+  }
+
+  void observe(ModelStep step, Json e) {
+    final meter = step.meter;
+    final state = step.stream;
+    switch (e['type']) {
+      case 'finish-step':
+      case 'finish':
+        meter.usage(e['totalUsage'] ?? e['usage'] ?? {});
+        meter.responseId ??= e['response']?['id'];
+        meter.returnedModel ??= e['response']?['modelId'];
+        state.failure ??= finishProblem(e['finishReason']);
+      case 'reasoning-start':
+      case 'reasoning-delta':
+      case 'reasoning-end':
+        if (gateway.protocol != 'anthropic') break;
+        // AIMux delivers redactedData at start and a signature in an
+        // otherwise empty delta, before the matching reasoning-end.
+        final metadata = e['providerMetadata']?['anthropic'];
+        if (metadata is Map &&
+            (metadata['signature'] is String ||
+                metadata['redactedData'] is String)) {
+          _signatures[e['id']] = metadata;
+        }
+        if (e['type'] == 'reasoning-delta') {
+          _reasoning.putIfAbsent(e['id'], StringBuffer.new).write(e['text']);
+        }
+        if (e['type'] != 'reasoning-end') break;
+        final options = _signatures.remove(e['id']);
+        final thought = _reasoning.remove(e['id']);
+        if (options != null) {
+          _signed.add({
+            'type': 'reasoning',
+            'text': thought?.toString() ?? '',
+            'providerOptions': {'anthropic': options},
+          });
+        }
+      case 'text-delta':
+        step.emit(e['text']);
+      case 'tool-call':
+        if (e['providerExecuted'] != true) {
+          if (e['invalid'] == true) {
+            state.failure ??= const Problem('工具调用无效，请检查名称和参数', code: 'tool');
+            break;
+          }
+          final options = e['providerMetadata']?['google'];
+          if (gateway.protocol == 'gemini' &&
+              options is Map &&
+              options['thoughtSignature'] is String) {
+            _callOptions[e['toolCallId']] = {
+              'google': {'thoughtSignature': options['thoughtSignature']},
+            };
+          }
+          step.calls.add(ToolCall(e['toolCallId'], e['toolName'], e['input']));
+        }
+      case 'error':
+        throw state.failure ?? providerProblem(e['error']);
+    }
+  }
+
+  @override
+  void appendResults(
+    ModelStep step,
+    List<ToolCall> calls,
+    List<String> results,
+  ) {
+    input.addAll([
+      {
+        'role': 'assistant',
+        'content': [
+          ..._signed,
+          if (step.output.isNotEmpty)
+            {'type': 'text', 'text': step.output.toString()},
+          for (final call in calls)
+            {
+              'type': 'tool-call',
+              'toolCallId': call.id,
+              'toolName': call.name,
+              'input': call.input,
+              'providerOptions': ?_callOptions[call.id],
+            },
+        ],
+      },
+      {
+        'role': 'tool',
+        'content': [
+          for (final (i, call) in calls.indexed)
+            {
+              'type': 'tool-result',
+              'toolCallId': call.id,
+              'toolName': call.name,
+              'output': {'type': 'text', 'value': results[i]},
+            },
+        ],
+      },
+    ]);
+  }
+
+  @override
+  Future<void> close() async {
+    _abort = null;
+    try {
+      await _transport?.close();
+    } finally {
+      for (final handle in _handles.reversed) {
+        await handle.close();
+      }
+    }
+  }
+}

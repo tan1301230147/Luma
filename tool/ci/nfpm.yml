@@ -20,7 +20,7 @@ contents:
     dst: /usr/share/applications/luma.desktop
 overrides:
   deb:
-    depends: [libgtk-3-0, libstdc++6]
+    depends: [libgtk-3-0, libstdc++6, xdg-desktop-portal, "libc6 (>= ${GLIBC_MIN})"]
   rpm:
-    depends: [gtk3, libstdc++]
+    depends: [gtk3, libstdc++, xdg-desktop-portal, "glibc >= ${GLIBC_MIN}"]
 

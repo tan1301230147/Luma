@@ -1,9 +1,7 @@
-import 'action_glyph.dart';
-import 'reply.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'style.dart';
-import 'data.dart';
+
+export 'features/chat/widgets/exchange.dart';
 
 class Welcome extends StatelessWidget {
   final ValueChanged<String> fill;
@@ -163,123 +161,5 @@ class Welcome extends StatelessWidget {
         ),
       );
     },
-  );
-}
-
-class Exchange extends StatelessWidget {
-  final Turn t;
-  final bool waiting;
-  final VoidCallback? retry;
-  const Exchange(this.t, this.waiting, this.retry, {super.key});
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(19, 10, 19, 2),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width * .82,
-            ),
-            decoration: BoxDecoration(
-              color: context.mist,
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(21),
-                topRight: Radius.circular(21),
-                bottomLeft: Radius.circular(21),
-                bottomRight: Radius.circular(6),
-              ),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 12),
-            child: SelectableText(
-              t.question,
-              style: TextStyle(fontSize: 16, height: 1.55),
-            ),
-          ),
-        ),
-        SizedBox(height: 18),
-        Row(
-          children: [
-            Mark(25),
-            SizedBox(width: 8),
-            Text('Luma', style: context.strong),
-            SizedBox(width: 9),
-            Expanded(
-              child: Text(
-                t.model,
-                style: context.small,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        if (t.note.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text(
-              t.note,
-              style: context.small.copyWith(color: context.accent),
-            ),
-          ),
-        if (t.answer.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Reply(t.answer, streaming: waiting),
-          ),
-        if (waiting)
-          Padding(
-            padding: EdgeInsets.only(top: 13),
-            child: SizedBox(
-              width: 48,
-              child: LinearProgressIndicator(minHeight: 3),
-            ),
-          ),
-        if (t.error.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Text(
-              t.error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-        if (!waiting)
-          Row(
-            children: [
-              if (t.answer.isNotEmpty)
-                IconButton(
-                  tooltip: '复制回复',
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: t.answer));
-                    toast(context, '已复制回复');
-                  },
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size.square(48),
-                  ),
-                  icon: ActionIcon(
-                    ActionGlyph.copy,
-                    size: 21,
-                    color: context.secondary,
-                  ),
-                ),
-              if (retry != null)
-                IconButton(
-                  tooltip: t.error.isEmpty ? '重新生成' : '重试',
-                  onPressed: retry,
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size.square(48),
-                  ),
-                  icon: ActionIcon(
-                    ActionGlyph.reset,
-                    size: 21,
-                    color: context.secondary,
-                  ),
-                ),
-            ],
-          ),
-      ],
-    ),
   );
 }

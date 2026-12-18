@@ -25,6 +25,7 @@ void main() {
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
     await w.pumpWidget(const MaterialApp(home: AboutLuma()));
+    expect(find.text('在 GitHub 上点个 Star'), findsOneWidget);
     for (final link in ProjectLink.values) {
       expect(find.text(link.label), findsOneWidget);
     }
