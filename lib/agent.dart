@@ -75,12 +75,12 @@ String describe(Object error) {
     return '鉴权失败，请检查 API Key 和访问权限';
   }
   if (msg.contains('429')) return '请求受限，请检查额度或稍后重试';
-  if (msg.contains('404')) return '找不到接口，请核对网关路径、协议与模型 ID';
+  if (msg.contains('404')) return '找不到接口，请核对供应商路径、协议与模型 ID';
   if (msg.contains('timeout') || msg.contains('timed out')) {
     return '等待回复超时，请检查网络后重试';
   }
-  if (msg.contains('400') || msg.contains('422')) return '网关拒绝请求，请核对模型或尝试关闭工具';
-  return '请求未完成，请检查网关、网络与流式协议';
+  if (msg.contains('400') || msg.contains('422')) return '供应商拒绝请求，请核对模型或尝试关闭工具';
+  return '请求未完成，请检查供应商、网络与流式协议';
 }
 
 class Agent {
@@ -105,7 +105,12 @@ class Agent {
     void Function(String) note, {
     bool test = false,
   }) async {
-    if (!Platform.isAndroid) {
+    // AIMux normalizes away the raw output items and reasoning fields
+    // required for stateless continuations on these APIs.
+    if (!Platform.isAndroid ||
+        g.persistent ||
+        g.kimiSearch ||
+        (g.localTools && !g.responses && !g.active.openAI)) {
       await _desktop.run(
         g,
         messages,
@@ -118,7 +123,12 @@ class Agent {
       return;
     }
     final sdk = _sdk ??= await Aimux.open();
-    final transport = await Transport.open(g);
+    final transport = await Transport.open(
+      g,
+      note: (s) {
+        if (!stopped) note(s);
+      },
+    );
     final handles = <OpsHandle>[];
     Future<OpsHandle> make(String op, Json params, [OpsHandle? parent]) async {
       final r = await sdk.call(op, handle: parent, params: params) as Map;
@@ -149,11 +159,8 @@ class Agent {
           'abort': _abort!.wireId,
           'options': {
             'maxRetries': 0,
-            if (!test)
-              'instructions': g.prompt.isEmpty
-                  ? '你是 Luma，清晰、可靠的个人助手。使用用户所用的语言回答。'
-                  : g.prompt,
-            if (g.tools && !test && step < 4) 'tools': tools,
+            if (!test) 'instructions': g.instructions,
+            if (g.localTools && !test && step < 4) 'tools': tools,
           },
         };
         final meter = Meter(g, test);
@@ -229,7 +236,7 @@ class Agent {
           if (!printed) throw Problem('没有收到文本，请确认模型支持当前流式协议');
           return;
         }
-        if (!g.tools || test || calls.length > 8 || step >= 4) {
+        if (!g.localTools || test || calls.length > 8 || step >= 4) {
           throw Problem('已达到工具调用限制');
         }
         appendTools(calls, messages, note);

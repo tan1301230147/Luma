@@ -148,7 +148,7 @@ class Meter {
       'returned': returnedModel,
       'host': Uri.parse(g.url).authority,
       'protocol': g.responses ? 'Responses' : 'Chat Completions',
-      'effort': efforts[g.effort],
+      'effort': test && g.persistent ? null : efforts[g.effort],
       'rateSource': g.rates[g.model] != null
           ? '手动'
           : r == null
@@ -291,7 +291,7 @@ String usageTable(List<RecordRow> rows) {
     'time': '本机时间',
     'app': '应用',
     'provider': '供应商',
-    'name': '网关',
+    'name': '供应商名称',
     'host': '主机',
     'model': '模型',
     'returned': '返回模型',
@@ -299,7 +299,7 @@ String usageTable(List<RecordRow> rows) {
     'effort': '推理强度',
     'test': '连接测试',
     'cost': '美元成本',
-    'billed': '网关提供成本',
+    'billed': '供应商提供成本',
     'rateSource': '费率来源',
     'cacheNote': '缓存估算说明',
     'rates': '百万单价 输入/输出/读/写',

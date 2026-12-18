@@ -4,6 +4,7 @@ import 'theme_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'data.dart';
 import 'style.dart';
+import 'project_links.dart';
 import 'pricing.dart';
 import 'models.dart';
 
@@ -107,7 +108,7 @@ class _PreferencesState extends State<Preferences> {
                   entry(
                     Icons.face_rounded,
                     '助手',
-                    '系统指令与本地工具',
+                    '系统提示词、联网搜索与工具',
                     () => AssistantSettings(widget.read, widget.commit),
                   ),
                 ]),
@@ -116,15 +117,8 @@ class _PreferencesState extends State<Preferences> {
                   entry(
                     Icons.dns_rounded,
                     '供应商',
-                    '网关地址、密钥与协议',
+                    '连接与协议 · ${b.items.fold<int>(0, (a, g) => a + g.ids.length)} 个模型',
                     () => Providers(widget.read, widget.configure),
-                  ),
-                  div(),
-                  entry(
-                    Icons.layers_rounded,
-                    '模型配置',
-                    '管理 ${b.items.fold<int>(0, (a, g) => a + g.ids.length)} 个模型与默认选择',
-                    () => ManageModels(widget.read, widget.commit),
                   ),
                   div(),
                   entry(
@@ -151,7 +145,7 @@ class _PreferencesState extends State<Preferences> {
                   entry(
                     Icons.info_rounded,
                     '关于 Luma',
-                    '版本 1.3.0',
+                    '版本 1.4.0',
                     () => const AboutLuma(),
                   ),
                 ]),
@@ -182,16 +176,26 @@ class AboutLuma extends StatelessWidget {
     ),
     Center(
       child: Text(
-        '1.3.0  ·  ${Platform.operatingSystem}',
+        '1.4.0  ·  ${Platform.operatingSystem}',
         style: context.small,
       ),
     ),
-    const SizedBox(height: 26),
+    const SizedBox(height: 20),
+    Group([
+      for (final link in ProjectLink.values)
+        ListTile(
+          leading: Icon(link.icon),
+          title: Text(link.label),
+          trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+          onTap: () => openProject(context, link),
+        ),
+    ]),
+    const SizedBox(height: 20),
     for (final item in [
       ('随身的 AI 助手', '连接你选择的模型服务，随时讨论问题、阅读长文和代码。你可以在对话中切换模型、调整推理强度，并按请求核对用量。'),
       (
         '数据与隐私',
-        '密钥、历史和请求明细以明文 JSON 保存在本机，请保护配置文件。对话上下文和工具结果会发送至你配置的网关。请备份重要数据。',
+        '密钥、历史和请求明细以明文 JSON 保存在本机，请保护配置文件。对话上下文和工具结果会发送至你配置的供应商。请备份重要数据。',
       ),
       (
         '价格与技术',
@@ -230,7 +234,8 @@ class AssistantSettings extends StatefulWidget {
 class _AssistantState extends State<AssistantSettings> {
   late final book = widget.read(),
       g = book.active,
-      controller = TextEditingController(text: g.prompt);
+      controller = TextEditingController(text: g.instructions);
+  late final enabled = g.apiTools.toSet();
   late bool tools = g.tools;
   @override
   void dispose() {
@@ -240,22 +245,75 @@ class _AssistantState extends State<AssistantSettings> {
 
   @override
   Widget build(BuildContext context) => ReadingPage('助手', [
-    Text('应用于当前网关 · ${g.name}', style: context.small),
-    const SizedBox(height: 18),
+    Text('${g.name}  ·  ${g.model}', style: context.small),
+    const SizedBox(height: 12),
+    Row(
+      children: [
+        Expanded(
+          child: Text('系统提示词', style: context.strong.copyWith(fontSize: 16)),
+        ),
+        TextButton(
+          onPressed: () => controller.text = defaultPrompt,
+          child: const Text('恢复原文'),
+        ),
+      ],
+    ),
     TextField(
       controller: controller,
       minLines: 4,
       maxLines: 10,
+      textAlignVertical: TextAlignVertical.top,
       decoration: const InputDecoration(
-        labelText: '系统指令',
-        hintText: '设定角色、回答风格和偏好',
+        hintText: '留空使用 Luma 的系统提示词',
+        contentPadding: EdgeInsets.all(16),
       ),
     ),
+    const SizedBox(height: 22),
+    Text('API 工具', style: context.strong.copyWith(fontSize: 16)),
+    const SizedBox(height: 8),
+    if (g.active.availableTools.isEmpty)
+      Text(
+        g.active.openAI && !g.responses
+            ? '普通 Chat 模型不支持内置搜索，请在供应商配置中选择 Responses。'
+            : '该模型与协议暂无可用的内置工具。',
+        style: context.small,
+      )
+    else ...[
+      Group([
+        for (final tool in g.active.availableTools)
+          SwitchListTile(
+            title: Text(toolLabels[tool]!),
+            subtitle: Text(switch (tool) {
+              'web_search' =>
+                g.kimiSearch ? '由模型按需调用 Kimi 搜索 Pro' : '让模型按需查询实时信息',
+              'web_fetch' => '由供应商读取网页内容',
+              _ => '在供应商的沙箱中运行 Python',
+            }, style: context.small),
+            value: enabled.contains(tool),
+            onChanged: (v) => setState(() {
+              if (v) {
+                enabled.add(tool);
+              } else {
+                enabled.remove(tool);
+              }
+            }),
+          ),
+      ]),
+      const SizedBox(height: 8),
+      Text('开关对当前供应商生效，仅列出此模型和协议已适配的工具。调用可能另外收费。', style: context.small),
+    ],
     const SizedBox(height: 16),
     Group([
       SwitchListTile(
         title: const Text('允许本地工具'),
-        subtitle: Text('计算器和设备时间，结果会返回模型', style: context.small),
+        subtitle: Text(
+          g.provider == 'DeepSeek' &&
+                  g.active.id == 'deepseek-flash' &&
+                  enabled.any(g.active.availableTools.contains)
+              ? '使用网页工具时暂停本地工具'
+              : '计算器和设备时间，结果会返回模型',
+          style: context.small,
+        ),
         value: tools,
         onChanged: (v) => setState(() => tools = v),
       ),
@@ -270,6 +328,7 @@ class _AssistantState extends State<AssistantSettings> {
               ...g.toJson(),
               'prompt': controller.text.trim(),
               'tools': tools,
+              'apiTools': enabled.toList(),
             }),
           ),
         );
@@ -278,111 +337,6 @@ class _AssistantState extends State<AssistantSettings> {
       child: const Text('保存'),
     ),
   ]);
-}
-
-class ManageModels extends StatefulWidget {
-  final Book Function() read;
-  final Future<void> Function(Book) commit;
-  const ManageModels(this.read, this.commit, {super.key});
-  @override
-  State<ManageModels> createState() => _ManageState();
-}
-
-class _ManageState extends State<ManageModels> {
-  Future<void> modify(
-    int i,
-    String? id, {
-    bool remove = false,
-    bool choose = false,
-  }) async {
-    final b = widget.read(), g = b.items[i];
-    final ids = [...g.ids], rates = {...g.rates}, effort = {...g.reasoning};
-    var model = g.model;
-    if (choose) {
-      model = id!;
-    } else if (remove) {
-      if (!await confirm(context, '移除模型？', id!, '移除')) return;
-      ids.remove(id);
-      rates.remove(id);
-      effort.remove(id);
-      if (model == id) model = ids.first;
-    } else {
-      final result = await showDialog<(String, List<double>?)>(
-        context: context,
-        builder: (_) => ModelDialog(id, null, ids),
-      );
-      if (result == null || result.$1 == id) return;
-      if (id == null) {
-        ids.add(result.$1);
-      } else {
-        ids[ids.indexOf(id)] = result.$1;
-        rates.remove(id);
-        effort.remove(id);
-      }
-      if (id == null || id == model) model = result.$1;
-    }
-    final items = [...b.items];
-    items[i] = Gateway.from({
-      ...g.toJson(),
-      'models': ids,
-      'rates': rates,
-      'model': model,
-      'reasoning': effort,
-    });
-    await widget.commit(Book(items, choose ? i : b.index));
-    if (mounted) setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final b = widget.read();
-    return ReadingPage('模型配置', [
-      Text('点选要使用的模型。同一网关共用地址与密钥。', style: context.small),
-      for (final (i, g) in b.items.indexed) ...[
-        Row(
-          children: [
-            Brand(g.provider, size: 20),
-            const SizedBox(width: 10),
-            Expanded(child: Text(g.name, style: context.strong)),
-            IconButton(
-              tooltip: '添加模型',
-              onPressed: () => modify(i, null),
-              icon: const Icon(Icons.add_rounded),
-            ),
-          ],
-        ),
-        Group([
-          for (final id in g.ids)
-            ListTile(
-              contentPadding: const EdgeInsets.only(left: 12, right: 6),
-              selected: i == b.index && id == g.model,
-              selectedTileColor: context.mist,
-              leading: Icon(
-                i == b.index && id == g.model
-                    ? Icons.check_circle_rounded
-                    : Icons.circle_outlined,
-                size: 20,
-              ),
-              title: Text(id, style: const TextStyle(fontSize: 15)),
-              onTap: () => modify(i, id, choose: true),
-              trailing: IconButton(
-                tooltip: '管理模型',
-                icon: const Icon(Icons.more_horiz_rounded),
-                onPressed: () async {
-                  final op = await pickOne(context, id, [
-                    '编辑模型',
-                    if (g.ids.length > 1) '移除模型',
-                  ], '');
-                  if (op != null && mounted) {
-                    await modify(i, id, remove: op == '移除模型');
-                  }
-                },
-              ),
-            ),
-        ]),
-      ],
-    ]);
-  }
 }
 
 class Providers extends StatefulWidget {
@@ -420,17 +374,48 @@ class _ProvidersState extends State<Providers> {
       FilledButton.icon(
         onPressed: () => edit(book.items.length),
         icon: const Icon(Icons.add_rounded),
-        label: const Text('添加网关'),
+        label: const Text('添加供应商'),
       ),
     ]);
   }
 }
 
-String pricesLine(List<double>? values) => values == null
-    ? '暂无参考价'
-    : values
-          .map((v) => v.toString().replaceFirst(RegExp(r'\.0$'), ''))
-          .join('   /   ');
+class _PriceGrid extends StatelessWidget {
+  final List<double>? values;
+  const _PriceGrid(this.values);
+  @override
+  Widget build(BuildContext context) {
+    final rates = values;
+    if (rates == null) return Text('暂无参考价', style: context.small);
+    const labels = ['输入', '输出', '缓存读取', '缓存写入'];
+    return LayoutBuilder(
+      builder: (context, box) {
+        final columns =
+            box.maxWidth >= MediaQuery.textScalerOf(context).scale(240) ? 2 : 1;
+        return Wrap(
+          runSpacing: 8,
+          children: [
+            for (final (i, price) in rates.indexed)
+              SizedBox(
+                width: box.maxWidth / columns,
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  children: [
+                    Text(labels[i], style: context.small),
+                    Text(
+                      '\$${price.toString().replaceFirst(RegExp(r'\.0$'), '')}',
+                      style: context.strong.copyWith(fontSize: 15),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
 
 class PricingPage extends StatefulWidget {
   final Book Function() read;
@@ -480,8 +465,7 @@ class _PricingPageState extends State<PricingPage> {
     final book = widget.read(), g = book.items[i];
     final result = await showDialog<(String, List<double>?)>(
       context: context,
-      builder: (_) =>
-          ModelDialog(id, g.rates[id] ?? p.find(id), g.ids, priceOnly: true),
+      builder: (_) => PriceDialog(id, g.rates[id] ?? p.find(id)),
     );
     if (result == null || !mounted) return;
     final custom = {...g.rates};
@@ -538,14 +522,13 @@ class _PricingPageState extends State<PricingPage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
         child: Text(
-          status ?? '点同步图标从 GitHub 更新，优先使用上方加速地址。手动价格和历史费用保持不变。',
+          status ?? '从 GitHub 同步参考价，保留手动价格和历史费用。',
           style: context.small,
         ),
       ),
       const SizedBox(height: 22),
       Text('我的模型', style: context.strong.copyWith(fontSize: 18)),
-      const SizedBox(height: 6),
-      Text('美元 / 百万 Tokens · 输入 / 输出 / 缓存读 / 写', style: context.small),
+
       for (final (i, g) in book.items.indexed) ...[
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
@@ -557,18 +540,50 @@ class _PricingPageState extends State<PricingPage> {
             ],
           ),
         ),
-        Group([
-          for (final id in g.ids)
-            ListTile(
-              onTap: () => edit(i, id),
-              title: Text(id, style: context.strong),
-              subtitle: Text(
-                '${g.rates.containsKey(id) ? '手动' : '自动'} · ${pricesLine(g.rates[id] ?? p.find(id))}',
-                style: context.small,
+        for (final id in g.ids)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Group([
+              InkWell(
+                onTap: () => edit(i, id),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              id,
+                              style: context.strong.copyWith(fontSize: 16),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            g.rates.containsKey(id) ? '手动' : '自动',
+                            style: context.small.copyWith(
+                              color: context.accent,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Icon(
+                            Icons.edit_outlined,
+                            size: 18,
+                            color: context.secondary,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text('美元 / 百万 Tokens', style: context.small),
+                      const Divider(height: 22),
+                      _PriceGrid(g.rates[id] ?? p.find(id)),
+                    ],
+                  ),
+                ),
               ),
-              trailing: const Icon(Icons.edit_rounded, size: 20),
-            ),
-        ]),
+            ]),
+          ),
       ],
     ]);
   }
@@ -605,10 +620,7 @@ class _PriceSearchState extends State<PriceSearch> {
                     ),
                   ),
                 ),
-                Text(
-                  '美元 / 百万 Tokens · 输入 / 输出 / 缓存读 / 写',
-                  style: context.small,
-                ),
+                Text('美元 / 百万 Tokens', style: context.small),
                 Expanded(
                   child: ids.isEmpty
                       ? const Center(child: Text('未找到该模型'))
@@ -616,10 +628,7 @@ class _PriceSearchState extends State<PriceSearch> {
                           itemCount: ids.length,
                           itemBuilder: (_, i) => ListTile(
                             title: Text(ids[i]),
-                            subtitle: Text(
-                              pricesLine(data[ids[i]]),
-                              style: context.small,
-                            ),
+                            subtitle: _PriceGrid(data[ids[i]]),
                           ),
                         ),
                 ),
@@ -634,84 +643,106 @@ class _PriceSearchState extends State<PriceSearch> {
 
 class EffortPanel extends StatefulWidget {
   final Gateway g;
-  const EffortPanel(this.g, {super.key});
+  final String? selected;
+  const EffortPanel(this.g, {this.selected, super.key});
   @override
   State<EffortPanel> createState() => _EffortState();
 }
 
 class _EffortState extends State<EffortPanel> {
-  final levels = efforts.keys.toList();
-  late int index = levels.indexOf(widget.g.effort);
+  late final levels = widget.g.choices(widget.g.model);
+  late int index = levels.indexOf(widget.selected ?? widget.g.effort);
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            IconButton(
-              tooltip: '恢复默认',
-              onPressed: () => setState(() => index = 0),
-              icon: const Icon(Icons.restart_alt_rounded),
-            ),
-            Expanded(
-              child: Column(
-                children: [
-                  Text(
-                    '推理强度 · ${efforts[levels[index]]}',
-                    style: context.strong.copyWith(
-                      fontSize: 18,
-                      color: context.accent,
-                    ),
-                  ),
-                  Text(
-                    widget.g.model,
-                    style: context.small,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+  Widget build(BuildContext context) {
+    if (levels.isEmpty) return const SizedBox.shrink();
+    final level = levels[index];
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('推理强度', style: context.strong.copyWith(fontSize: 20)),
+          const SizedBox(height: 4),
+          Text(widget.g.model, style: context.small),
+          const SizedBox(height: 12),
+          if (levels.length > 1)
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 22,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 15),
+                activeTrackColor: context.accent,
+                inactiveTrackColor: context.line,
+              ),
+              child: Slider(
+                min: 0,
+                max: (levels.length - 1).toDouble(),
+                divisions: levels.length - 1,
+                value: index.toDouble(),
+                onChanged: (v) => setState(() => index = v.round()),
+                semanticFormatterCallback: (v) => efforts[levels[v.round()]]!,
               ),
             ),
-            IconButton.filled(
-              tooltip: '应用推理强度',
-              onPressed: () => Navigator.pop(context, levels[index]),
-              icon: const Icon(Icons.check_rounded),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: 14,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 13),
-            activeTrackColor: context.accent,
-            inactiveTrackColor: context.line,
-          ),
-          child: Slider(
-            min: 0,
-            max: 6,
-            divisions: 6,
-            value: index.toDouble(),
-            onChanged: (v) => setState(() => index = v.round()),
-            semanticFormatterCallback: (v) => efforts[levels[v.round()]]!,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 4,
             children: [
-              Text('默认', style: context.small),
-              Text('超高', style: context.small),
+              for (final (i, v) in levels.indexed)
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    foregroundColor: index == i
+                        ? context.accent
+                        : context.secondary,
+                    backgroundColor: index == i ? context.mist : null,
+                  ),
+                  onPressed: () => setState(() => index = i),
+                  child: Text(efforts[v]!),
+                ),
             ],
           ),
-        ),
-        const SizedBox(height: 8),
-        Text('拖动或点按选择，点右上角确认', style: context.small),
-      ],
-    ),
-  );
+          if (level == 'persistent')
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                '启用服务端时钟，最长 24 小时。请保持连接，可能产生较高费用。',
+                style: context.small,
+              ),
+            ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 52),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: () => setState(
+                    () => index = levels.indexOf(
+                      widget.g.initial(widget.g.model),
+                    ),
+                  ),
+                  child: const Text('恢复设置'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: () => Navigator.pop(context, level),
+                  child: Text('应用 · ${efforts[level]}'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class SourceDialog extends StatefulWidget {

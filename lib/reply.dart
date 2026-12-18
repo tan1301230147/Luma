@@ -266,8 +266,11 @@ class _ReplyState extends State<Reply> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final w in result)
-          Padding(padding: const EdgeInsets.only(bottom: 9), child: w),
+        for (final (i, w) in result.indexed)
+          Padding(
+            padding: EdgeInsets.only(top: i == 0 ? 0 : 9),
+            child: w,
+          ),
       ],
     );
   }

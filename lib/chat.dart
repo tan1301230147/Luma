@@ -1,3 +1,4 @@
+import 'action_glyph.dart';
 import 'reply.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -102,7 +103,7 @@ class Welcome extends StatelessWidget {
                     onPressed: setup,
                     iconAlignment: IconAlignment.end,
                     icon: Icon(Icons.arrow_forward_rounded, size: 17),
-                    label: Text('配置 API 网关，开启对话'),
+                    label: Text('配置供应商，开启对话'),
                   ),
                 SizedBox(height: b.maxHeight > 510 ? 32 : 14),
                 for (final e in examples)
@@ -172,7 +173,7 @@ class Exchange extends StatelessWidget {
   const Exchange(this.t, this.waiting, this.retry, {super.key});
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(19, 14, 19, 8),
+    padding: const EdgeInsets.fromLTRB(19, 10, 19, 2),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -198,7 +199,7 @@ class Exchange extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(height: 24),
+        SizedBox(height: 18),
         Row(
           children: [
             Mark(25),
@@ -254,9 +255,12 @@ class Exchange extends StatelessWidget {
                     Clipboard.setData(ClipboardData(text: t.answer));
                     toast(context, '已复制回复');
                   },
-                  icon: Icon(
-                    Icons.copy_rounded,
-                    size: 19,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size.square(48),
+                  ),
+                  icon: ActionIcon(
+                    ActionGlyph.copy,
+                    size: 21,
                     color: context.secondary,
                   ),
                 ),
@@ -264,9 +268,12 @@ class Exchange extends StatelessWidget {
                 IconButton(
                   tooltip: t.error.isEmpty ? '重新生成' : '重试',
                   onPressed: retry,
-                  icon: Icon(
-                    Icons.refresh_rounded,
-                    size: 20,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size.square(48),
+                  ),
+                  icon: ActionIcon(
+                    ActionGlyph.reset,
+                    size: 21,
                     color: context.secondary,
                   ),
                 ),

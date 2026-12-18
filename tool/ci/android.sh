@@ -19,13 +19,6 @@ mkdir -p "$dest"
 cp "core/target/$target/release/libluma_core.so" "$dest/"
 curl -fsSL --retry 4 "https://github.com/arcships/aimux/releases/download/v0.8.1/libaimux_ffi-android-$ARCH.so" -o "$dest/libaimux_ffi.so"
 echo "$sha  $dest/libaimux_ffi.so" | sha256sum -c -
-if [[ "$ARCH" == arm64-v8a ]]; then
-  # Flutter tests load the host cdylib. The APK uses the cross-compiled one above.
-  cargo build --locked --manifest-path core/Cargo.toml
-  cargo test --locked --manifest-path core/Cargo.toml
-  dart analyze
-  flutter test --no-pub
-fi
 chmod +x android/gradlew
 flutter build apk --no-pub --release --target-platform "$platform" --build-number "$BUILD_NO"
 

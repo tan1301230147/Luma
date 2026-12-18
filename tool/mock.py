@@ -31,7 +31,7 @@ class Mock(BaseHTTPRequestHandler):
    emit({'tool_calls':[{'index':0,'id':'call_a','type':'function','function':{'name':'calculate','arguments':'{"expression":"21*2"}'}}]})
    emit({},'tool_calls')
   else:
-   for piece in (['21 × 2 = ','42。'] if '42' in str(msgs) else ['你好，','我是 Luma。','\n\n已连接到测试网关，可以继续对话。']):
+   for piece in (['21 × 2 = ','42。'] if '42' in str(msgs) else ['你好，','我是 Luma。','\n\n已连接到测试供应商，可以继续对话。']):
     emit({'content':piece});time.sleep(.12)
    emit({},'stop')
   if data.get('stream_options',{}).get('include_usage'):

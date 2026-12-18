@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/main.dart';
+import 'package:luma_agent/settings.dart';
 import 'package:luma_agent/details.dart';
 import 'package:luma_agent/meter.dart';
 import 'package:luma_agent/stats.dart';
@@ -142,7 +143,8 @@ void main() {
         PeriodPicker(const Period(), DateTime(2025)),
         const ThemePage(),
         Preferences(() => b, (_) async {}, (_) async {}, v),
-        ManageModels(() => b, (_) async {}),
+        Settings(b.active, a),
+        AssistantSettings(() => b, (_) async {}),
         PricingPage(() => b, (_) async {}, v),
         const EffortPanel(Gateway()),
       ]) {

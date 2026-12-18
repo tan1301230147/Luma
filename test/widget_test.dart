@@ -71,11 +71,16 @@ void main() {
     await tap(find.text('设置'));
     await tap(find.text('供应商'));
     await tap(find.text('OpenAI'));
-    await w.enterText(find.byType(TextFormField).at(0), '主网关');
-    await w.drag(find.byType(ListView), const Offset(0, -490));
+    await w.enterText(find.byType(TextFormField).at(0), '主供应商');
+    expect(find.text('保存'), findsNothing);
+    await w.scrollUntilVisible(
+      find.text('保存配置'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
     await w.pumpAndSettle();
-    await tap(find.text('保存'));
-    expect(v.values['gateway']['items'][0]['label'], '主网关');
+    await tap(find.text('保存配置'));
+    expect(v.values['gateway']['items'][0]['label'], '主供应商');
     await w.pageBack();
     await w.pumpAndSettle();
     await w.binding.handlePopRoute();

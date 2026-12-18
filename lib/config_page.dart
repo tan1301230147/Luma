@@ -26,7 +26,7 @@ class ConfigPage extends StatelessWidget {
       if (!await confirm(
         context,
         '应用配置？',
-        '将载入 ${book.items.length} 个供应商，当前网关切换到 ${Uri.parse(book.active.url).authority}。请确认文件来源和所有网关地址可信。',
+        '将载入 ${book.items.length} 个供应商，当前供应商切换到 ${Uri.parse(book.active.url).authority}。请确认文件来源和所有供应商地址可信。',
         '应用',
       )) {
         return;
@@ -34,7 +34,7 @@ class ConfigPage extends StatelessWidget {
       await commit(book);
       if (context.mounted && identical(book, read())) toast(context, '配置已载入');
     } catch (_) {
-      if (context.mounted) toast(context, '无法读取配置，请检查 JSON 格式、模型与网关地址');
+      if (context.mounted) toast(context, '无法读取配置，请检查 JSON 格式、模型与供应商地址');
     }
   }
 

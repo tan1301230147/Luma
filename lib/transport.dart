@@ -12,6 +12,7 @@ class Transport {
   final Gateway gateway;
   final HttpServer server;
   final String token;
+  final void Function(String)? note;
   static final HttpClient _pool = HttpClient()
     ..connectionTimeout = const Duration(seconds: 18)
     ..idleTimeout = const Duration(seconds: 30);
@@ -19,14 +20,17 @@ class Transport {
   HttpClientRequest? current;
   bool closed = false;
   String get url => 'http://127.0.0.1:${server.port}/v1';
-  Transport._(this.gateway, this.server, this.token);
-  static Future<Transport> open(Gateway g) async {
+  Transport._(this.gateway, this.server, this.token, this.note);
+  static Future<Transport> open(
+    Gateway g, {
+    void Function(String)? note,
+  }) async {
     final random = Random.secure();
     final token = base64Url.encode(
       List.generate(32, (_) => random.nextInt(256)),
     );
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final t = Transport._(g, server, token);
+    final t = Transport._(g, server, token, note);
     server.listen(t._handle, onError: (Object _) {});
     return t;
   }
@@ -62,20 +66,11 @@ class Transport {
       if (gateway.key.isNotEmpty) {
         request.headers.set('Authorization', 'Bearer ${gateway.key}');
       }
-      if (gateway.effort == 'default') {
-        request.contentLength = bytes.length;
-        request.add(bytes);
-      } else {
-        final body = jsonDecode(utf8.decode(bytes)) as Json;
-        if (gateway.responses) {
-          body['reasoning'] = {'effort': gateway.effort};
-        } else {
-          body['reasoning_effort'] = gateway.effort;
-        }
-        final payload = utf8.encode(jsonEncode(body));
-        request.contentLength = payload.length;
-        request.add(payload);
-      }
+      final body = jsonDecode(utf8.decode(bytes)) as Json;
+      gateway.applyOptions(body, test: m.test);
+      final payload = utf8.encode(jsonEncode(body));
+      request.contentLength = payload.length;
+      request.add(payload);
       final reply = await request.close();
       m.status = reply.statusCode;
       m.requestId =
@@ -88,7 +83,7 @@ class Transport {
       // Preserve absence of fields that SDK normalization otherwise fills with zero.
       final observer = const Utf8Decoder(allowMalformed: true)
           .startChunkedConversion(
-            const LineSplitter().startChunkedConversion(_Lines(m)),
+            const LineSplitter().startChunkedConversion(_Lines(m, note)),
           );
       try {
         await res.addStream(
@@ -121,14 +116,22 @@ class Transport {
 
 class _Lines implements Sink<String> {
   final Meter meter;
-  _Lines(this.meter);
+  final void Function(String)? note;
+  _Lines(this.meter, this.note);
   @override
   void close() {}
   @override
   void add(String line) {
-    if (!line.startsWith('data:') || !line.contains('"usage"')) return;
+    if (!line.startsWith('data:') ||
+        !(line.contains('"usage"') ||
+            line.contains('web_search_call.completed'))) {
+      return;
+    }
     try {
       final value = jsonDecode(line.substring(5));
+      if (value['type'] == 'response.web_search_call.completed') {
+        note?.call('已联网搜索');
+      }
       final usage = value['usage'] ?? value['response']?['usage'];
       if (usage is Map && usage.isNotEmpty) {
         meter.raw(usage);

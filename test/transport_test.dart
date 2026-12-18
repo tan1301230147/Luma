@@ -36,6 +36,14 @@ void main() {
             protocol ? body['reasoning']['effort'] : body['reasoning_effort'],
             'high',
           );
+          expect(
+            body['tools'],
+            protocol
+                ? [
+                    {'type': 'web_search'},
+                  ]
+                : isNull,
+          );
           final res = incoming.response;
           res.statusCode = 201;
           res.headers.set('x-request-id', 'id123');

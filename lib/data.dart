@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 
+part 'capabilities.dart';
+
 typedef Json = Map<String, dynamic>;
 
 abstract class Vault {
@@ -20,6 +22,8 @@ Book parseConfig(dynamic raw) {
     final g = Gateway.from({
       ...const Gateway().toJson(),
       'models': [model],
+      'preferred': model,
+      'responses': false,
       ...item,
     });
     if (checkUrl(g.url) != null ||
@@ -27,7 +31,7 @@ Book parseConfig(dynamic raw) {
         !g.ids.contains(g.model) ||
         g.ids.any((s) => s.trim().isEmpty) ||
         g.ids.toSet().length != g.ids.length ||
-        g.reasoning.values.any((v) => !efforts.containsKey(v)) ||
+        !g.validChoices ||
         g.rates.values.any(
           (r) =>
               r.length < 3 ||
@@ -58,7 +62,7 @@ String? checkUrl(String? input) {
       u.hasFragment ||
       u.host.contains(' ') ||
       !['http', 'https'].contains(u.scheme)) {
-    return '请输入完整网关地址，请勿附带参数或密钥';
+    return '请输入完整供应商地址，请勿附带参数或密钥';
   }
   if (u.scheme == 'http' &&
       !['127.0.0.1', 'localhost', '::1'].contains(u.host)) {
@@ -70,7 +74,7 @@ String? checkUrl(String? input) {
 const defaultModel = 'gpt-6.3-astra';
 const services = {
   'OpenAI': 'https://api.openai.com/v1',
-  'DeepSeek': 'https://api.deepseek.com/v1',
+  'DeepSeek': 'https://api.deepseek.com',
   'OpenRouter': 'https://openrouter.ai/api/v1',
   'Kimi': 'https://api.moonshot.cn/v1',
   '通义千问': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
@@ -78,24 +82,41 @@ const services = {
   '自定义': '',
 };
 
-const efforts = {
-  'default': '默认',
-  'none': '关闭',
-  'minimal': '极低',
-  'low': '低',
-  'medium': '中',
-  'high': '高',
-  'xhigh': '超高',
-};
+const defaultPrompt = '你是 Luma，清晰、可靠的个人助手。使用用户所用的语言回答。';
 
 class Gateway {
   final Map<String, String> reasoning;
-  String get effort => reasoning[model] ?? 'default';
-  Gateway tune(String value) => Gateway.from({
-    ...toJson(),
-    'reasoning': {...reasoning, model: value},
-  });
-
+  final Map<String, List<String>> levels;
+  final List<String> apiTools;
+  final String? preferred;
+  String get defaultId => preferred ?? model;
+  String get instructions => prompt.trim().isEmpty ? defaultPrompt : prompt;
+  ModelProfile profile(String id) => ModelProfile(provider, id, responses);
+  ModelProfile get active => profile(model);
+  List<String> choices(String id) =>
+      profile(id).allowed(levels[id], reasoning[id]);
+  String initial(String id) => profile(id).initial(choices(id), reasoning[id]);
+  String get effort => initial(model);
+  bool get validChoices =>
+      ids.contains(defaultId) &&
+      apiTools.toSet().length == apiTools.length &&
+      apiTools.every(toolLabels.containsKey) &&
+      reasoning.values.every((v) => v == 'default' || efforts.containsKey(v)) &&
+      levels.entries.every(
+        (e) =>
+            ids.contains(e.key) &&
+            e.value.isNotEmpty &&
+            e.value.length == e.value.toSet().length &&
+            e.value.every(profile(e.key).supported.contains) &&
+            (!reasoning.containsKey(e.key) ||
+                e.value.contains(reasoning[e.key])),
+      );
+  Gateway tune(String value) => !choices(model).contains(value)
+      ? this
+      : Gateway.from({
+          ...toJson(),
+          'reasoning': {...reasoning, model: value},
+        });
   final String provider, label;
   final List<String> models;
   final Map<String, List<double>> rates;
@@ -113,9 +134,12 @@ class Gateway {
     this.models = const [defaultModel, 'gpt-6.2-sol'],
     this.rates = const {},
     this.reasoning = const {},
+    this.levels = const {},
+    this.preferred,
+    this.apiTools = const ['web_search'],
     this.key = '',
     this.prompt = '',
-    this.responses = false,
+    this.responses = true,
     this.tools = true,
   });
   bool get ready =>
@@ -128,6 +152,9 @@ class Gateway {
     'models': ids,
     'rates': rates,
     'reasoning': reasoning,
+    'levels': levels,
+    'preferred': defaultId,
+    'apiTools': apiTools,
     'url': url,
     'model': model,
     'key': key,
@@ -141,6 +168,11 @@ class Gateway {
     label: j['label'] ?? '',
     models: List<String>.from(j['models'] ?? [j['model']]),
     reasoning: Map<String, String>.from(j['reasoning'] ?? {}),
+    preferred: j['preferred'],
+    apiTools: List<String>.from(j['apiTools'] ?? const ['web_search']),
+    levels: (j['levels'] as Map? ?? {}).map(
+      (k, v) => MapEntry(k as String, List<String>.from(v)),
+    ),
     rates: (j['rates'] as Map? ?? {}).map(
       (k, v) => MapEntry(
         k as String,

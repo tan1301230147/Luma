@@ -15,6 +15,21 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "luma/project")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "open") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val url = call.arguments as? String
+                if (url == null || !url.startsWith("https://github.com/tan1301230147")) {
+                    result.success(false)
+                    return@setMethodCallHandler
+                }
+                result.success(runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                }.isSuccess)
+            }
         MethodChannel(engine.dartExecutor.binaryMessenger, "luma/files")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

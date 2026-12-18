@@ -1,0 +1,242 @@
+"""Exercise publishing using only synthetic files and an in-memory GitHub API."""
+from contextlib import chdir
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import publish
+
+
+REPO = "example/Luma"
+SHA = "a" * 40
+TAG = "v1.4.0+123"
+CHECKS = "SHA256SUMS.txt"
+APK = "Luma-Android-arm64-v8a.apk"
+RELEASES = f"repos/{REPO}/releases"
+PACKAGES = {
+    APK, "Luma-Android-armeabi-v7a.apk", "Luma-Android-x86_64.apk",
+    "Luma-macOS-arm64.dmg", "Luma-macOS-x64.dmg",
+    *(f"Luma-Windows-{arch}-{kind}" for arch in ("arm64", "x64") for kind in ("setup.exe", "portable.zip")),
+    *(f"Luma-Linux-{arch}.{ext}" for arch in ("arm64", "x64") for ext in ("AppImage", "deb", "rpm")),
+}
+
+
+class PublishTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))
+        self.enterContext(patch.object(os, "environ", {
+            "GITHUB_REPOSITORY": REPO, "GITHUB_SHA": SHA, "GITHUB_RUN_NUMBER": "23",
+            "GITHUB_REF": "refs/heads/master", "GITHUB_EVENT_NAME": "push",
+        }))
+        Path("pubspec.yaml").write_text("version: 1.4.0+101\n")
+        self.dist = Path("dist")
+        self.dist.mkdir()
+        for name in PACKAGES:
+            (self.dist / name).write_bytes(name.encode().ljust(1_000_000, b"."))
+        self.enterContext(patch.object(subprocess, "check_output", self.gh))
+        self.enterContext(patch("builtins.print"))
+        self.master = SHA
+        self.tag_sha = None
+        self.release = None
+        self.writes = []
+        self.corrupt = None
+        self.interrupt = None
+        self.latest = None
+        self.before_verify = None
+
+    def gh(self, command, **options):
+        self.assertEqual(command[:2], ["gh", "api"])
+        path, *args = command[2:]
+        method = args[args.index("-X") + 1] if "-X" in args else "GET"
+        if method != "GET":
+            self.writes.append((method, path))
+        if path == f"{RELEASES}?per_page=100":
+            self.assertIn("--paginate", args)
+            self.assertIn("--slurp", args)
+            return json.dumps([[], [self.release]] if self.release else [[]])
+        if path == f"repos/{REPO}/git/matching-refs/tags/v1.4.0%2B123":
+            return json.dumps([{"ref": f"refs/tags/{TAG}",
+                                "object": {"type": "commit", "sha": self.tag_sha}}]
+                              if self.tag_sha else [])
+        if path == f"repos/{REPO}/commits/master":
+            return json.dumps({"sha": self.master})
+        if path == RELEASES and method == "POST":
+            self.assertIsNone(self.release)
+            self.assertIn("draft=true", args)
+            self.assertIn(f"tag_name={TAG}", args)
+            self.assertIn(f"target_commitish={SHA}", args)
+            self.release = {"id": 7, "tag_name": TAG, "target_commitish": SHA, "draft": True,
+                            "prerelease": False, "html_url": "public", "assets": []}
+        elif path == f"{RELEASES}/7" and method == "PATCH":
+            self.assertIn("draft=false", args)
+            self.assertTrue(self.release["draft"])
+            self.latest = next(arg.split("=")[1] for arg in args if arg.startswith("make_latest="))
+            self.release["draft"] = False
+            self.tag_sha = SHA
+        elif path.startswith(f"https://uploads.github.com/{RELEASES}/7/assets?name="):
+            self.assertTrue(self.release["draft"])
+            self.assertEqual(method, "POST")
+            local = Path(args[args.index("--input") + 1])
+            self.assertEqual(path.split("=")[1], local.name)
+            if self.interrupt and len(self.release["assets"]) == 3:
+                raise self.interrupt
+            data = local.read_bytes()
+            digest = "0" * 64 if local.name == self.corrupt else hashlib.sha256(data).hexdigest()
+            asset = {"name": local.name, "size": len(data), "state": "uploaded",
+                     "digest": "sha256:" + digest, "id": len(self.writes)}
+            self.release["assets"].append(asset)
+            return json.dumps(asset)
+        elif method == "DELETE" and path.startswith(f"{RELEASES}/assets/"):
+            self.assertTrue(self.release["draft"])
+            self.release["assets"] = [a for a in self.release["assets"] if str(a["id"]) != path.split("/")[-1]]
+            return ""
+        elif path == f"{RELEASES}/7" and method == "GET":
+            if self.before_verify:
+                self.before_verify(self.release)
+        else:
+            self.fail(command)
+        return json.dumps(self.release)
+
+    def test_same_size_corruption_blocks_publication(self):
+        self.corrupt = APK
+        with self.assertRaisesRegex(RuntimeError, APK):
+            publish.main()
+        self.assertTrue(self.release["draft"])
+
+    def test_tag_conflict_without_release_blocks_draft(self):
+        self.tag_sha = "b" * 40
+        with self.assertRaisesRegex(RuntimeError, re.escape(TAG)):
+            publish.main()
+        self.assertFalse(self.writes)
+
+    def test_branch_push_cannot_publish(self):
+        os.environ["GITHUB_REF"] = "refs/heads/feature"
+        with self.assertRaisesRegex(RuntimeError, "master"):
+            publish.main()
+        self.assertFalse(self.writes)
+
+    def test_pull_request_cannot_publish(self):
+        os.environ["GITHUB_EVENT_NAME"] = "pull_request"
+        with self.assertRaisesRegex(RuntimeError, "master"):
+            publish.main()
+        self.assertFalse(self.writes)
+
+    def test_missing_truncated_or_extra_package_blocks_all_writes(self):
+        (self.dist / APK).unlink()
+        with self.assertRaisesRegex(RuntimeError, APK):
+            publish.main()
+        (self.dist / APK).write_bytes(b"truncated")
+        with self.assertRaisesRegex(RuntimeError, APK):
+            publish.main()
+        (self.dist / "extra").touch()
+        with self.assertRaisesRegex(RuntimeError, "extra"):
+            publish.main()
+        self.assertFalse(self.writes)
+
+    def test_untrusted_local_manifest_is_rejected(self):
+        (self.dist / CHECKS).write_bytes(b"incorrect")
+        with self.assertRaisesRegex(RuntimeError, CHECKS):
+            publish.main()
+        self.assertFalse(self.writes)
+
+    def test_invalid_version_cannot_create_release(self):
+        Path("pubspec.yaml").write_text("version: 1.4.0+invalid\n")
+        with self.assertRaisesRegex(RuntimeError, "version"):
+            publish.main()
+        self.assertFalse(self.writes)
+
+    def test_incomplete_public_release_must_fail_without_edits(self):
+        self.tag_sha = SHA
+        self.release = {"id": 7, "tag_name": TAG, "target_commitish": SHA, "draft": False,
+                        "prerelease": False, "html_url": "public", "assets": []}
+        with self.assertRaisesRegex(RuntimeError, "assets"):
+            publish.main()
+        self.assertFalse(self.writes)
+
+    def test_local_manifest_can_be_reused_after_interruption(self):
+        self.corrupt = CHECKS
+        with self.assertRaisesRegex(RuntimeError, CHECKS):
+            publish.main()
+        self.assertTrue(self.release["draft"])
+        self.corrupt = None
+        publish.main()
+        self.assertFalse(self.release["draft"])
+
+    def test_failed_upload_resumes_same_draft_without_replacing_good_files(self):
+        self.interrupt = subprocess.CalledProcessError(1, "gh")
+        with self.assertRaises(subprocess.CalledProcessError):
+            publish.main()
+        self.assertTrue(self.release["draft"])
+        self.assertEqual(len(self.release["assets"]), 3)
+        self.interrupt = None
+        self.writes.clear()
+        publish.main()
+        self.assertEqual([method for method, _ in self.writes], ["POST"] * 13 + ["PATCH"])
+        self.assertFalse(self.release["draft"])
+
+    def test_cancellation_leaves_draft_unpublished(self):
+        self.interrupt = KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):
+            publish.main()
+        self.assertTrue(self.release["draft"])
+        self.assertIsNone(self.latest)
+
+    def test_changed_target_or_tag_during_upload_blocks_publish(self):
+        for change in (lambda r: r.update(target_commitish="c" * 40),
+                       lambda _: setattr(self, "tag_sha", "b" * 40)):
+            with self.subTest(change=change):
+                self.release = None
+                self.before_verify = change
+                with self.assertRaisesRegex(RuntimeError, re.escape(TAG)):
+                    publish.main()
+                self.assertTrue(self.release["draft"])
+
+    def test_bad_remote_asset_state_or_missing_digest_blocks_publish(self):
+        for change in (lambda a: a.pop(), lambda a: a.append(a[0]),
+                       lambda a: a[0].update(state="starter"), lambda a: a[0].update(size=0),
+                       lambda a: a[0].pop("digest"), lambda a: a[0].update(digest=None)):
+            with self.subTest(change=change):
+                self.release = None
+                self.before_verify = lambda r: change(r["assets"])
+                with self.assertRaisesRegex(RuntimeError, "asset"):
+                    publish.main()
+                self.assertTrue(self.release["draft"])
+
+    def test_conflicting_draft_is_untouched(self):
+        self.release = {"id": 7, "tag_name": TAG, "target_commitish": "b" * 40, "draft": True,
+                        "prerelease": False, "assets": []}
+        with self.assertRaisesRegex(RuntimeError, re.escape(TAG)):
+            publish.main()
+        self.assertFalse(self.writes)
+
+    def test_publish_complete_set_and_verify_read_only_on_retry(self):
+        publish.main()
+        self.assertFalse(self.release["draft"])
+        self.assertEqual(self.latest, "true")
+        self.assertEqual({a["name"] for a in self.release["assets"]}, PACKAGES | {CHECKS})
+        self.assertEqual((self.dist / CHECKS).read_bytes(), b"".join(
+            hashlib.sha256((self.dist / name).read_bytes()).hexdigest().encode() + b"  " + name.encode() + b"\n"
+            for name in sorted(PACKAGES)))
+
+        self.writes.clear()
+        # A clean rebuild can produce different bytes. Keep the verified public files.
+        (self.dist / CHECKS).unlink()
+        (self.dist / APK).write_bytes(b"0" * 1_000_000)
+        publish.main()
+        self.assertFalse(self.writes)
+        self.release["assets"][0]["digest"] = "sha256:" + "0" * 64
+        with self.assertRaisesRegex(RuntimeError, CHECKS):
+            publish.main()
+        self.assertFalse(self.writes)
+
+    def test_manual_publish_does_not_promote_older_build(self):
+        os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+        self.master = "b" * 40
+        publish.main()
+        self.assertEqual(self.latest, "false")

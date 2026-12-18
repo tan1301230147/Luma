@@ -1,3 +1,4 @@
+import 'action_glyph.dart';
 import 'package:material_ui/material_ui.dart';
 import 'data.dart';
 import 'style.dart';
@@ -145,10 +146,13 @@ class _HistoryState extends State<History> {
                               ),
                               IconButton(
                                 tooltip: '删除对话',
-                                icon: Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 20,
-                                  color: context.secondary,
+                                style: IconButton.styleFrom(
+                                  minimumSize: const Size.square(48),
+                                ),
+                                icon: ActionIcon(
+                                  ActionGlyph.trash,
+                                  size: 22,
+                                  color: Theme.of(context).colorScheme.error,
                                 ),
                                 onPressed: () => remove(t),
                               ),

@@ -1,24 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'style.dart';
+import 'action_glyph.dart';
 import 'data.dart';
 
-class ModelDialog extends StatefulWidget {
-  final String? id;
+class PriceDialog extends StatefulWidget {
+  final String id;
   final List<double>? rates;
-  final List<String> ids;
-  final bool priceOnly;
-  const ModelDialog(
-    this.id,
-    this.rates,
-    this.ids, {
-    this.priceOnly = false,
-    super.key,
-  });
+  const PriceDialog(this.id, this.rates, {super.key});
   @override
-  State<ModelDialog> createState() => _ModelDialogState();
+  State<PriceDialog> createState() => _PriceDialogState();
 }
 
-class _ModelDialogState extends State<ModelDialog> {
+class _PriceDialogState extends State<PriceDialog> {
   late final fields = [
     TextEditingController(text: widget.id),
     for (int i = 0; i < 4; i++)
@@ -41,10 +34,6 @@ class _ModelDialogState extends State<ModelDialog> {
     final id = fields.first.text.trim();
     final values = fields.skip(1).map((c) => c.text.trim()).toList();
     final nums = values.map(double.tryParse).toList();
-    if (id.isEmpty || id != widget.id && widget.ids.contains(id)) {
-      setState(() => error = '请填写不重复的模型 ID');
-      return;
-    }
     List<double>? rate;
     if (values.any((v) => v.isNotEmpty)) {
       if (values[2].isEmpty) nums[2] = nums.first;
@@ -61,13 +50,7 @@ class _ModelDialogState extends State<ModelDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-    title: Text(
-      widget.priceOnly
-          ? '模型价格'
-          : widget.id == null
-          ? '添加模型'
-          : '编辑模型',
-    ),
+    title: const Text('模型价格'),
     content: SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -75,32 +58,27 @@ class _ModelDialogState extends State<ModelDialog> {
         children: [
           TextField(
             controller: fields.first,
-            readOnly: widget.priceOnly,
+            readOnly: true,
             autocorrect: false,
             decoration: const InputDecoration(labelText: '模型 ID'),
           ),
-          if (widget.priceOnly) ...[
-            const SizedBox(height: 18),
-            Text('费率 · 美元 / 百万 Tokens', style: context.strong),
-            const SizedBox(height: 6),
-            Text('选填。缓存单价留空时按输入价计算。费率仅用于后续请求的成本估算。', style: context.small),
-            for (int i = 1; i <= 4; i++)
-              Padding(
-                padding: const EdgeInsets.only(top: 13),
-                child: TextField(
-                  controller: fields[i],
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: ['', '输入单价', '输出单价', '缓存读取单价', '缓存写入单价'][i],
-                  ),
+
+          const SizedBox(height: 18),
+          Text('费率 · 美元 / 百万 Tokens', style: context.strong),
+          const SizedBox(height: 6),
+          Text('选填。缓存单价留空时按输入价计算。费率仅用于后续请求的成本估算。', style: context.small),
+          for (int i = 1; i <= 4; i++)
+            Padding(
+              padding: const EdgeInsets.only(top: 13),
+              child: TextField(
+                controller: fields[i],
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: ['', '输入单价', '输出单价', '缓存读取单价', '缓存写入单价'][i],
                 ),
               ),
-          ] else
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text('保存后将自动匹配参考价。可在设置的「模型价格」中调整。', style: context.small),
             ),
           if (error != null)
             Text(
@@ -111,11 +89,10 @@ class _ModelDialogState extends State<ModelDialog> {
       ),
     ),
     actions: [
-      if (widget.priceOnly)
-        TextButton(
-          onPressed: () => Navigator.pop(context, (widget.id!, null)),
-          child: const Text('恢复自动'),
-        ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, (widget.id, null)),
+        child: const Text('恢复自动'),
+      ),
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('取消'),
@@ -142,7 +119,7 @@ class Chooser extends StatelessWidget {
               onPressed: () =>
                   Navigator.pop(context, (book.items.length, 'edit')),
               icon: const Icon(Icons.add),
-              label: const Text('添加网关'),
+              label: const Text('添加供应商'),
             ),
           ],
         ),
@@ -162,15 +139,18 @@ class Chooser extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: '编辑网关',
+                tooltip: '编辑供应商',
                 onPressed: () => Navigator.pop(context, (i, 'edit')),
                 icon: const Icon(Icons.tune_rounded),
               ),
               if (book.items.length > 1)
                 IconButton(
-                  tooltip: '删除网关',
+                  tooltip: '删除供应商',
                   onPressed: () => Navigator.pop(context, (i, 'delete')),
-                  icon: const Icon(Icons.delete_outline_rounded),
+                  icon: ActionIcon(
+                    ActionGlyph.trash,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
                 ),
             ],
           ),
@@ -191,5 +171,139 @@ class Chooser extends StatelessWidget {
         ],
       ],
     ),
+  );
+}
+
+typedef ModelEdit = ({String id, List<String> levels, String effort});
+
+class ModelDialog extends StatefulWidget {
+  final Gateway gateway;
+  final String? id;
+  const ModelDialog(this.gateway, this.id, {super.key});
+  @override
+  State<ModelDialog> createState() => _ModelDialogState();
+}
+
+class _ModelDialogState extends State<ModelDialog> {
+  late final controller = TextEditingController(text: widget.id);
+  String? error;
+  late final g = widget.gateway;
+  late List<String> selected = g.choices(id);
+  late String initial = g.initial(id);
+  String get id => controller.text.trim();
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  void update(List<String> next) {
+    selected = profile.supported.where(next.contains).toList();
+    initial = profile.initial(selected, initial);
+  }
+
+  ModelProfile get profile => g.profile(id);
+
+  void save() {
+    if (id.isEmpty || id != widget.id && g.ids.contains(id)) {
+      setState(() => error = '请填写不重复的模型 ID');
+      return;
+    }
+    Navigator.pop(context, (id: id, levels: selected, effort: initial));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    insetPadding: const EdgeInsets.all(16),
+    title: Text(widget.id == null ? '添加模型' : '编辑模型'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 8),
+          TextField(
+            controller: controller,
+            autocorrect: false,
+            decoration: InputDecoration(labelText: '模型 ID', errorText: error),
+            onChanged: (_) => setState(() {
+              error = null;
+              selected = g.choices(id);
+              initial = g.initial(id);
+            }),
+          ),
+          if (id.isNotEmpty && profile.supported.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            if (!profile.known)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('配置推理强度'),
+                subtitle: Text('按供应商支持的档位设置', style: context.small),
+                value: selected.isNotEmpty,
+                onChanged: (v) =>
+                    setState(() => update(v ? profile.supported : [])),
+              )
+            else
+              Text('可用推理档位', style: context.strong),
+            if (selected.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final level in profile.supported)
+                    FilterChip(
+                      label: Text(efforts[level]!),
+                      selected: selected.contains(level),
+                      onSelected: (v) => setState(() {
+                        if (!v && selected.length == 1) {
+                          toast(context, '至少保留一个推理档位');
+                          return;
+                        }
+                        update(
+                          v
+                              ? [...selected, level]
+                              : selected
+                                    .where((item) => item != level)
+                                    .toList(),
+                        );
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text('默认推理强度', style: context.strong),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final level in selected)
+                    ChoiceChip(
+                      label: Text(efforts[level]!),
+                      selected: initial == level,
+                      onSelected: (_) => setState(() => initial = level),
+                    ),
+                ],
+              ),
+              if (profile.astra)
+                Text(
+                  profile.canPersist
+                      ? '持续模式会启用服务端时钟，最多运行 24 小时，费用可能较高。'
+                      : '持续模式需要支持该功能的 Responses 接口。',
+                  style: context.small,
+                ),
+            ],
+          ],
+          const SizedBox(height: 12),
+          Text('单价自动匹配，可在「模型价格」里修改。', style: context.small),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
+      FilledButton(onPressed: save, child: const Text('确定')),
+    ],
   );
 }

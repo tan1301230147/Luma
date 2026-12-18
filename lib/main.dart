@@ -4,11 +4,13 @@ import 'follow_chat.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'agent.dart';
+import 'action_glyph.dart';
 import 'models.dart';
 import 'meter.dart';
 import 'stats.dart';
 import 'data.dart';
 import 'style.dart';
+import 'project_links.dart';
 import 'settings.dart';
 import 'preferences.dart';
 import 'pricing.dart';
@@ -99,7 +101,36 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   Book book = Book.read(null);
-  Gateway get g => book.active;
+  String? chatEffort;
+  Gateway get g =>
+      chatEffort == null ? book.active : book.active.tune(chatEffort!);
+
+  void newChat() {
+    focus.unfocus();
+    setState(() {
+      current = null;
+      input.clear();
+      chatEffort = null;
+    });
+    if (g.model != g.defaultId) {
+      final reset = book.put(book.index, book.active.choose(g.defaultId));
+      setState(() => book = reset);
+    }
+  }
+
+  Future<void> toggleSearch() async {
+    final active = book.active;
+    final tools = active.apiTools.toSet();
+    if (!tools.remove('web_search')) tools.add('web_search');
+    await applyBook(
+      book.put(
+        book.index,
+        Gateway.from({...active.toJson(), 'apiTools': tools.toList()}),
+      ),
+      keepEffort: true,
+    );
+  }
+
   late final ledger = Ledger(widget.vault);
   List<Thread> all = [];
   Thread? current;
@@ -128,6 +159,9 @@ class _HomeState extends State<Home> {
     try {
       final config = await widget.vault.read('gateway');
       book = Book.read(config);
+      if (g.model != g.defaultId) {
+        book = book.put(book.index, g.choose(g.defaultId));
+      }
       await Prices.instance.load(widget.vault.read);
       await ledger.load();
       final items = await widget.vault.read('history') as List? ?? [];
@@ -142,17 +176,18 @@ class _HomeState extends State<Home> {
     }
   }
 
-  Future<void> applyBook(Book next) async {
+  Future<void> applyBook(Book next, {bool keepEffort = false}) async {
     try {
       await widget.vault.save('gateway', next.toJson());
       if (mounted) {
         setState(() {
           if (next.active.url != g.url) current = null;
+          if (!keepEffort) chatEffort = null;
           book = next;
         });
       }
     } catch (_) {
-      if (mounted) toast(context, '网关配置保存失败');
+      if (mounted) toast(context, '供应商配置保存失败');
     }
   }
 
@@ -185,7 +220,7 @@ class _HomeState extends State<Home> {
     final (i, op) = v;
     if (op == 'edit') return setup(i);
     if (op == 'delete') {
-      if (await confirm(context, '删除网关？', '同时移除该配置的密钥和模型，历史与用量仍会保留。', '删除')) {
+      if (await confirm(context, '删除供应商？', '同时移除该配置的密钥和模型，历史与用量仍会保留。', '删除')) {
         await applyBook(book.remove(i));
       }
       return;
@@ -289,14 +324,11 @@ class _HomeState extends State<Home> {
                 ),
                 Divider(color: context.line),
                 ListTile(
-                  leading: const Icon(Icons.add_comment_outlined),
+                  leading: const ActionIcon(ActionGlyph.compose, size: 23),
                   title: const Text('新对话'),
                   onTap: () {
                     closeMenu();
-                    setState(() {
-                      current = null;
-                      input.clear();
-                    });
+                    newChat();
                   },
                 ),
                 for (final (i, t) in all.take(32).indexed) ...[
@@ -326,6 +358,7 @@ class _HomeState extends State<Home> {
                     onTap: () {
                       closeMenu();
                       setState(() {
+                        chatEffort = null;
                         current = t;
                         input.clear();
                       });
@@ -336,6 +369,7 @@ class _HomeState extends State<Home> {
               ],
             ),
           ),
+          const StarLink(),
           Divider(height: 1, color: context.line),
           Padding(
             padding: const EdgeInsets.fromLTRB(13, 6, 13, 10),
@@ -367,6 +401,7 @@ class _HomeState extends State<Home> {
     );
     if (v != null && mounted) {
       setState(() {
+        chatEffort = null;
         current = v;
         input.clear();
       });
@@ -397,7 +432,7 @@ class _HomeState extends State<Home> {
     if (current != null && current!.url != g.url) {
       if (!await confirm(
             context,
-            '切换对话网关？',
+            '切换对话供应商？',
             '继续会把最近的对话上下文发送至 ${g.url}。',
             '继续',
           ) ||
@@ -540,16 +575,14 @@ class _HomeState extends State<Home> {
                           ),
                           IconButton(
                             tooltip: '新对话',
-                            onPressed: active
-                                ? null
-                                : () {
-                                    focus.unfocus();
-                                    setState(() {
-                                      current = null;
-                                      input.clear();
-                                    });
-                                  },
-                            icon: Icon(Icons.add_comment_outlined, size: 23),
+                            onPressed: active ? null : newChat,
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size.square(48),
+                            ),
+                            icon: const ActionIcon(
+                              ActionGlyph.compose,
+                              size: 24,
+                            ),
                           ),
                         ],
                       ),
@@ -638,57 +671,91 @@ class _HomeState extends State<Home> {
                               onPressed: active ? null : choose,
                               icon: Brand(g.provider, size: 25),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: TextButton(
-                                  style: TextButton.styleFrom(
-                                    minimumSize: const Size(48, 48),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
+                            if (g.active.availableTools.contains('web_search'))
+                              IconButton(
+                                tooltip: g.uses('web_search')
+                                    ? '联网搜索已开启，点击关闭'
+                                    : '开启联网搜索',
+                                onPressed: active ? null : toggleSearch,
+                                style: IconButton.styleFrom(
+                                  minimumSize: const Size.square(48),
+                                ),
+                                icon: Icon(
+                                  Icons.language_rounded,
+                                  size: 22,
+                                  color: g.uses('web_search')
+                                      ? context.accent
+                                      : context.secondary,
+                                ),
+                                isSelected: g.uses('web_search'),
+                                selectedIcon: Container(
+                                  padding: const EdgeInsets.all(5),
+                                  decoration: BoxDecoration(
+                                    color: context.mist,
+                                    shape: BoxShape.circle,
                                   ),
-                                  onPressed: active
-                                      ? null
-                                      : () async {
-                                          focus.unfocus();
-                                          final level = await panel<String>(
-                                            context,
-                                            EffortPanel(g),
-                                          );
-                                          if (level != null && mounted) {
-                                            await applyBook(
-                                              book.put(
-                                                book.index,
-                                                g.tune(level),
-                                              ),
-                                            );
-                                          }
-                                        },
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        Icons.psychology_rounded,
-                                        size: 21,
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Flexible(
-                                        child: Text(
-                                          '推理 · ${efforts[g.effort]}',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      const Icon(
-                                        Icons.expand_more_rounded,
-                                        size: 17,
-                                      ),
-                                    ],
+                                  child: Icon(
+                                    Icons.language_rounded,
+                                    size: 22,
+                                    color: context.accent,
                                   ),
                                 ),
                               ),
-                            ),
+                            if (g.effort.isEmpty)
+                              const Spacer()
+                            else
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton(
+                                    style: TextButton.styleFrom(
+                                      minimumSize: const Size(48, 48),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                    ),
+                                    onPressed: active
+                                        ? null
+                                        : () async {
+                                            focus.unfocus();
+                                            final level = await panel<String>(
+                                              context,
+                                              EffortPanel(
+                                                book.active,
+                                                selected: g.effort,
+                                              ),
+                                            );
+                                            if (level != null && mounted) {
+                                              setState(
+                                                () => chatEffort = level,
+                                              );
+                                            }
+                                          },
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            MediaQuery.sizeOf(context).width <
+                                                        360 ||
+                                                    MediaQuery.textScalerOf(
+                                                          context,
+                                                        ).scale(14) >
+                                                        18
+                                                ? efforts[g.effort]!
+                                                : '推理 · ${efforts[g.effort]}',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        const Icon(
+                                          Icons.expand_more_rounded,
+                                          size: 17,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
                             IconButton.filled(
                               tooltip: active ? '停止生成' : '发送',
                               style: IconButton.styleFrom(

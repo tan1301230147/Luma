@@ -1,20 +1,109 @@
 name: Build and publish Luma
 on:
   push:
-    branches: [master]
+    branches: ['**']
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Analyze changes
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tool/ci/impact.py
+
+  checks:
+    name: Check · ${{ matrix.job }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    # Each matrix job sets only its own output. The gate checks for missing results.
+    outputs:
+      docs: ${{ steps.report.outputs.docs }}
+      ci: ${{ steps.report.outputs.ci }}
+      rust: ${{ steps.report.outputs.rust }}
+      flutter: ${{ steps.report.outputs.flutter }}
+    env:
+      CHECK: ${{ matrix.job }}
+      FLUTTER_SUPPRESS_ANALYTICS: "true"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Flutter and host Rust
+        if: matrix.job == 'flutter'
+        env:
+          PLATFORM: linux
+          ARCH: x64
+        run: bash tool/ci/setup.sh
+      - id: tests
+        name: Run ${{ matrix.job }} checks
+        shell: bash
+        run: |
+          case "$CHECK" in
+            docs) python3 tool/ci/checks.py docs ;;
+            ci) python3 -m unittest discover -s tool/ci -p 'test_*.py' ;;
+            rust) cargo test --locked --manifest-path core/Cargo.toml ;;
+            flutter)
+              cargo build --locked --manifest-path core/Cargo.toml
+              test -s core/target/debug/libluma_core.so
+              dart analyze
+              flutter test --no-pub --run-skipped
+              ;;
+            *) echo "Unknown check" >&2; exit 1 ;;
+          esac
+      - id: report
+        if: always()
+        env:
+          STATUS: ${{ job.status != 'success' && job.status || steps.tests.outcome }}
+        run: echo "$CHECK=$STATUS" >> "$GITHUB_OUTPUT"
+
+  gate:
+    name: Verify required checks
+    needs: [plan, checks]
+    if: ${{ !cancelled() && !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.gate.outputs.release }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: gate
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 tool/ci/checks.py gate
+
   package:
-    if: github.ref == 'refs/heads/master'
+    needs: gate
+    if: >-
+      github.repository == 'tan1301230147/Luma' && github.ref == 'refs/heads/master' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.gate.result == 'success' && needs.gate.outputs.release == 'true'
     name: ${{ matrix.platform }} · ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 55
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - {platform: android, arch: arm64-v8a, runner: ubuntu-24.04}
@@ -52,11 +141,15 @@ jobs:
         if: matrix.platform == 'android'
         run: bash tool/ci/android.sh
       - name: Sign and verify APK
+        id: sign
         if: matrix.platform == 'android'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: bash tool/ci/sign.sh
+      - name: Require verified Android signature
+        if: matrix.platform == 'android' && steps.sign.outcome != 'success'
+        run: exit 1
       - name: Windows installer and portable app
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -74,10 +167,19 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Report packaging failure
+        if: failure() || cancelled()
+        shell: bash
+        run: echo "$PLATFORM · $ARCH · ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Verify 15 assets and publish
-    needs: package
+    needs: [gate, package]
+    if: >-
+      github.repository == 'tan1301230147/Luma' && github.ref == 'refs/heads/master' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.gate.result == 'success' && needs.gate.outputs.release == 'true' &&
+      needs.package.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -95,4 +197,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tool/ci/publish.py
+      - name: Report release failure
+        if: failure() || cancelled()
+        run: echo "校验安装包、SHA-256 清单并发布 · ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
 

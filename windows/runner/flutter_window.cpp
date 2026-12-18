@@ -1,5 +1,8 @@
 #include "flutter_window.h"
 
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include <shellapi.h>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -25,6 +28,25 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  flutter::MethodChannel<> links(flutter_controller_->engine()->messenger(),
+                                 "luma/project",
+                                 &flutter::StandardMethodCodec::GetInstance());
+  links.SetMethodCallHandler([](const auto& call, auto result) {
+    if (call.method_name() != "open") {
+      result->NotImplemented();
+      return;
+    }
+    const auto* value = call.arguments();
+    const auto* url = value ? std::get_if<std::string>(value) : nullptr;
+    if (!url || url->rfind("https://github.com/tan1301230147", 0) != 0) {
+      result->Success(flutter::EncodableValue(false));
+      return;
+    }
+    const std::wstring address(url->begin(), url->end());
+    const auto opened = ShellExecuteW(nullptr, L"open", address.c_str(),
+                                      nullptr, nullptr, SW_SHOWNORMAL);
+    result->Success(flutter::EncodableValue(reinterpret_cast<INT_PTR>(opened) > 32));
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

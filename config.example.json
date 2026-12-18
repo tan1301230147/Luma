@@ -8,8 +8,14 @@
       "key": "",
       "model": "gpt-6.3-astra",
       "models": ["gpt-6.3-astra", "gpt-6.2-sol"],
-      "responses": false,
-      "reasoning": {},
+      "preferred": "gpt-6.3-astra",
+      "responses": true,
+      "levels": {
+        "gpt-6.3-astra": ["low", "medium", "high", "xhigh", "max", "persistent"],
+        "gpt-6.2-sol": ["low", "medium", "high", "xhigh", "max"]
+      },
+      "reasoning": {"gpt-6.3-astra": "medium", "gpt-6.2-sol": "medium"},
+      "apiTools": ["web_search"],
       "rates": {},
       "prompt": "",
       "tools": true

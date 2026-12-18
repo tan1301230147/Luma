@@ -175,7 +175,7 @@ class RequestPage extends StatelessWidget {
             }),
             section('成本明细 · USD', {
               '计价来源': d['billed'] == true
-                  ? '网关实报，分项为估算'
+                  ? '供应商实报，分项为估算'
                   : d['rateSource'] ?? (rate == null ? '未匹配' : '手动'),
               if (r.costNote.isNotEmpty) '说明': r.costNote,
               for (final e in parts(r).entries) e.key: usd(e.value),
@@ -191,10 +191,10 @@ class RequestPage extends StatelessWidget {
             section('请求与计价', {
               '状态': r.state,
               '状态码': d['status']?.toString() ?? '—',
-              '网关': r.name,
+              '供应商名称': r.name,
               '地址': d['host'] ?? '—',
               '接口': d['protocol'] ?? '—',
-              '推理强度': d['effort'] ?? '默认',
+              '推理强度': d['effort'] ?? '未指定',
               '类型': d['test'] ? '连接测试' : '对话',
               '返回模型': d['returned'] ?? '—',
               '单价 · 输入/输出/读/写': rate?.join(' / ') ?? '—',
