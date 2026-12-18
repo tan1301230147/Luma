@@ -1,0 +1,18 @@
+{
+  "index": 0,
+  "items": [
+    {
+      "provider": "OpenAI",
+      "label": "",
+      "url": "https://api.openai.com/v1",
+      "key": "",
+      "model": "gpt-6.3-astra",
+      "models": ["gpt-6.3-astra", "gpt-6.2-sol"],
+      "responses": false,
+      "reasoning": {},
+      "rates": {},
+      "prompt": "",
+      "tools": true
+    }
+  ]
+}

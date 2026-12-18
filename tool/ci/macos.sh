@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$ARCH" == x64 ]]; then cpu=x86_64; target=x86_64-apple-darwin; else cpu=arm64; target=aarch64-apple-darwin; fi
+rustup target add "$target"
+cargo build --locked --release --manifest-path core/Cargo.toml --target "$target"
+flutter build macos --release --no-pub --build-number "$BUILD_NO"
+app=build/macos/Build/Products/Release/Luma.app
+cp "core/target/$target/release/libluma_core.dylib" "$app/Contents/Frameworks/"
+cp LICENSE "$app/Contents/Resources/Luma-LICENSE"
+for path in "$app/Contents/MacOS/Luma" "$app/Contents/Frameworks/libluma_core.dylib" "$app/Contents/Frameworks/App.framework/App" "$app/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS"; do
+  path=$(realpath "$path")
+  lipo -verify_arch "$cpu" "$path"
+  if [[ "$(lipo -archs "$path")" == *" "* ]]; then
+    lipo "$path" -thin "$cpu" -output "$path.thin"
+    chmod +x "$path.thin"
+    mv "$path.thin" "$path"
+  fi
+done
+for path in "$app"/Contents/Frameworks/*.framework "$app"/Contents/Frameworks/*.dylib; do
+  codesign -f -s - "$path"
+done
+codesign -f -s - --entitlements macos/Runner/Release.entitlements "$app"
+codesign --verify --deep --strict "$app"
+mkdir disk
+cp -R "$app" disk/
+ln -s /Applications disk/Applications
+hdiutil create -volname Luma -srcfolder disk -format UDZO "dist/Luma-macOS-$ARCH.dmg"
+hdiutil verify "dist/Luma-macOS-$ARCH.dmg"
+

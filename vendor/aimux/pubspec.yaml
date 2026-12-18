@@ -1,0 +1,8 @@
+name: aimux
+version: 0.8.1
+environment:
+  sdk: ^3.4.0
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: ^2.1.0

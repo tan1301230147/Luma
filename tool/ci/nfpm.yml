@@ -1,0 +1,26 @@
+name: luma
+arch: ${DEB_ARCH}
+platform: linux
+version: ${VERSION}
+release: "${BUILD_NO}"
+maintainer: Luma contributors <16432648+tan1301230147@users.noreply.github.com>
+description: Luma desktop AI chat client
+homepage: https://github.com/tan1301230147/Luma
+license: MIT
+contents:
+  - src: AppDir/usr/lib/luma
+    dst: /usr/lib/luma
+    type: tree
+  - src: /usr/lib/luma/luma_agent
+    dst: /usr/bin/luma
+    type: symlink
+  - src: linux/luma.png
+    dst: /usr/share/icons/hicolor/512x512/apps/luma.png
+  - src: tool/ci/luma.desktop
+    dst: /usr/share/applications/luma.desktop
+overrides:
+  deb:
+    depends: [libgtk-3-0, libstdc++6]
+  rpm:
+    depends: [gtk3, libstdc++]
+
