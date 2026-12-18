@@ -33,6 +33,7 @@ class _PreferencesState extends State<Preferences> {
   @override
   Widget build(BuildContext context) {
     final b = widget.read();
+    final useFilePicker = Platform.isAndroid;
     Widget entry(
       IconData icon,
       String label,
@@ -132,13 +133,17 @@ class _PreferencesState extends State<Preferences> {
                     '${Prices.instance.values.length} 条参考价 · CC Switch',
                     () => PricingPage(widget.read, widget.commit, widget.vault),
                   ),
-                ]),
-                Group([
+                  div(),
                   entry(
                     Icons.description_outlined,
                     '配置文件',
-                    Platform.isAndroid ? '导入或导出 config.json' : '查看路径与重新加载',
-                    () => ConfigPage(widget.read, widget.commit, widget.vault),
+                    useFilePicker ? '导入或导出 config.json' : '查看路径与重新加载',
+                    () => ConfigPage(
+                      widget.read,
+                      widget.commit,
+                      widget.vault,
+                      useFilePicker: useFilePicker,
+                    ),
                   ),
                 ]),
                 heading('应用信息'),

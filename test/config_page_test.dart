@@ -1,0 +1,72 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:luma_agent/config_page.dart';
+import 'package:luma_agent/data.dart';
+import 'package:luma_agent/file_vault.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  final vault = FileVault(Directory('app-private'));
+  final path = vault.file('gateway').path;
+
+  testWidgets('Android hides the private path and confirms before importing', (
+    tester,
+  ) async {
+    var book = Book.read(null);
+    final original = book;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(Vault.channel, (call) async {
+      expect(call.method, 'importConfig');
+      return jsonEncode({
+        'items': [
+          {'url': 'https://example.org/v1', 'model': 'demo'},
+        ],
+      });
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(Vault.channel, null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ConfigPage(
+          () => book,
+          (next) async {
+            book = next;
+          },
+          vault,
+          useFilePicker: true,
+        ),
+      ),
+    );
+    expect(find.text(path), findsNothing);
+    expect(find.textContaining('重新加载'), findsNothing);
+    expect(find.text('导出配置'), findsOneWidget);
+    for (final action in ['取消', '应用']) {
+      await tester.tap(find.text('导入配置'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('example.org'), findsOneWidget);
+      expect(book, same(original));
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+    expect(book.active.model, 'demo');
+  });
+
+  testWidgets('Desktop shows the editable path and reload action', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ConfigPage(
+          () => Book.read(null),
+          (_) async {},
+          vault,
+          useFilePicker: false,
+        ),
+      ),
+    );
+    expect(find.text(path), findsOneWidget);
+    expect(find.text('重新加载'), findsOneWidget);
+    expect(find.text('导出配置'), findsNothing);
+  });
+}
