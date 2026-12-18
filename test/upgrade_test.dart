@@ -67,6 +67,11 @@ void main() {
     expect(csv, contains('缓存写入'));
     expect(csv, isNot(contains('SECRET')));
   });
+  final hostLib = Platform.isWindows
+      ? 'luma_core.dll'
+      : Platform.isMacOS
+      ? 'libluma_core.dylib'
+      : 'libluma_core.so';
   test('Rust Markdown emits table, lists and highlighted code', () {
     final events = parseMessage((
       '## Hi\n\n- [x] **test**\n\n|a|\n|---|\n|b|\n\n```rust\nfn main(){}\n```',
@@ -75,7 +80,7 @@ void main() {
     expect(events.toString(), contains('table'));
     expect(events.toString(), contains('strong'));
     expect(events.last[3].length, greaterThan(1));
-  }, skip: !File('core/target/debug/luma_core.dll').existsSync());
+  }, skip: !File('core/target/debug/$hostLib').existsSync());
   testWidgets(
     'Appearance follows OS, explicit preference persists, drawer and selector',
     (w) async {

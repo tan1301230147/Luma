@@ -9,12 +9,13 @@ cp "core/target/$target/release/libluma_core.dylib" "$app/Contents/Frameworks/"
 cp LICENSE "$app/Contents/Resources/Luma-LICENSE"
 for path in "$app/Contents/MacOS/Luma" "$app/Contents/Frameworks/libluma_core.dylib" "$app/Contents/Frameworks/App.framework/App" "$app/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS"; do
   path=$(realpath "$path")
-  lipo -verify_arch "$cpu" "$path"
-  if [[ "$(lipo -archs "$path")" == *" "* ]]; then
+  lipo "$path" -verify_arch "$cpu"
+  if [[ "$(lipo "$path" -archs)" == *" "* ]]; then
     lipo "$path" -thin "$cpu" -output "$path.thin"
     chmod +x "$path.thin"
     mv "$path.thin" "$path"
   fi
+  test "$(lipo "$path" -archs)" = "$cpu"
 done
 for path in "$app"/Contents/Frameworks/*.framework "$app"/Contents/Frameworks/*.dylib; do
   codesign -f -s - "$path"
