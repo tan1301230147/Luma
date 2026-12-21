@@ -1,7 +1,11 @@
 import 'dart:ffi';
 import 'dart:io';
 
-DynamicLibrary openCore() {
+final _core = _loadCore();
+
+DynamicLibrary openCore() => _core;
+
+DynamicLibrary _loadCore() {
   if (Platform.isAndroid) return DynamicLibrary.open('libluma_core.so');
   final root = File(Platform.resolvedExecutable).parent;
   final file = Platform.isWindows

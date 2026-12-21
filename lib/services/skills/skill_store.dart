@@ -27,6 +27,11 @@ bool isReference(String path) =>
       caseSensitive: false,
     ).hasMatch(path);
 
+bool isSkillScript(String path) =>
+    path.startsWith('scripts/') &&
+    path.endsWith('.py') &&
+    !path.split('/').any((part) => part.startsWith('.'));
+
 class LumaSkill {
   LumaSkill({
     required this.name,
@@ -39,7 +44,9 @@ class LumaSkill {
     this.automatic = true,
     this.id = '',
     Map<String, String> references = const {},
-  }) : references = Map.unmodifiable(references) {
+    Map<String, String> scripts = const {},
+  }) : scripts = Map.unmodifiable(scripts),
+       references = Map.unmodifiable(references) {
     if (!RegExp(r'^[\p{L}\p{N}_-]{1,64}$', unicode: true).hasMatch(name) ||
         description.trim().isEmpty ||
         description.length > 1024 ||
@@ -47,22 +54,25 @@ class LumaSkill {
         utf8.encode(body).length > maxSkillFile ||
         source.isEmpty ||
         source.length > 2048 ||
-        references.length >= maxSkillFiles ||
+        references.length + scripts.length >= maxSkillFiles ||
+        scripts.keys.any((key) => !isSkillScript(checkedSkillPath(key))) ||
+        scripts.values.any((v) => utf8.encode(v).length > maxSkillFile) ||
         references.keys.any((key) => !isReference(checkedSkillPath(key))) ||
         references.values.any((v) => utf8.encode(v).length > maxSkillFile) ||
         size > maxSkillBundle) {
-      throw const FormatException('请检查技能名称、描述、正文或参考资料的大小');
+      throw const FormatException('请检查技能名称、描述、正文、脚本和参考资料');
     }
     if (folder.isNotEmpty) checkedSkillPath(folder);
   }
 
   final String id, name, description, body, source, folder, mirror;
-  final Map<String, String> references;
+  final Map<String, String> references, scripts;
   final bool enabled, automatic;
 
   int get size => [
     body,
     ...references.values,
+    ...scripts.values,
   ].fold(0, (total, s) => total + utf8.encode(s).length);
 
   factory LumaSkill.fromJson(Json data) => LumaSkill(
@@ -76,6 +86,7 @@ class LumaSkill {
     enabled: data['enabled'] as bool,
     automatic: data['automatic'] as bool,
     references: Map<String, String>.from(data['references'] as Map),
+    scripts: Map<String, String>.from(data['scripts'] as Map? ?? const {}),
   );
 
   Json toJson() => {
@@ -89,6 +100,7 @@ class LumaSkill {
     'enabled': enabled,
     'automatic': automatic,
     'references': references,
+    if (scripts.isNotEmpty) 'scripts': scripts,
   };
 
   LumaSkill _with({String? id, bool? enabled, bool? automatic}) => LumaSkill(
@@ -102,6 +114,7 @@ class LumaSkill {
     enabled: enabled ?? this.enabled,
     automatic: automatic ?? this.automatic,
     references: references,
+    scripts: scripts,
   );
 }
 
@@ -193,5 +206,5 @@ class SkillStore extends ChangeNotifier {
   );
 
   String promptFor(String query, {Iterable<String>? skillIds}) =>
-      _prompt(match(query, skillIds: skillIds), query);
+      skillInstructions(match(query, skillIds: skillIds), query);
 }

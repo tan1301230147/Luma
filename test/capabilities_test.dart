@@ -81,7 +81,7 @@ void main() {
       expect(body['tools'], [
         {'type': 'web_search'},
       ]);
-      expect(body['reasoning'], {'effort': 'medium'});
+      expect(body['reasoning'], {'effort': 'medium', 'summary': 'auto'});
       expect((await capture(g, test: true)).containsKey('tools'), isFalse);
       expect(
         (await capture(
@@ -98,6 +98,7 @@ void main() {
         const Gateway(responses: true, reasoning: {defaultModel: 'persistent'}),
       );
       expect(body['reasoning'], {
+        'summary': 'auto',
         'experimental': {
           'persistent': {'deadline': '24h'},
         },

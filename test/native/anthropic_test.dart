@@ -63,15 +63,14 @@ void main() {
       expect(body['max_tokens'], 717);
       expect(body['output_config'], {'other': true, 'effort': 'high'});
       expect(body['messages'], same(input));
-      expect(
-        body['tools'],
-        containsAll([
-          function,
-          {'type': 'web_search_20250305', 'name': 'web_search'},
-          {'type': 'web_fetch_20250910', 'name': 'web_fetch'},
-          {'type': 'code_execution_20250825', 'name': 'code_execution'},
-        ]),
-      );
+      expect(body['tools'], [
+        function,
+        {'type': 'web_search_20250305', 'name': 'web_search'},
+      ]);
+      applyAnthropicOptions(body, claude.withTools(['web_search']), false);
+      expect(body['tools'], [
+        {'type': 'web_search_20250305', 'name': 'web_search'},
+      ]);
       expect(jsonEncode(body), isNot(contains(claude.key)));
       applyAnthropicOptions(body, claude, true);
       expect(body.containsKey('tools'), isFalse);
@@ -171,11 +170,7 @@ void main() {
         'content': {'data': 'private'},
       },
     });
-    expect(activity.last['type'], 'web_fetch');
-    expect(
-      activity.last['sources'].single['url'],
-      'https://example.invalid/page',
-    );
+    expect(activity.last['type'], 'web_search');
     block({
       'type': 'server_tool_use',
       'name': 'bash_code_execution',
@@ -190,7 +185,7 @@ void main() {
         'return_code': 0,
       },
     });
-    expect(activity.last['type'], 'code_interpreter');
+    expect(activity.map((e) => e['type']).toSet(), {'web_search'});
     expect(activity.last['status'], 'completed');
     expect(jsonEncode(activity), isNot(contains('private')));
     expect(jsonEncode(activity), isNot(contains('opaque')));
@@ -219,22 +214,22 @@ void main() {
     event({
       'type': 'content_block_start',
       'content_block': {
-        'type': 'code_execution_tool_result',
+        'type': 'web_search_tool_result',
         'tool_use_id': 'bad',
         'content': {
-          'type': 'code_execution_tool_result_error',
+          'type': 'web_search_tool_result_error',
           'error_code': 'private',
         },
       },
     });
     expect(activity.single['status'], 'failed');
-    expect(stream.failure?.code, 'code_interpreter');
+    expect(stream.failure?.code, 'web_search');
     event({
       'type': 'error',
       'error': {'type': 'api_error', 'message': 'private'},
     });
     expect(stream.ended, isTrue);
-    expect(stream.failure?.code, 'code_interpreter');
+    expect(stream.failure?.code, 'web_search');
     expect(stream.failure?.message, isNot(contains('private')));
     expect(jsonEncode(activity), isNot(contains('private')));
   });

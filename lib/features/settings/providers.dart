@@ -1,20 +1,45 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../action_glyph.dart';
 import '../../data.dart';
 import '../../style.dart';
 
 class Providers extends StatefulWidget {
   final Book Function() read;
   final Future<void> Function(int) open;
-  const Providers(this.read, this.open, {super.key});
+  final Future<void> Function(Book) commit;
+  const Providers(this.read, this.open, this.commit, {super.key});
   @override
   State<Providers> createState() => _ProvidersState();
 }
 
 class _ProvidersState extends State<Providers> {
-  Future<void> edit(int i) async {
-    await widget.open(i);
-    if (mounted) setState(() {});
+  bool busy = false;
+
+  Future<void> update(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> remove(Gateway g) async {
+    if (!await confirm(
+          context,
+          '删除供应商？',
+          '将移除「${g.name}」（${Uri.parse(g.url).authority}）的密钥和模型，历史与用量仍会保留。',
+          '删除',
+        ) ||
+        !mounted) {
+      return;
+    }
+    final book = widget.read();
+    final index = book.items.indexWhere((item) => item.id == g.id);
+    if (index < 0 || book.items.length < 2) return;
+    await update(() => widget.commit(book.remove(index)));
   }
 
   @override
@@ -37,13 +62,25 @@ class _ProvidersState extends State<Providers> {
               '${Uri.parse(g.url).host} · ${g.ids.length} 个模型',
               style: context.small,
             ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => edit(i),
+            trailing: book.items.length == 1
+                ? const Icon(Icons.chevron_right_rounded)
+                : IconButton(
+                    tooltip: '删除供应商',
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size.square(48),
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                    onPressed: busy ? null : () => remove(g),
+                    icon: const ActionIcon(ActionGlyph.trash),
+                  ),
+            onTap: busy ? null : () => update(() => widget.open(i)),
           ),
       ]),
       const SizedBox(height: 16),
       FilledButton.icon(
-        onPressed: () => edit(book.items.length),
+        onPressed: busy
+            ? null
+            : () => update(() => widget.open(book.items.length)),
         icon: const Icon(Icons.add_rounded),
         label: const Text('添加供应商'),
       ),

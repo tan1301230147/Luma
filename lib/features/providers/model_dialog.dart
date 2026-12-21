@@ -1,7 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
-import '../../style.dart';
 
 import '../../data.dart';
+import '../../style.dart';
+import '../settings/draft_guard.dart';
+import 'model_tools.dart';
 
 typedef ModelEdit = ({
   String id,
@@ -10,374 +14,441 @@ typedef ModelEdit = ({
   ModelOptions options,
 });
 
-class ModelDialog extends StatefulWidget {
+class ModelEditor extends StatefulWidget {
   final Gateway gateway;
   final String? id;
-  const ModelDialog(this.gateway, this.id, {super.key});
+  const ModelEditor(this.gateway, this.id, {super.key});
   @override
-  State<ModelDialog> createState() => _ModelDialogState();
+  State<ModelEditor> createState() => _ModelEditorState();
 }
 
-class _ModelDialogState extends State<ModelDialog> {
+class _ModelEditorState extends State<ModelEditor>
+    with SingleTickerProviderStateMixin {
+  late final tabs = TabController(length: 3, vsync: this);
+  final form = GlobalKey<FormState>();
   late final controller = TextEditingController(text: widget.id);
-  String? error;
   late final g = widget.gateway;
+  late ModelOptions options = g.optionsFor(id);
   late List<String> selected = g.choices(id);
   late String initial = g.initial(id);
-  late ModelOptions options = g.optionsFor(id);
+  late final window = _Length(options.contextWindow, const [256, 372, 1000]);
+  late final output = _Length(options.outputBudget, const [32, 64, 128]);
+  bool edited = false;
+
   String get id => controller.text.trim();
+  ModelProfile get profile => g.profile(id);
+  ModelOptions get proposed => options.edit({
+    'contextWindow': window.tokens,
+    'outputBudget': output.tokens,
+  });
 
   @override
   void dispose() {
     controller.dispose();
+    window.dispose();
+    output.dispose();
+    tabs.dispose();
     super.dispose();
   }
 
-  void update(List<String> next) {
+  void edit(VoidCallback update) => setState(() {
+    edited = true;
+    update();
+  });
+
+  void updateLevels(List<String> next) {
     selected = profile.supported.where(next.contains).toList();
     initial = profile.initial(selected, initial);
   }
 
-  ModelProfile get profile => g.profile(id);
+  void changeId(String _) => edit(() {
+    // Retain the user's draft when renaming, including disabled tools. Catalog
+    // limits belong to the original model and cannot be applied to another ID.
+    final original = g.optionsFor(widget.id ?? '');
+    final same = id == widget.id;
+    options = options.edit({
+      'maxInput': same ? original.maxInput : null,
+      'maxOutput': same ? original.maxOutput : null,
+      'maxContext': same ? original.maxContext : null,
+    });
+    if (same || widget.id == null) {
+      selected = g.choices(id);
+      initial = g.initial(id);
+    } else {
+      final retained = profile.supported.where(selected.contains).toList();
+      updateLevels(retained.isEmpty ? g.choices(id) : retained);
+    }
+  });
 
   void save() {
-    if (id.isEmpty || id != widget.id && g.ids.contains(id)) {
-      setState(() => error = '请填写不重复的模型 ID');
-      return;
-    }
-    final invalid = options.budget(profile).error;
-    if (invalid != null) {
-      setState(() => error = invalid.$2);
+    final invalid = form.currentState!.validateGranularly();
+    final error = proposed.budget(profile).error;
+    if (invalid.isNotEmpty || error != null) {
+      tabs.index = 0;
+      final target =
+          invalid.firstOrNull?.context ??
+          (error?.$1 == 'contextWindow' ? window : output).key.currentContext;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (target != null && target.mounted) {
+          Scrollable.ensureVisible(target, alignment: .25);
+        }
+      });
       return;
     }
     Navigator.pop(context, (
       id: id,
       levels: selected,
       effort: initial,
-      options: options,
+      options: proposed.edit({
+        'enabledTools': options.enabledTools
+            ?.where(profile.availableTools.contains)
+            .toList(),
+      }),
     ));
   }
 
-  Future<void> editBudget() async {
-    final value = await showDialog<ModelOptions>(
-      context: context,
-      builder: (_) => _BudgetDialog(profile, options),
-    );
-    if (value != null && mounted) setState(() => options = value);
-  }
+  Widget title(String value) => Padding(
+    padding: const EdgeInsets.only(top: 16, bottom: 4),
+    child: Text(value, style: context.strong),
+  );
 
-  Widget capabilities() {
-    final budget = options.budget(profile);
-    final model = g.choose(id).withOptions(options);
-    final available = model.availableTools;
-    final enabled = model.enabledTools;
-    void updateTools() {
-      setState(
-        () => options = options.edit({
-          'availableTools': available,
-          'enabledTools': enabled.where(available.contains).toList(),
-        }),
-      );
+  Widget length(
+    _Length length,
+    String label,
+    int actual,
+    int? cap,
+    String? error,
+  ) {
+    String amount(int n) => n == tokensPerM
+        ? '1M'
+        : n % tokensPerK == 0
+        ? '${tokenK(n)}K'
+        : '$n Tokens';
+    final maximum = cap == null ? null : amount(cap);
+    final choices = [...length.presets];
+    if (cap != null &&
+        cap % tokensPerK == 0 &&
+        !choices.contains(cap) &&
+        cap < choices.last) {
+      choices.add(cap);
     }
-
+    if (!length.custom && !choices.contains(actual)) choices.add(actual);
     return Column(
+      key: length.key,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Divider(height: 28),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text('上下文与预算', style: context.strong),
-          subtitle: Text(
-            '输入 ${budget.input} · 输出 ${budget.output}\n窗口 ${budget.window} Tokens',
-            style: context.small,
+        title(label),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final n in choices)
+              ChoiceChip(
+                label: Text(amount(n)),
+                selected: !length.custom && n == actual,
+                onSelected: cap != null && n > cap
+                    ? null
+                    : (_) => edit(() {
+                        length.custom = false;
+                        length.controller.text = tokenK(n);
+                      }),
+              ),
+            ChoiceChip(
+              label: const Text('自定义'),
+              selected: length.custom,
+              onSelected: (_) => edit(() {
+                if (!length.custom) length.controller.text = tokenK(actual);
+                length.custom = true;
+              }),
+            ),
+          ],
+        ),
+        if (length.custom)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextFormField(
+              controller: length.controller,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              onChanged: (_) => edit(() {}),
+              validator: (_) => length.tokens == null ? '请输入有效的正数' : null,
+              decoration: InputDecoration(
+                labelText: '自定义$label',
+                suffixText: 'K',
+                errorMaxLines: 3,
+              ),
+            ),
           ),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: editBudget,
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('图片输入'),
-          value: model.supportsImages,
-          onChanged: (v) =>
-              setState(() => options = options.edit({'supportsImages': v})),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('文件输入'),
-          value: model.supportsFiles,
-          onChanged: (v) =>
-              setState(() => options = options.edit({'supportsFiles': v})),
-        ),
-        if (profile.availableTools.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text('可用 API 工具', style: context.strong),
+        if (error != null)
+          Text(
+            error,
+            style: context.small.copyWith(
+              color: Theme.of(context).colorScheme.error,
+            ),
+          )
+        else if (maximum != null)
+          Text('可用上限 $maximum', style: context.small),
+      ],
+    );
+  }
+
+  List<Widget> reasoning() => [
+    if (!profile.known)
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('配置推理档位'),
+        subtitle: Text('请按供应商支持的档位设置', style: context.small),
+        value: selected.isNotEmpty,
+        onChanged: (v) => edit(() => updateLevels(v ? profile.supported : [])),
+      ),
+    if (selected.isNotEmpty) ...[
+      title('可用推理档位'),
+      Wrap(
+        spacing: 8,
+        children: [
+          for (final level in profile.supported)
+            FilterChip(
+              label: Text(efforts[level]!),
+              selected: selected.contains(level),
+              onSelected: (v) {
+                if (!v && selected.length == 1) {
+                  toast(context, '至少保留一个推理档位');
+                  return;
+                }
+                edit(
+                  () => updateLevels(
+                    v
+                        ? [...selected, level]
+                        : selected.where((item) => item != level).toList(),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+      title('默认推理档位'),
+      Wrap(
+        spacing: 8,
+        children: [
+          for (final level in selected)
+            ChoiceChip(
+              label: Text(efforts[level]!),
+              selected: initial == level,
+              onSelected: (_) => edit(() => initial = level),
+            ),
+        ],
+      ),
+      if (selected.contains('persistent'))
+        Text('持续模式会启用服务端时钟，最多运行 24 小时，费用可能较高。', style: context.small),
+    ],
+  ];
+
+  Widget basics(Gateway model) {
+    final budget = proposed.budget(profile);
+    final error = budget.error;
+    final outputCap = math.min(
+      budget.maxOutput ?? budget.window,
+      budget.window - 1,
+    );
+    return Form(
+      key: form,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFormField(
+            controller: controller,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: '模型 ID',
+              errorMaxLines: 2,
+            ),
+            onChanged: changeId,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            validator: (_) =>
+                id.isEmpty || id != widget.id && g.ids.contains(id)
+                ? '请填写不重复的模型 ID'
+                : null,
+          ),
+          title('模型类型'),
+          const Wrap(
+            spacing: 8,
+            children: [
+              ChoiceChip(label: Text('文本'), selected: true),
+              ChoiceChip(label: Text('图像'), selected: false),
+            ],
+          ),
+          title('输入模态'),
           Wrap(
             spacing: 8,
             children: [
-              for (final tool in profile.availableTools)
-                FilterChip(
-                  label: Text(toolLabels[tool]!),
-                  selected: available.contains(tool),
-                  onSelected: (v) {
-                    if (v) {
-                      available.add(tool);
-                    } else {
-                      available.remove(tool);
-                    }
-                    updateTools();
-                  },
-                ),
+              const FilterChip(
+                label: Text('文本'),
+                selected: true,
+                onSelected: null,
+              ),
+              FilterChip(
+                label: const Text('图片'),
+                selected: model.supportsImages,
+                onSelected: (v) =>
+                    edit(() => options = options.edit({'supportsImages': v})),
+              ),
+              const FilterChip(
+                label: Text('视频'),
+                selected: false,
+                onSelected: null,
+              ),
+              const FilterChip(
+                label: Text('音频'),
+                selected: false,
+                onSelected: null,
+              ),
             ],
           ),
-          if (available.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text('默认启用', style: context.strong),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final tool in available)
-                  FilterChip(
-                    label: Text(toolLabels[tool]!),
-                    selected: enabled.contains(tool),
-                    onSelected: (v) {
-                      if (v) {
-                        enabled.add(tool);
-                      } else {
-                        enabled.remove(tool);
-                      }
-                      updateTools();
-                    },
-                  ),
-              ],
-            ),
-            Text('只影响此模型。工具调用可能另外收费。', style: context.small),
-          ],
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('文件输入'),
+            subtitle: const Text('PDF 和 Office 附件'),
+            value: model.supportsFiles,
+            onChanged: (v) =>
+                edit(() => options = options.edit({'supportsFiles': v})),
+          ),
+          title('输出模态'),
+          const Wrap(
+            spacing: 8,
+            children: [
+              FilterChip(label: Text('文本'), selected: true, onSelected: null),
+              FilterChip(label: Text('图片'), selected: false, onSelected: null),
+            ],
+          ),
+          Text('目前仅支持文本模型，暂未接入音视频输入和图片输出。', style: context.small),
+          length(
+            window,
+            '上下文长度',
+            budget.window,
+            budget.maxWindow,
+            error?.$1 == 'contextWindow' ? error?.$2 : null,
+          ),
+          length(
+            output,
+            '输出长度',
+            budget.output,
+            outputCap > 0 ? outputCap : null,
+            error?.$1 == 'outputBudget' ? error?.$2 : null,
+          ),
+          Text('1K = $tokensPerK Tokens，输出长度必须小于上下文长度。', style: context.small),
+          if (profile.supported.isNotEmpty) ...reasoning(),
         ],
-      ],
+      ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    insetPadding: const EdgeInsets.all(16),
-    title: Text(widget.id == null ? '添加模型' : '编辑模型'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 8),
-          TextField(
-            controller: controller,
-            autocorrect: false,
-            decoration: InputDecoration(labelText: '模型 ID', errorText: error),
-            onChanged: (_) => setState(() {
-              error = null;
-              selected = g.choices(id);
-              initial = g.initial(id);
-              options = g.optionsFor(id);
-            }),
-          ),
-          if (id.isNotEmpty && profile.supported.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            if (!profile.known)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('配置推理强度'),
-                subtitle: Text('按供应商支持的档位设置', style: context.small),
-                value: selected.isNotEmpty,
-                onChanged: (v) =>
-                    setState(() => update(v ? profile.supported : [])),
-              )
-            else
-              Text('可用推理档位', style: context.strong),
-            if (selected.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final level in profile.supported)
-                    FilterChip(
-                      label: Text(efforts[level]!),
-                      selected: selected.contains(level),
-                      onSelected: (v) => setState(() {
-                        if (!v && selected.length == 1) {
-                          toast(context, '至少保留一个推理档位');
-                          return;
-                        }
-                        update(
-                          v
-                              ? [...selected, level]
-                              : selected
-                                    .where((item) => item != level)
-                                    .toList(),
-                        );
-                      }),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text('默认推理强度', style: context.strong),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final level in selected)
-                    ChoiceChip(
-                      label: Text(efforts[level]!),
-                      selected: initial == level,
-                      onSelected: (_) => setState(() => initial = level),
-                    ),
-                ],
-              ),
-              if (profile.astra)
-                Text(
-                  profile.canPersist
-                      ? '持续模式会启用服务端时钟，最多运行 24 小时，费用可能较高。'
-                      : '持续模式需要支持该功能的 Responses 接口。',
-                  style: context.small,
-                ),
-            ],
-          ],
-          if (id.isNotEmpty) capabilities(),
-          const SizedBox(height: 12),
-          Text('单价自动匹配，可在「模型价格」里修改。', style: context.small),
-        ],
-      ),
+  Widget page(Widget child) => SingleChildScrollView(
+    primary: false,
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        child,
+        const SizedBox(height: 16),
+        Text('保存后返回供应商草稿，点击「保存配置」后生效。', style: context.small),
+      ],
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(onPressed: save, child: const Text('确定')),
-    ],
   );
-}
-
-class _BudgetDialog extends StatefulWidget {
-  final ModelProfile profile;
-  final ModelOptions options;
-  const _BudgetDialog(this.profile, this.options);
-
-  @override
-  State<_BudgetDialog> createState() => _BudgetState();
-}
-
-class _BudgetState extends State<_BudgetDialog> {
-  static const names = {
-    'contextWindow': '上下文窗口',
-    'inputBudget': '输入预算',
-    'outputBudget': '输出预算',
-  };
-  final form = GlobalKey<FormState>();
-  late final fields = {
-    for (final key in names.keys)
-      key: TextEditingController(
-        text: widget.options.toJson()[key]?.toString(),
-      ),
-  };
-
-  @override
-  void dispose() {
-    for (final field in fields.values) {
-      field.dispose();
-    }
-    super.dispose();
-  }
-
-  ModelOptions get proposed => widget.options.edit({
-    for (final e in fields.entries) e.key: int.tryParse(e.value.text.trim()),
-  });
 
   @override
   Widget build(BuildContext context) {
-    final budget = proposed.budget(widget.profile);
-    final error = budget.error;
-    final limits = [
-      if (budget.maxWindow != null) '窗口 ${budget.maxWindow}',
-      if (budget.maxInput != null) '输入 ${budget.maxInput}',
-      if (budget.maxOutput != null) '输出 ${budget.maxOutput}',
-    ];
-    return AlertDialog(
-      title: const Text('上下文与预算'),
-      insetPadding: const EdgeInsets.all(16),
-      content: SingleChildScrollView(
-        child: Form(
-          key: form,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('单位为 Tokens，留空自动设置。默认输入 256K，输出 32K。', style: context.small),
-              if (limits.isNotEmpty)
-                Text('已知上限 · ${limits.join(' · ')}', style: context.small),
-              for (final e in fields.entries)
-                Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: TextFormField(
-                    controller: e.value,
-                    keyboardType: TextInputType.number,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    validator: (raw) {
-                      final v = raw?.trim() ?? '';
-                      if (v.isEmpty) return null;
-                      final n = int.tryParse(v);
-                      if (!RegExp(r'^[0-9]+$').hasMatch(v) ||
-                          n == null ||
-                          n <= 0 ||
-                          n > 2147483647) {
-                        return '请填写有效的正整数';
-                      }
-                      return null;
+    // Keep typing independent of the size of the provider's catalog.
+    final model = Gateway(
+      model: id,
+      protocol: g.protocol,
+      provider: g.provider,
+      modelOptions: {id: options},
+    );
+    return DraftGuard(
+      changed: edited,
+      busy: false,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.id == null ? '添加模型' : '编辑模型'),
+          actions: [
+            TextButton(onPressed: save, child: const Text('保存')),
+            const SizedBox(width: 8),
+          ],
+        ),
+        body: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Column(
+                children: [
+                  LayoutBuilder(
+                    builder: (context, box) {
+                      final scale = MediaQuery.textScalerOf(context);
+                      final scroll = scale.scale(300) > box.maxWidth;
+                      return TabBar(
+                        controller: tabs,
+                        isScrollable: scroll,
+                        tabAlignment: scroll
+                            ? TabAlignment.start
+                            : TabAlignment.fill,
+                        labelPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                        ),
+                        onTap: (_) => FocusScope.of(context).unfocus(),
+                        tabs: [
+                          for (final name in ['基础配置', 'API 工具', '本地工具'])
+                            Tab(
+                              text: name,
+                              height: math.max(48, scale.scale(20) + 16),
+                            ),
+                        ],
+                      );
                     },
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      labelText: names[e.key],
-                      floatingLabelBehavior: FloatingLabelBehavior.always,
-                      hintText: switch (e.key) {
-                        'contextWindow' => '${budget.window}',
-                        'inputBudget' => '${budget.input}',
-                        _ => '${budget.output}',
-                      },
+                  ),
+                  Expanded(
+                    child: ListenableBuilder(
+                      listenable: tabs,
+                      builder: (_, child) => IndexedStack(
+                        index: tabs.index,
+                        children: [
+                          page(basics(model)),
+                          for (final local in [false, true])
+                            page(
+                              ModelTools(
+                                model,
+                                local: local,
+                                onChanged: (v) => edit(() => options = v),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    error.$2,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => setState(() {
-            for (final field in fields.values) {
-              field.clear();
-            }
-          }),
-          child: const Text('恢复自动'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (form.currentState!.validate() && error == null) {
-              Navigator.pop(context, proposed);
-            }
-          },
-          child: const Text('应用'),
-        ),
-      ],
     );
   }
+}
+
+class _Length {
+  final key = GlobalKey();
+  final TextEditingController controller;
+  final List<int> presets;
+  bool custom;
+  _Length(int? value, List<int> k)
+    : controller = TextEditingController(
+        text: value == null ? '' : tokenK(value),
+      ),
+      presets = [for (final n in k) n * tokensPerK],
+      custom = value != null && !k.any((n) => n * tokensPerK == value);
+
+  int? get tokens => parseTokenK(controller.text);
+
+  void dispose() => controller.dispose();
 }

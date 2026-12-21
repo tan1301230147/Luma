@@ -4,7 +4,13 @@ import FlutterMacOS
 class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
-    let windowFrame = self.frame
+    var windowFrame = self.frame
+    if let area = (screen ?? NSScreen.main)?.visibleFrame {
+      let width = min(1200, area.width)
+      let height = min(800, area.height)
+      windowFrame = NSRect(x: area.midX - width / 2, y: area.midY - height / 2,
+                           width: width, height: height)
+    }
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 

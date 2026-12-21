@@ -1,18 +1,47 @@
 part of '../chat_page.dart';
 
 extension _Composer on _ChatPageState {
+  Future<void> showChatOptions() async {
+    focus.unfocus();
+    final view = _view;
+    final defaults = chat.assistant.apply(book.active);
+    final options = await panel<ChatOptions>(
+      context,
+      EffortPanel(defaults, selected: g.effort, search: g.uses('web_search')),
+    );
+    if (options != null && mounted && view == _view && !chat.busy) {
+      chat.applyChatOptions(options.effort, options.search);
+    }
+  }
+
   Widget composer({
-    required double room,
+    required int visibleLines,
     required bool compact,
     required bool floating,
     required bool active,
   }) {
+    final view = _view;
     final files = chat.current?.draftAttachments ?? const <Json>[];
+    final gateway = g;
+    final effort = gateway.effort;
+    final supportsSearch = book.active.uses('web_search');
+    final oneLine = visibleLines == 1;
+    final tight = compact || (oneLine && files.isNotEmpty);
+    final padding = tight
+        ? const EdgeInsets.all(6)
+        : const EdgeInsets.fromLTRB(8, 16, 8, 16);
+    BoxConstraints? fieldHeight;
+    if (oneLine) {
+      final style = Theme.of(context).textTheme.bodyLarge!;
+      final font = MediaQuery.textScalerOf(context).scale(style.fontSize!);
+      final height = font * (style.height ?? 1.5) + padding.vertical;
+      fieldHeight = BoxConstraints(maxHeight: height < 48 ? 48 : height);
+    }
     return Container(
       margin: floating
           ? const EdgeInsets.fromLTRB(15, 8, 15, 10)
           : EdgeInsets.zero,
-      padding: compact
+      padding: tight
           ? const EdgeInsets.symmetric(horizontal: 8)
           : const EdgeInsets.fromLTRB(12, 3, 10, 10),
       decoration: BoxDecoration(
@@ -36,115 +65,83 @@ extension _Composer on _ChatPageState {
               files,
               onRemove: active
                   ? null
-                  : (v) => chat.updateAttachments([...files]..remove(v)),
+                  : (v) {
+                      if (view == _view && !chat.busy) {
+                        chat.updateAttachments([...files]..remove(v));
+                      }
+                    },
             ),
           TextField(
             controller: input,
+            contextMenuBuilder: editingToolbar,
             onChanged: chat.updateDraft,
             focusNode: focus,
-
             minLines: 1,
-            maxLines: room < 340
-                ? 1
-                : room < 480
-                ? 2
-                : 4,
+            // maxLines: 1 filters every newline on the next IME update,
+            // including line breaks already present in a quoted draft.
+            maxLines: oneLine ? null : visibleLines,
             textInputAction: TextInputAction.newline,
             decoration: InputDecoration(
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
               filled: false,
-              contentPadding: compact
-                  ? const EdgeInsets.all(6)
-                  : const EdgeInsets.fromLTRB(8, 16, 8, 16),
+              contentPadding: padding,
+              constraints: fieldHeight,
               hintText: '给 Luma 发消息…',
             ),
           ),
           Row(
             children: [
               IconButton(
-                tooltip: '切换模型 · ${g.provider} · ${g.model}',
+                tooltip: '切换模型 · ${gateway.provider} · ${gateway.model}',
                 onPressed: active ? null : choose,
-                icon: Brand(g.provider, size: 25),
+                icon: Brand(gateway.provider, size: 25),
               ),
-              IconButton(
-                tooltip: '添加附件',
-                onPressed: active ? null : attachments,
-                icon: const Icon(Icons.add_rounded),
-              ),
-              if (g.availableTools.contains('web_search'))
-                IconButton(
-                  tooltip: g.uses('web_search') ? '联网搜索已开启，点击关闭' : '开启联网搜索',
-                  onPressed: active ? null : chat.toggleSearch,
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size.square(48),
-                  ),
-                  icon: Icon(
-                    Icons.language_rounded,
-                    size: 22,
-                    color: g.uses('web_search')
-                        ? context.accent
-                        : context.secondary,
-                  ),
-                  isSelected: g.uses('web_search'),
-                  selectedIcon: Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      color: context.mist,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.language_rounded,
-                      size: 22,
-                      color: context.accent,
-                    ),
-                  ),
-                ),
-              if (g.effort.isEmpty)
+              if (effort.isEmpty && !supportsSearch)
                 const Spacer()
               else
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                      onPressed: active
-                          ? null
-                          : () async {
-                              focus.unfocus();
-                              final level = await panel<String>(
-                                context,
-                                EffortPanel(book.active, selected: g.effort),
-                              );
-                              if (level != null && mounted) {
-                                chat.setEffort(level);
-                              }
-                            },
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              MediaQuery.sizeOf(context).width < 360 ||
-                                      MediaQuery.textScalerOf(
-                                            context,
-                                          ).scale(14) >
-                                          18
-                                  ? efforts[g.effort]!
-                                  : '推理 · ${efforts[g.effort]}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const Icon(Icons.expand_more_rounded, size: 17),
-                        ],
+                    child: Tooltip(
+                      message: [
+                        if (effort.isEmpty) '对话选项' else '推理强度',
+                        if (supportsSearch)
+                          gateway.uses('web_search') ? '联网搜索已开启' : '联网搜索已关闭',
+                      ].join(' · '),
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: active ? null : showChatOptions,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (effort.isEmpty)
+                              const Icon(Icons.tune_rounded, size: 21)
+                            else
+                              Flexible(
+                                child: Text(
+                                  efforts[effort]!,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            const Icon(Icons.expand_more_rounded, size: 17),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
+              IconButton(
+                tooltip: '添加附件',
+                onPressed: active ? null : attachments,
+                style: IconButton.styleFrom(minimumSize: const Size.square(48)),
+                icon: const Icon(Icons.add_rounded),
+              ),
+              const SizedBox(width: 8),
               IconButton.filled(
                 tooltip: active ? '停止生成' : '发送',
                 style: IconButton.styleFrom(
@@ -152,7 +149,14 @@ extension _Composer on _ChatPageState {
                   backgroundColor: context.accent,
                   foregroundColor: Theme.of(context).colorScheme.onPrimary,
                 ),
-                onPressed: active ? chat.stop : send,
+                onPressed: () {
+                  if (view != _view) return;
+                  if (active) {
+                    chat.stop();
+                  } else {
+                    send();
+                  }
+                },
                 icon: Icon(
                   active ? Icons.stop_rounded : Icons.arrow_upward_rounded,
                   size: 25,

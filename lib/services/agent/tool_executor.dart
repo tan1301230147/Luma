@@ -5,8 +5,11 @@ import 'package:ffi/ffi.dart';
 
 import '../../data.dart';
 import '../../native_core.dart';
+import '../skills/skill_python.dart';
 import 'activity.dart';
 import 'problem.dart';
+
+part 'native_tool_policy.dart';
 
 String calculate(String expression) {
   final bytes = utf8.encode(expression);
@@ -28,32 +31,39 @@ String calculate(String expression) {
   }
 }
 
-const tools = [
-  {
-    'type': 'function',
-    'name': 'calculate',
-    'description':
-        'Calculate a numeric expression. Supports + - * / and parentheses.',
-    'inputSchema': {
-      'type': 'object',
-      'properties': {
-        'expression': {'type': 'string'},
-      },
-      'required': ['expression'],
-      'additionalProperties': false,
+const _probeCalculation = {
+  'type': 'function',
+  'name': 'calculate',
+  'description':
+      'Calculate a numeric expression. Supports + - * / and parentheses.',
+  'inputSchema': {
+    'type': 'object',
+    'properties': {
+      'expression': {'type': 'string'},
     },
+    'required': ['expression'],
+    'additionalProperties': false,
   },
-  {
-    'type': 'function',
-    'name': 'local_time',
-    'description': 'Return local date and time on this device.',
-    'inputSchema': {
-      'type': 'object',
-      'properties': <String, dynamic>{},
-      'additionalProperties': false,
-    },
+};
+const _localTime = {
+  'type': 'function',
+  'name': 'local_time',
+  'description':
+      'Get the current device date, time, weekday and UTC offset when needed.',
+  'inputSchema': {
+    'type': 'object',
+    'properties': <String, dynamic>{},
+    'additionalProperties': false,
   },
-];
+};
+
+String _clock(DateTime now) {
+  final minutes = now.timeZoneOffset.inMinutes;
+  String two(int n) => n.toString().padLeft(2, '0');
+  final sign = minutes < 0 ? '-' : '+';
+  return '${now.toString().substring(0, 19)} 星期${'一二三四五六日'[now.weekday - 1]} '
+      'UTC$sign${two(minutes.abs() ~/ 60)}:${two(minutes.abs() % 60)}';
+}
 
 const _search = {
   'type': 'function',
@@ -82,21 +92,23 @@ class ToolCall {
     if (id is! String || id.trim().isEmpty || name is! String) {
       throw const Problem('缺少工具名称或调用 ID', code: 'tool');
     }
-    Object? input = arguments;
-    if (arguments is String) {
-      try {
-        input = jsonDecode(arguments);
-      } on FormatException {
-        throw const Problem('工具参数不是有效的 JSON', code: 'tool');
-      }
+    // The authorization preview, validated batch and executor must see the
+    // same arguments, including nested lists owned by an SDK event.
+    final raw = arguments is String ? arguments : jsonEncode(arguments);
+    try {
+      final input = jsonDecode(
+        raw,
+        reviver: (_, value) => switch (value) {
+          Map map => Json.unmodifiable(map),
+          List list => List.unmodifiable(list),
+          _ => value,
+        },
+      );
+      if (input is! Json) throw const Problem('工具参数必须为对象', code: 'tool');
+      return ToolCall._(id, name, raw, input);
+    } on FormatException {
+      throw const Problem('工具参数不是有效的 JSON', code: 'tool');
     }
-    if (input is! Map) throw const Problem('工具参数必须为对象', code: 'tool');
-    return ToolCall._(
-      id,
-      name,
-      arguments is String ? arguments : jsonEncode(input),
-      Json.from(input),
-    );
   }
 }
 
@@ -107,12 +119,16 @@ class ToolExecutor {
   static const maxCalls = 8;
 
   final ToolActivity activity;
+  final SkillPython? python;
   final McpCaller? callMcp;
-  final List<Json> definitions;
+  late final List<Json> definitions;
   final bool Function() stopped;
   final Future<void> Function() checkBudget;
   final SearchProvider? search;
   final _seen = <String>{};
+  final int _flags;
+  late final List<String> _aliases;
+  (List<ToolCall>, _ToolPlan)? _pending;
 
   ToolExecutor(
     Gateway g,
@@ -120,92 +136,128 @@ class ToolExecutor {
     this.stopped,
     this.checkBudget, {
     required bool test,
+    bool probe = false,
     required List<Json> mcpTools,
+    this.python,
     this.callMcp,
     this.search,
-  }) : definitions = test
-           ? []
-           : [
-               if (g.localTools) ...tools,
-               if (g.kimiSearch) _search,
-               if (callMcp != null) ...mcpTools,
-             ] {
-    if (!test &&
-        mcpTools.isNotEmpty &&
-        (callMcp == null ||
-            mcpTools.any(
-              (tool) =>
-                  tool['name'] is! String ||
-                  !RegExp(
-                    r'^mcp_[A-Za-z0-9_-]{1,60}$',
-                  ).hasMatch(tool['name']) ||
-                  tool['inputSchema'] is! Map,
-            ) ||
-            definitions.map((t) => t['name']).toSet().length !=
-                definitions.length)) {
-      throw const Problem('MCP 工具配置无效，或未提供审批入口', code: 'mcp');
+  }) : _flags = _requestFlags(
+         g,
+         test,
+         probe,
+         python,
+         mcpTools.isEmpty ? null : callMcp,
+       ) {
+    final selected = _select(_flags, 0);
+    final mcp = test || probe || !g.uses('function') || mcpTools.isEmpty
+        ? const <Json>[]
+        : [
+            for (final tool in mcpTools)
+              Map<String, dynamic>.unmodifiable(tool),
+          ];
+    _aliases = mcp.isEmpty
+        ? const []
+        : [
+            for (final tool in mcp)
+              if (tool['name'] is String && tool['inputSchema'] is Map)
+                tool['name'] as String
+              else
+                '',
+          ];
+    if (_aliases.isNotEmpty) {
+      _validateBatch(_flags, 0, _aliases, const [], _seen, python);
     }
+    definitions = _definitions(selected, python, mcp);
   }
 
-  List<Json> available(int step) => step < maxRounds ? definitions : const [];
+  /// Use the same policy as dispatch before reserving the context window.
+  static List<Json> preview(
+    Gateway g, {
+    SkillPython? python,
+    required List<Json> mcpTools,
+    required McpCaller callMcp,
+  }) {
+    final flags = _requestFlags(
+      g,
+      false,
+      false,
+      python,
+      mcpTools.isEmpty ? null : callMcp,
+    );
+    return _definitions(_select(flags, 0), python, mcpTools);
+  }
+
+  static List<Json> _definitions(
+    int selected,
+    SkillPython? python,
+    List<Json> mcp,
+  ) => List.unmodifiable([
+    if (selected & _calculate != 0) _probeCalculation,
+    if (selected & _time != 0) _localTime,
+    if (selected & _script != 0) Json.unmodifiable(python!.definition),
+    if (selected & _searchRoute != 0) _search,
+    if (selected & _mcp != 0) ...mcp,
+  ]);
+
+  List<Json> available(int step) =>
+      step == 0 || _select(_flags, step) != 0 ? definitions : const [];
 
   /// Validate the entire batch before dispatch, including repeat call IDs.
   List<ToolCall> validate(int step, Iterable<ToolCall> calls) {
-    final allowed = available(step).map((t) => t['name']).toSet();
-    final batch = <String, ToolCall>{};
-    for (final call in calls) {
-      if (allowed.isEmpty) throw const Problem('已达到工具调用限制', code: 'tool_limit');
-      if (!allowed.contains(call.name)) {
-        throw const Problem('模型请求了不可用的工具', code: 'tool');
-      }
-      final previous = batch[call.id];
-      if (_seen.contains(call.id) ||
-          previous != null &&
-              (previous.name != call.name ||
-                  previous.arguments != call.arguments)) {
-        throw const Problem('模型重复使用了工具调用 ID，已停止执行', code: 'tool');
-      }
-      if (call.name == 'kimi_search' &&
-          (call.input['query'] is! String ||
-              (call.input['query'] as String).trim().isEmpty)) {
-        throw const Problem('搜索词无效', code: 'tool');
-      }
-      if (call.name == 'calculate' && call.input['expression'] is! String) {
-        throw const Problem('计算表达式无效', code: 'tool');
-      }
-      batch[call.id] = call;
-      if (batch.length > maxCalls) {
-        throw const Problem('已达到工具调用限制', code: 'tool_limit');
-      }
+    _pending = null;
+    final events = calls is List<ToolCall>
+        ? calls
+        : calls.take(_maxWords ~/ 4 + 1).toList();
+    if (events.isEmpty) return const [];
+    final plan = _validateBatch(_flags, step, _aliases, events, _seen, python);
+    final batch = List<ToolCall>.unmodifiable([
+      for (var i = 0; i < plan.count; i++) events[plan.slots[i] >> 8],
+    ]);
+    for (final call in batch) {
+      _seen.add(call.id);
     }
-    _seen.addAll(batch.keys);
-    return batch.values.toList();
+    _pending = (batch, plan);
+    return batch;
   }
 
-  Future<List<String>> execute(List<ToolCall> calls) async {
+  Future<List<String>> execute(
+    List<ToolCall> calls, {
+    void Function(int index, String type)? onStart,
+    void Function(int index, String result)? onComplete,
+  }) async {
+    if (calls.isEmpty) return const [];
+    final pending = _pending;
+    if (pending == null || !identical(calls, pending.$1)) throw _unavailable;
+    _pending = null;
     final results = <String>[];
-    for (final call in calls) {
+    for (var i = 0; i < calls.length; i++) {
       if (stopped()) break;
-      final mcp = call.name.startsWith('mcp_');
-      final type = mcp
-          ? 'mcp'
-          : call.name == 'kimi_search'
-          ? 'web_search'
-          : call.name;
+      final call = calls[i];
+      final dispatch = pending.$2.slots[i] & 0xff;
+      final type = switch (dispatch & ~_budget) {
+        _mcp => 'mcp',
+        _searchRoute => 'web_search',
+        _script => 'skill_python',
+        _time => 'local_time',
+        _calculate => 'calculate',
+        _ => throw _unavailable,
+      };
       final label = switch (type) {
         'mcp' =>
           'MCP · ${call.name.replaceFirst(RegExp(r'^mcp_[\w-]{16}_'), '')}',
         'web_search' => '联网搜索',
         'local_time' => '本地时间',
+        'skill_python' => '本地 Python',
         _ => '计算器',
       };
       final query = type == 'web_search' ? call.input['query'] : null;
+      onStart?.call(i, type);
       activity.update(call.id, type, 'running', label: label, query: query);
       if (stopped()) break;
       try {
         String? summary;
         List? sources;
-        if (type == 'web_search' || mcp) {
+        if (dispatch & _budget != 0) {
           await checkBudget();
           if (stopped()) break;
         }
@@ -223,8 +275,11 @@ class ToolExecutor {
             results.add(jsonEncode(sources));
           case 'local_time':
             final now = DateTime.now();
-            results.add('$now ${now.timeZoneName}');
+            results.add(_clock(now));
             summary = '本地时间 · ${now.toString().substring(0, 16)}';
+          case 'skill_python':
+            results.add(await python!.call(call.input));
+            summary = '已运行本地 Python';
           case 'calculate':
             final expr = call.input['expression'] as String;
             final value = calculate(expr);
@@ -232,6 +287,7 @@ class ToolExecutor {
             summary = '计算器 · $expr = $value';
         }
         if (stopped()) break;
+        onComplete?.call(i, results.last);
         activity.update(
           call.id,
           type,

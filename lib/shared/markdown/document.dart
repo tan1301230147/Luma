@@ -1,22 +1,105 @@
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
 import '../../native_core.dart';
 
+// An exclusive native handle follows a single answer, including when an
+// isolate finishes after the widget was unmounted.
+class MarkdownStreamParser {
+  static final _free = openCore()
+      .lookupFunction<
+        Void Function(Pointer<Void>),
+        void Function(Pointer<Void>)
+      >('luma_markdown_stream_free');
+  static final _cleanup = Finalizer<int>(
+    (address) => _free(Pointer.fromAddress(address)),
+  );
+  Pointer<Void> _handle = nullptr;
+  Node? _previous;
+  bool _busy = false, _disposed = false;
+
+  void _reset() {
+    if (_handle != nullptr) {
+      _cleanup.detach(this);
+      _free(_handle);
+      _handle = nullptr;
+    }
+    _previous = null;
+  }
+
+  void dispose() {
+    _disposed = true;
+    if (!_busy) _reset();
+  }
+
+  Future<Node?> parse(String source, {required bool rich}) async {
+    if (_disposed || _busy) throw StateError('解析器已关闭或正在使用');
+    _busy = true;
+    try {
+      if (!rich && _handle == nullptr) {
+        _handle = openCore()
+            .lookupFunction<Pointer<Void> Function(), Pointer<Void> Function()>(
+              'luma_markdown_stream_new',
+            )();
+        if (_handle != nullptr) {
+          _cleanup.attach(this, _handle.address, detach: this);
+        }
+      }
+      final (keep, events) = await _parseAway(
+        source,
+        rich,
+        rich ? 0 : _handle.address,
+      );
+      final old = _previous?.children ?? const <Node>[];
+      if (keep > old.length) throw const FormatException('无效的段落位置');
+      if (events.isEmpty && keep == 0) {
+        _reset();
+        return null;
+      }
+      final result = Node('root')..children.addAll(old.take(keep));
+      for (final node in Node.tree(events).children) {
+        final i = result.children.length;
+        result.children.add(
+          i < old.length && old[i].sameAs(node) ? old[i] : node,
+        );
+      }
+      _previous = result;
+      return result;
+    } catch (_) {
+      _reset();
+      final events = await Isolate.run(_fullParse(source, rich));
+      return events.isEmpty ? null : Node.tree(events);
+    } finally {
+      _busy = false;
+      if (rich || _disposed) _reset();
+    }
+  }
+}
+
+// Construct closures outside of the parser so the isolate does not capture
+// its previous tree, finalizer or the widget that owns it.
+List Function() _fullParse(String source, bool rich) =>
+    () => parseMessage((source, rich));
+Future<(int, List)> _parseAway(String source, bool rich, int address) =>
+    Isolate.run(() => _parse((source, rich), address));
+
 /// Executed off the UI isolate. Keep the native parser and its ownership
 /// contract independent of Flutter-specific math rendering.
-List parseMessage((String, bool) work) {
+List parseMessage((String, bool) work) => _parse(work, 0).$2;
+
+(int, List) _parse((String, bool) work, int address) {
   final (source, rich) = work;
-  if (source.length > 1024 * 1024) return [];
+  if (source.length > 1024 * 1024) return (0, const []);
   final math = _Equations();
   final protected = math.protect(source);
   if (math.values.isNotEmpty && utf8.encode(source).length > 1024 * 1024) {
-    return [];
+    return (0, const []);
   }
   final bytes = utf8.encode(protected);
-  if (bytes.length > 1024 * 1024) return [];
+  if (bytes.length > 1024 * 1024) return (0, const []);
   final lib = openCore();
   final render = lib
       .lookupFunction<
@@ -32,14 +115,31 @@ List parseMessage((String, bool) work) {
   final Pointer<Utf8> result;
   try {
     src.asTypedList(bytes.length).setAll(0, bytes);
-    result = render(src.cast(), bytes.length, rich ? 1 : 0);
+    result = address == 0
+        ? render(src.cast(), bytes.length, rich ? 1 : 0)
+        : lib.lookupFunction<
+            Pointer<Utf8> Function(
+              Pointer<Void>,
+              Pointer<Utf8>,
+              UintPtr,
+              Uint8,
+            ),
+            Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>, int, int)
+          >('luma_markdown_stream_parse')(
+            Pointer.fromAddress(address),
+            src.cast(),
+            bytes.length,
+            0,
+          );
   } finally {
     calloc.free(src);
   }
-  if (result == nullptr) return [];
+  if (result == nullptr) return (0, const []);
   try {
-    final events = jsonDecode(result.toDartString()) as List;
-    return math.values.isEmpty ? events : math.restore(events).toList();
+    final data = jsonDecode(result.toDartString()) as List;
+    final keep = address == 0 ? 0 : data[0] as int;
+    final events = address == 0 ? data : data[1] as List;
+    return (keep, math.values.isEmpty ? events : math.restore(events).toList());
   } finally {
     release(result);
   }
@@ -162,6 +262,31 @@ class Node {
   final dynamic value;
   final List<Node> children = [];
   Node(this.kind, [this.value]);
+
+  bool sameAs(Node other) =>
+      identical(this, other) ||
+      (kind == other.kind &&
+          _equal(value, other.value) &&
+          _equal(children, other.children));
+
+  static bool _equal(Object? a, Object? b) {
+    if (a == b) return true;
+    if (a is Node && b is Node) return a.sameAs(b);
+    if (a is! List || b is! List || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_equal(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  late final int codeCount = kind == 'block'
+      ? 1
+      : children.fold<int>(0, (count, child) => count + child.codeCount);
+  late final bool hasTable = kind == 'table' || children.any((n) => n.hasTable);
+  late final List<Node> headings = [
+    if (kind == 'heading') this,
+    for (final child in children) ...child.headings,
+  ];
 
   static Node tree(List events) {
     final root = Node('root'), stack = [root];

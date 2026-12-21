@@ -2,49 +2,69 @@ import '../../data.dart';
 import '../../meter.dart';
 import 'activity.dart';
 import 'problem.dart';
+import 'reasoning_summary.dart';
 
 /// Observe wire metadata before AIMux normalizes missing values. Terminal
 /// failures are sticky so a tail
 /// usage frame or [DONE] can never turn a partial answer into a success.
 class StreamState {
   final Meter meter;
-  final ToolActivity activity;
+  final ToolActivity _activity;
+  ToolActivity get activity => closed ? ToolActivity((_) {}) : _activity;
   final int step;
   final Json anthropicUsage = {}, anthropicTools = {};
   final geminiUsage = <String, int>{};
-  int geminiCodeIndex = 0;
   Problem? failure;
   bool ended = false;
-  StreamState(this.meter, this.activity, this.step);
+  // A terminal frame can still be followed by usage. Seal only once the
+  // adapter has finished this request, before dispatching any tools.
+  bool _closed = false;
+  bool get closed => _closed;
+  void close() => _closed = true;
+  String completedText = '';
+  final images = <String, String>{};
+  final ReasoningSummary? _summary;
+  StreamState(
+    this.meter,
+    this._activity,
+    this.step, {
+    void Function(String requestId, String text)? onReasoningSummary,
+  }) : _summary = meter.g.responses && onReasoningSummary != null
+           ? ReasoningSummary((text) => onReasoningSummary(meter.id, text))
+           : null;
 
   void observe(Json event) {
+    if (closed) return;
     final body = event['response'] ?? event;
     if (body is! Map) return;
     if (body['id'] is String) meter.responseId = body['id'];
     if (body['model'] is String) meter.returnedModel = body['model'];
     if (body['usage'] is Map) meter.raw(body['usage']);
+    if (!ended) _summary?.observe(event, body);
     final type = event['type'];
     if (type == 'response.incomplete' || body['status'] == 'incomplete') {
       failure ??=
           finishProblem(body['incomplete_details']?['reason']) ?? incomplete;
+      if (failure?.code == 'length' && body['output'] is List) {
+        _captureText(body['output']);
+      }
       ended = true;
     } else if (event['error'] != null ||
         body['error'] != null ||
         type == 'error' ||
         type == 'response.failed' ||
         body['status'] == 'failed') {
-      failure ??= providerProblem(
-        event['error'] ?? body['error'] ?? event,
-        interpreter: meter.g.uses('code_interpreter'),
-      );
+      failure ??= providerProblem(event['error'] ?? body['error'] ?? event);
       ended = true;
     } else if (type == 'response.completed') {
       ended = true;
       final items = body['output'];
       if (items is List) {
         for (final (i, item) in items.indexed) {
-          if (item is Json) _item(item, i, true);
+          if (item is! Json) continue;
+          _item(item, i, true);
         }
+        _captureText(items);
       }
     } else if (type == 'response.output_item.added' ||
         type == 'response.output_item.done') {
@@ -93,11 +113,28 @@ class StreamState {
     }
   }
 
+  void _captureText(List items) {
+    final text = StringBuffer();
+    for (final item in items.whereType<Json>()) {
+      if (item['type'] != 'message' ||
+          item['role'] != 'assistant' ||
+          item['content'] is! List) {
+        continue;
+      }
+      for (final part in (item['content'] as List).whereType<Json>()) {
+        if (part['type'] == 'output_text' && part['text'] is String) {
+          text.write(part['text']);
+        }
+      }
+    }
+    final next = text.toString();
+    if (next.startsWith(completedText)) completedText = next;
+  }
+
   static const _hosted = {
     'web_search_call': 'web_search',
-    'web_fetch_call': 'web_fetch',
-    'web_extractor_call': 'web_fetch',
-    'code_interpreter_call': 'code_interpreter',
+    'tool_search_call': 'tool_search',
+    'openrouter:web_search': 'web_search',
   };
 
   void _item(Json item, Object? index, bool done) {
@@ -110,6 +147,13 @@ class StreamState {
       }
       return;
     }
+    if (type == 'tool_search' && item['execution'] == 'client') {
+      failure ??= const Problem(
+        '供应商要求客户端执行工具搜索，请关闭工具搜索后重试',
+        code: 'tool_search',
+      );
+      return;
+    }
     final action = item['action'];
     final details = action is Json ? action : const <String, dynamic>{};
     final status = switch (item['status']) {
@@ -117,9 +161,7 @@ class StreamState {
       'completed' => 'completed',
       _ => done ? 'completed' : 'running',
     };
-    final error = type == 'code_interpreter'
-        ? interpreterError
-        : Problem('${toolLabels[type]}失败，请检查模型和工具权限', code: type);
+    final error = Problem('${toolLabels[type]}失败，请检查模型和工具权限', code: type);
     if (status == 'failed') failure ??= error;
     final actionType = details['type'];
     final label = switch (actionType) {

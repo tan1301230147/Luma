@@ -17,22 +17,20 @@ void applyGeminiOptions(Json body, Gateway g, bool test) {
     body.remove('toolConfig');
     return;
   }
-  const options = {
-    'web_search': 'googleSearch',
-    'web_fetch': 'urlContext',
-    'code_interpreter': 'codeExecution',
-  };
-  final tools = <Json>[...?(body['tools'] as List?)?.whereType<Json>()];
-  var hosted = false;
-  for (final option in options.entries) {
-    if (g.uses(option.key)) {
-      hosted = true;
-      if (!tools.any((t) => t.containsKey(option.value))) {
-        tools.add({option.value: <String, dynamic>{}});
-      }
-    }
+  final hosted = g.uses('web_search');
+  final tools = <Json>[
+    if (g.uses('function'))
+      ...?(body['tools'] as List?)?.whereType<Json>().where(
+        (tool) => tool.containsKey('functionDeclarations'),
+      ),
+    if (hosted) {'googleSearch': <String, dynamic>{}},
+  ];
+  if (tools.isEmpty) {
+    body.remove('tools');
+  } else {
+    body['tools'] = tools;
   }
-  if (tools.isNotEmpty) body['tools'] = tools;
+  if (!g.uses('function')) body.remove('toolConfig');
   if (hosted && tools.any((t) => t.containsKey('functionDeclarations'))) {
     body['toolConfig'] = {
       ...?body['toolConfig'] as Map?,
@@ -56,9 +54,10 @@ void _meter(StreamState stream, Json event) {
     'toolUsePromptTokenCount',
     'candidatesTokenCount',
     'thoughtsTokenCount',
-    'totalTokenCount',
   ]) {
-    final value = meter.count(usage[key]);
+    final value = key == 'cachedContentTokenCount'
+        ? meter.cacheCount(usage[key])
+        : meter.count(usage[key]);
     if (value != null) usageCounts[key] = value;
   }
   final prompt = usageCounts['promptTokenCount'];
@@ -73,13 +72,14 @@ void _meter(StreamState stream, Json event) {
     if (candidates != null || thoughts != null)
       'output_tokens': (candidates ?? 0) + (thoughts ?? 0),
     'cache_read_input_tokens': ?usageCounts['cachedContentTokenCount'],
-    'total_tokens': ?usageCounts['totalTokenCount'],
+    'total_tokens': ?usage['totalTokenCount'],
   });
 }
 
 /// The SDK owns generated text, function calls and signatures. Only retain
 /// counters, terminal status and activity metadata for this request.
 void observeGeminiEvent(Json event, StreamState stream) {
+  if (stream.closed) return;
   _meter(stream, event);
   final error = event['error'];
   if (error != null) {
@@ -142,31 +142,10 @@ void observeGeminiEvent(Json event, StreamState stream) {
 }
 
 void _hosted(StreamState stream, Json part) {
-  final code = part['executableCode'] ?? part['codeExecutionResult'];
-  if (code is Json) {
-    final done = part['codeExecutionResult'] != null;
-    final failed = done && code['outcome'] != 'OUTCOME_OK';
-    stream.activity.update(
-      '${stream.step}:code:${code['id'] ?? stream.geminiCodeIndex}',
-      'code_interpreter',
-      failed
-          ? 'failed'
-          : done
-          ? 'completed'
-          : 'running',
-      error: failed ? interpreterError.message : null,
-    );
-    if (done) stream.geminiCodeIndex++;
-    if (failed) stream.failure ??= interpreterError;
-  }
   final tool = part['toolCall'] ?? part['toolResponse'];
   if (tool is! Json) return;
-  final type = switch (tool['toolType']) {
-    'GOOGLE_SEARCH_WEB' || 'GOOGLE_SEARCH_IMAGE' => 'web_search',
-    'URL_CONTEXT' => 'web_fetch',
-    _ => null,
-  };
-  if (type != null) {
+  if (tool['toolType'] == 'GOOGLE_SEARCH_WEB') {
+    const type = 'web_search';
     stream.activity.update(
       '${stream.step}:$type',
       type,
@@ -197,22 +176,6 @@ void _sources(StreamState stream, Json candidate) {
       'completed',
       sources: sources,
       query: queries is List ? queries.whereType<String>().join(' · ') : null,
-    );
-  }
-  final context = candidate['urlContextMetadata'];
-  final urls = context is Json ? context['urlMetadata'] : null;
-  if (urls is List && urls.isNotEmpty) {
-    final fetched = [
-      for (final link in urls.whereType<Json>())
-        if (link['urlRetrievalStatus'] == 'URL_RETRIEVAL_STATUS_SUCCESS')
-          link['retrievedUrl'],
-    ];
-    stream.activity.update(
-      '${stream.step}:web_fetch',
-      'web_fetch',
-      fetched.isEmpty ? 'failed' : 'completed',
-      sources: fetched,
-      error: fetched.isEmpty ? '网页读取失败' : null,
     );
   }
 }

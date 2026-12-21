@@ -7,7 +7,11 @@ import '../../style.dart';
 import 'cost_lines.dart';
 export 'cost_lines.dart' show usd;
 
-Future<void> requestDetails(BuildContext context, RecordRow r) async {
+Future<void> requestDetails(
+  BuildContext context,
+  RecordRow r, {
+  ValueChanged<String>? onTrace,
+}) async {
   await showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -26,7 +30,7 @@ Future<void> requestDetails(BuildContext context, RecordRow r) async {
       alignment: Alignment.centerRight,
       child: SizedBox(
         width: (MediaQuery.sizeOf(ctx).width * .94).clamp(0, 510),
-        child: RequestPage(r),
+        child: RequestPage(r, onTrace: onTrace),
       ),
     ),
   );
@@ -34,12 +38,18 @@ Future<void> requestDetails(BuildContext context, RecordRow r) async {
 
 class RequestPage extends StatelessWidget {
   final RecordRow r;
-  const RequestPage(this.r, {super.key});
+  final ValueChanged<String>? onTrace;
+  const RequestPage(this.r, {super.key, this.onTrace});
   @override
   Widget build(BuildContext context) {
     final d = r.data;
-    final speed = d['speed'] as num?;
+    final speed = r.speed;
     final rate = d['rates'] as List?;
+    final window = r.window;
+    final used = r.total;
+    final fraction = window != null && window > 0 && used != null
+        ? used / window
+        : null;
     Widget section(String title, Map<String, String> items) => Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(
@@ -138,28 +148,41 @@ class RequestPage extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
           children: [
+            if (onTrace != null)
+              ListTile(
+                title: const Text('导出本次请求'),
+                leading: const Icon(Icons.file_download_outlined),
+                onTap: () => onTrace!(r.id),
+              ),
             section('基本信息', {
               '时间': r.time.toString(),
               '应用': d['app'] ?? 'Luma',
               '供应商': r.provider,
               '模型': r.model,
+              '推理强度': d['effort'] ?? '未指定',
               '请求 ID': d['requestId'] ?? '—',
             }),
             section('Tokens 用量', {
-              '新增输入': '${digits(d['fresh'])}（原始 ${digits(r.input)}）',
-              '输出': digits(r.output),
+              '输入': digits(r.input),
+              '新增输入': digits(r.measuredFresh),
               '缓存命中': digits(r.cache),
               '缓存写入': digits(d['write']),
               '命中率': Totals([r]).ratio,
-              '总计': digits(r.total),
-              if (r.window != null) '上下文窗口': digits(r.window),
+              '输出': digits(r.output),
+              '总计': digits(used),
+              '上下文窗口': digits(window),
+              '上下文占用': fraction == null
+                  ? '—'
+                  : fraction > 0 && fraction < .001
+                  ? '<0.1%'
+                  : '${(fraction * 100).toStringAsFixed(1)}%',
             }),
             Text('费用明细 · USD', style: context.strong),
             const SizedBox(height: 9),
             Group([
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: CostLines(r.breakdown),
+                child: CostLines(r.breakdown, request: r),
               ),
             ]),
             const SizedBox(height: 8),
@@ -172,7 +195,7 @@ class RequestPage extends StatelessWidget {
             section('性能', {
               '生成速度': speed == null
                   ? '—'
-                  : '≈ ${speed.toStringAsFixed(1)} tok/s',
+                  : '≈ ${speed.toStringAsFixed(1)} Tokens/s',
               '首字耗时': d['first'] == null ? '—' : '${d['first']} ms',
               '总耗时': r.duration == null ? '—' : '${r.duration} ms',
             }),
@@ -182,7 +205,6 @@ class RequestPage extends StatelessWidget {
               '供应商名称': r.name,
               '地址': d['host'] ?? '—',
               '接口': d['protocol'] ?? '—',
-              '推理强度': d['effort'] ?? '未指定',
               '类型': d['test'] == true ? '连接测试' : '对话',
               '返回模型': d['returned'] ?? '—',
               '单价 · 输入/输出/读/写': rate?.join(' / ') ?? '—',

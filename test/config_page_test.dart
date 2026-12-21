@@ -34,7 +34,11 @@ void main() {
       expect(call.method, 'importConfig');
       return jsonEncode({
         'items': [
-          {'url': 'https://example.org/v1', 'model': 'demo'},
+          {
+            'url': 'https://example.org/v1',
+            'model': 'demo',
+            'prompt': 'legacy role',
+          },
         ],
       });
     });
@@ -64,6 +68,8 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(book.active.model, 'demo');
+    expect(book.active.prompt, isEmpty);
+    expect(find.text('配置已载入'), findsOneWidget);
     expect(vault.data['config_previous'], original.toJson());
   });
 

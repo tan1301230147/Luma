@@ -4,7 +4,7 @@ import '../../services/agent/problem.dart';
 /// In-memory supplements to AIMux's normalized tool messages. The SDK still
 /// builds every prompt, streams every delta and parses every function call.
 class ProviderReplay {
-  final bool persistent;
+  final bool replayOutput, persistent, toolSearch, webSearch;
   final bool chat;
   final _thought = StringBuffer();
   final _thoughts = <String, String>{};
@@ -14,6 +14,9 @@ class ProviderReplay {
 
   ProviderReplay(Gateway g)
     : persistent = g.persistent,
+      toolSearch = g.uses('tool_search'),
+      webSearch = g.uses('web_search'),
+      replayOutput = g.persistent || g.replayHosted,
       chat = g.protocol == 'chat' && !g.active.openAI;
 
   /// Only the pieces absent from the normalized SDK input. Usage estimates
@@ -34,22 +37,30 @@ class ProviderReplay {
     }
   }
 
+  bool _canReplay(Json item) => switch (item['type']) {
+    'reasoning' || 'message' || 'function_call' => true,
+    'tool_search_call' || 'tool_search_output' => toolSearch,
+    'web_search_call' => webSearch,
+    'clock_call' => persistent,
+    _ => false,
+  };
+
   void observe(Json event) {
     if (chat) {
       final choice = (event['choices'] as List?)?.firstOrNull;
       final thought = choice?['delta']?['reasoning_content'];
       if (thought is String) _thought.write(thought);
     }
-    if (!persistent) return;
+    if (!replayOutput) return;
     if (event['type'] == 'response.output_item.done' && event['item'] is Json) {
-      _output.add(event['item']);
+      if (_canReplay(event['item'])) _output.add(event['item']);
     }
     if (event['type'] == 'response.completed') {
       final items = event['response']?['output'];
       if (items is List && items.isNotEmpty) {
         _output
           ..clear()
-          ..addAll(items.cast<Json>());
+          ..addAll(items.whereType<Json>().where(_canReplay));
       }
     }
   }
@@ -74,14 +85,18 @@ class ProviderReplay {
         if (thought != null) message['reasoning_content'] = thought;
       }
     }
-    if (!persistent || body['input'] is! List) return;
+    if (!replayOutput || body['input'] is! List) return;
     final input = body['input'] as List;
     _initialLength ??= input.length;
     if (_output.isEmpty) return;
     final ids = <String>{};
     final output = [
       for (final item in _output)
-        if (item['type'] != 'function_call' || ids.add(item['call_id'])) item,
+        if ((persistent ||
+                item['type'] != 'reasoning' ||
+                item['encrypted_content'] != null) &&
+            (item['type'] != 'function_call' || ids.add(item['call_id'])))
+          item,
     ];
     final results = input
         .whereType<Json>()
@@ -94,7 +109,7 @@ class ProviderReplay {
     if (ids.isEmpty ||
         results.length != ids.length ||
         results.map((r) => r['call_id']).toSet().length != ids.length) {
-      throw const Problem('无法匹配持续推理的工具结果，已停止续调', code: 'tool');
+      throw const Problem('无法匹配工具结果，已停止续调', code: 'tool');
     }
     _continued
       ..addAll(output)

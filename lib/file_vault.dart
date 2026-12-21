@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'data.dart';
+import 'infrastructure/storage/native_storage.dart';
 
 Directory desktopDirectory() {
   final env = Platform.environment;
@@ -25,13 +26,36 @@ class FileVault extends Vault {
 
   @override
   Future<dynamic> read(String name) async {
-    final f = file(name);
-    if (!await f.exists()) {
-      if (name == 'gateway') await save(name, Book.read(null).toJson());
-      return null;
+    var raw = await storage(root, StorageOp.read, name);
+    if (raw == null && name == 'gateway') {
+      // An explicit save may have queued while the first read was in flight.
+      // Recheck inside that queue before installing the first-run defaults.
+      await _enqueue(() async {
+        raw = await storage(root, StorageOp.read, name);
+        if (raw == null) {
+          await storage(
+            root,
+            StorageOp.write,
+            name,
+            _encode(Book.read(null).toJson()),
+          );
+        }
+      });
     }
-    final decoded = jsonDecode(await f.readAsString());
-    return name == 'gateway' ? parseConfig(decoded).toJson() : decoded;
+    if (raw == null) return null;
+    final decoded = jsonDecode(raw!);
+    if (name != 'gateway') return decoded;
+    final validated = parseConfig(decoded);
+    if (!validated.items.any((g) => g.needsToolMigration)) {
+      return validated.toJson();
+    }
+    // Retain legacy fields until the paired migration can commit, but resolve
+    // provider identity from the validated, normalized URL just as on import.
+    for (final (i, item) in validated.items.indexed) {
+      decoded['items'][i]['url'] = item.url;
+      decoded['items'][i]['id'] = item.id;
+    }
+    return decoded;
   }
 
   Future<void> _writes = Future.value();
@@ -42,49 +66,39 @@ class FileVault extends Vault {
     return write;
   }
 
+  String _encode(Object data) =>
+      const JsonEncoder.withIndent('  ').convert(data);
+
   @override
   Future<void> save(String name, Object data) =>
-      saveEncoded(name, const JsonEncoder.withIndent('  ').convert(data));
+      saveEncoded(name, _encode(data));
 
   /// Already encoded before queuing, so subsequent edits cannot change it.
-  Future<void> saveEncoded(String name, String content) {
+  Future<void> saveEncoded(String name, String content) => _enqueue(() async {
+    await storage(root, StorageOp.write, name, content);
+  });
+
+  @override
+  Future<void> migrateProfiles(Json config, Json assistants) {
+    final pair = '${_encode(config)}\u0000${_encode(assistants)}';
     return _enqueue(() async {
-      await root.create(recursive: true);
-      final target = file(name);
-      final temp = File('${target.path}.$pid.tmp');
-      try {
-        await temp.writeAsString(content, flush: true);
-        await temp.rename(target.path);
-      } finally {
-        if (await temp.exists()) await temp.delete();
-      }
+      await storage(root, StorageOp.migrateProfiles, '', pair);
     });
   }
 
-  Future<List<File>> _files(RegExp pattern) async {
-    if (!await root.exists()) return [];
-    return root
-        .list(followLinks: false)
-        .where((e) => e is File && pattern.hasMatch(e.uri.pathSegments.last))
-        .cast<File>()
-        .toList();
+  Future<List<String>?> readConversationIndex() async {
+    final result = await storage(root, StorageOp.readIndex);
+    return result == null ? null : (jsonDecode(result) as List).cast<String>();
   }
 
-  static final _conversation = RegExp(r'^conversation-([0-9a-f]{32})\.json$');
+  Future<List<String>> _ids(StorageOp operation) async =>
+      (jsonDecode((await storage(root, operation))!) as List).cast<String>();
 
-  Future<List<String>> conversationIds() async => [
-    for (final f in await _files(_conversation))
-      _conversation.firstMatch(f.uri.pathSegments.last)!.group(1)!,
-  ];
+  Future<List<String>> conversationIds() => _ids(StorageOp.conversations);
 
   Future<void> deleteConversation(String id) => _enqueue(() async {
-    final name = 'conversation-$id';
-    if (!_conversation.hasMatch('$name.json')) throw const FormatException();
-    final target = file(name);
-    if (await target.exists()) await target.delete();
+    await storage(root, StorageOp.deleteConversation, id);
   });
-
-  Future<List<File>> _rows() => _files(RegExp(r'^row-[0-9]+\.json$'));
 
   int _damagedRowCount = 0;
   @override
@@ -92,14 +106,13 @@ class FileVault extends Vault {
 
   @override
   Future<List> loadRows() async {
-    final files = (await _rows())..sort((a, b) => b.path.compareTo(a.path));
+    final ids = await _ids(StorageOp.rows);
     final rows = <Json>[];
     _damagedRowCount = 0;
-    for (final f in files) {
-      final name = f.uri.pathSegments.last.split('.').first;
+    for (final id in ids) {
       try {
-        final row = await read(name);
-        if (row is! Json || row['id'] != name.substring(4)) {
+        final row = await read('row-$id');
+        if (row is! Json || row['id'] != id) {
           throw const FormatException();
         }
         rows.add(row);
@@ -115,10 +128,13 @@ class FileVault extends Vault {
   @override
   Future<void> putRow(Json row) => save('row-${row['id']}', row);
   @override
+  Future<void> deletePendingRow(String id) => _enqueue(() async {
+    await storage(root, StorageOp.deletePendingRow, id);
+  });
+
+  @override
   Future<void> clearRows() => _enqueue(() async {
-    for (final f in await _rows()) {
-      await f.delete();
-    }
+    await storage(root, StorageOp.clearRows);
     _damagedRowCount = 0;
   });
 }

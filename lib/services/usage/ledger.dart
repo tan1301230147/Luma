@@ -15,6 +15,8 @@ class Ledger extends ChangeNotifier {
   bool _disposed = false;
   int _generation = 0;
   Future<void>? _loading;
+  final _withdrawnDuringRead = <String>{};
+  Future<void>? _clearing;
   Future<void> _pending = Future.value();
 
   CostBudget _budget = const CostBudget();
@@ -54,6 +56,10 @@ class Ledger extends ChangeNotifier {
     }
     if (!_budget.enabled) return;
     if (!_loaded || loading) await load();
+    // Rows disappear optimistically. Only a committed clear resets spending.
+    while (_clearing != null) {
+      await _clearing;
+    }
     if (loadFailed) {
       throw const BudgetExceeded('无法核对历史用量，请到用量统计中重试加载。');
     }
@@ -86,11 +92,19 @@ class Ledger extends ChangeNotifier {
     _indexed = true;
   }
 
-  List<RecordRow> forReply(String turnId, {String? attemptId}) {
+  List<RecordRow> forReply(
+    String turnId, {
+    String? sessionId,
+    String? attemptId,
+  }) {
     _index();
     final records = _turns[turnId] ?? const <RecordRow>[];
     return List.unmodifiable(
-      records.where((r) => attemptId == null || r.attemptId == attemptId),
+      records.where(
+        (r) =>
+            (sessionId == null || r.sessionId == sessionId) &&
+            (attemptId == null || r.attemptId == attemptId),
+      ),
     );
   }
 
@@ -118,6 +132,7 @@ class Ledger extends ChangeNotifier {
         .then<void>((_) {})
         .whenComplete(() {
           _loading = null;
+          _withdrawnDuringRead.clear();
           _loaded = true;
           _changed();
         });
@@ -134,7 +149,7 @@ class Ledger extends ChangeNotifier {
       final data = await vault.loadRows();
       if (_generation != generation) return;
       var damaged = vault.damagedRowCount;
-      final seen = {for (final row in rows) row.id};
+      final seen = {..._withdrawnDuringRead, for (final row in rows) row.id};
       final restored = <RecordRow>[];
       for (final item in data) {
         final row = RecordRow.restore(item);
@@ -189,27 +204,45 @@ class Ledger extends ChangeNotifier {
     return saved;
   }
 
+  // Only the pre-dispatch reservation can be withdrawn. A request that
+  // reached the transport, even with no usage, must remain in the budget.
+  Future<void> discardUnsent(String id) async {
+    while (_clearing != null) {
+      await _clearing;
+    }
+    if (!rows.any((r) => r.id == id && r.state == '进行中')) return;
+    if (_loading != null) _withdrawnDuringRead.add(id);
+    try {
+      await _enqueue(() => vault.deletePendingRow(id));
+    } finally {
+      rows.removeWhere((r) => r.id == id && r.state == '进行中');
+      _changed();
+    }
+  }
+
   Future<void> clear() {
-    _generation++;
+    final generation = ++_generation;
     final before = rows;
-    rows = [];
+    final after = <RecordRow>[];
+    rows = after;
     final saved = _enqueue(() async {
       try {
         await vault.clearRows();
         damagedRows = 0;
         loadFailed = false;
       } catch (_) {
-        final added = {for (final row in rows) row.data['id']};
-        rows = [
-          ...rows,
-          ...before.where((row) => !added.contains(row.data['id'])),
-        ];
+        // A later clear may already own a new list. Restore to this clear's
+        // list, which that later clear will only reuse if it also fails.
+        final added = {for (final row in after) row.id};
+        after.addAll(before.where((row) => !added.contains(row.id)));
         loadFailed = true;
         rethrow;
       } finally {
+        if (_generation == generation) _clearing = null;
         _changed();
       }
     });
+    _clearing = _pending;
     _changed();
     return saved;
   }

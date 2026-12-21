@@ -28,6 +28,49 @@ void _check(CostBreakdown b, {double? total = .0081}) {
 }
 
 void main() {
+  for (final protocol in ['gemini', 'anthropic']) {
+    test('$protocol invalid raw cache is a conflict, not a zero hit', () {
+      final state = _stream(protocol);
+      if (protocol == 'gemini') {
+        observeGeminiEvent({
+          'usageMetadata': {
+            'promptTokenCount': 10,
+            'candidatesTokenCount': 3,
+            'cachedContentTokenCount': -1,
+          },
+        }, state);
+      } else {
+        observeAnthropicEvent({
+          'type': 'message_delta',
+          'usage': {
+            'input_tokens': 10,
+            'output_tokens': 3,
+            'cache_read_input_tokens': -1,
+          },
+        }, state);
+      }
+      final row = state.meter.finish('成功');
+      expect(row.data['cacheConflict'], isTrue);
+      expect(row.cost, isNull);
+      expect(row.breakdown.output, .000060);
+    });
+  }
+
+  test('Gemini keeps a reported total only until counts change', () {
+    final stream = _stream('gemini');
+    void update(Json data) =>
+        observeGeminiEvent({'usageMetadata': data}, stream);
+    update({
+      'promptTokenCount': 10,
+      'candidatesTokenCount': 3,
+      'totalTokenCount': 19,
+    });
+    update({'candidatesTokenCount': 3});
+    expect(stream.meter.total, 19);
+    update({'candidatesTokenCount': 4});
+    expect(stream.meter.total, 14);
+  });
+
   test(
     'Cache-only tail frames reduce the full-price input instead of losing the discount',
     () {

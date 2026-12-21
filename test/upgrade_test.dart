@@ -110,7 +110,7 @@ void main() {
       w.platformDispatcher.platformBrightnessTestValue = Brightness.light;
       await w.pumpAndSettle();
       expect(brightness(), Brightness.light);
-      await w.pageBack();
+      await w.tap(find.byTooltip('返回'));
       await w.pumpAndSettle();
       await tap(find.byTooltip('返回'));
       await w.pumpAndSettle();

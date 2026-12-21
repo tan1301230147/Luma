@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
@@ -25,6 +26,14 @@ const Look initialLook = (
 );
 
 extension Palette on BuildContext {
+  bool get compactDesktopControls =>
+      !MediaQuery.accessibleNavigationOf(this) &&
+      switch (Theme.of(this).platform) {
+        TargetPlatform.windows ||
+        TargetPlatform.macOS ||
+        TargetPlatform.linux => true,
+        _ => false,
+      };
   bool get dark => Theme.of(this).brightness == Brightness.dark;
   Color get chart => accent;
   Color get menuSurface => dark ? const Color(0xff323235) : Colors.white;
@@ -168,19 +177,199 @@ ThemeData design({bool dark = false, Look look = initialLook}) {
         borderSide: BorderSide(color: line),
       ),
     ),
-    snackBarTheme: SnackBarThemeData(
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: ink,
-    ),
   );
 }
 
-void toast(BuildContext context, String text) {
-  final m = ScaffoldMessenger.of(context);
-  m.clearSnackBars();
-  m.showSnackBar(
-    SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
+// Android PROCESS_TEXT actions come from other apps in the device locale.
+ContextMenuButtonItem localizedTextAction(ContextMenuButtonItem item) {
+  final label = switch (item.label?.trim().toLowerCase()) {
+    'read aloud' => '朗读',
+    'translate' => '翻译',
+    'web search' => '网页搜索',
+    'select all' => '全选',
+    'paste as plain text' => '粘贴为纯文本',
+    _ => null,
+  };
+  return label == null ? item : item.copyWith(label: label);
+}
+
+Widget editingToolbar(BuildContext context, EditableTextState state) =>
+    AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: state.contextMenuAnchors,
+      buttonItems: state.contextMenuButtonItems
+          .map(localizedTextAction)
+          .toList(),
+    );
+
+final _notices = Expando<OverlayEntry>();
+
+void toast(
+  BuildContext context,
+  String text, {
+  String? action,
+  VoidCallback? onAction,
+}) {
+  showNotice(
+    Overlay.of(context, rootOverlay: true),
+    text,
+    action: action,
+    onAction: onAction,
   );
+}
+
+void showNotice(
+  OverlayState overlay,
+  String text, {
+  String? action,
+  VoidCallback? onAction,
+}) {
+  final previous = _notices[overlay];
+  previous?.remove();
+  previous?.dispose();
+  late final OverlayEntry entry;
+  void dismiss() {
+    if (_notices[overlay] != entry) return;
+    _notices[overlay] = null;
+    entry.remove();
+    entry.dispose();
+  }
+
+  entry = OverlayEntry(
+    builder: (c) => _Notice(text, dismiss, action, onAction),
+  );
+  _notices[overlay] = entry;
+  overlay.insert(entry);
+}
+
+class _Notice extends StatefulWidget {
+  final String text;
+  final VoidCallback dismiss;
+  final String? action;
+  final VoidCallback? onAction;
+  const _Notice(this.text, this.dismiss, this.action, this.onAction);
+  @override
+  State<_Notice> createState() => _NoticeState();
+}
+
+class _NoticeState extends State<_Notice> with SingleTickerProviderStateMixin {
+  late final animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+  );
+  Timer? timer;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final reduce = MediaQuery.disableAnimationsOf(context);
+      if (reduce) {
+        animation.value = 1;
+      } else {
+        animation.forward();
+      }
+      final seconds =
+          widget.action != null || MediaQuery.accessibleNavigationOf(context)
+          ? 6
+          : widget.text.length > 24
+          ? 4
+          : 2;
+      timer = Timer(Duration(seconds: seconds), () async {
+        if (!reduce) await animation.reverse();
+        if (mounted) widget.dismiss();
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fade = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: IgnorePointer(
+            ignoring: widget.action == null,
+            child: FadeTransition(
+              opacity: fade,
+              child: SlideTransition(
+                position: Tween(
+                  begin: const Offset(0, -.14),
+                  end: Offset.zero,
+                ).animate(fade),
+                child: Semantics(
+                  liveRegion: true,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Material(
+                      color: context.menuSurface,
+                      elevation: 6,
+                      shadowColor: Colors.black26,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        side: BorderSide(color: context.line),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          0,
+                          widget.action == null ? 16 : 4,
+                          0,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.info_outline_rounded,
+                              size: 20,
+                              color: context.accent,
+                            ),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 13,
+                                ),
+                                child: Text(
+                                  widget.text,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    height: 1.45,
+                                    color: context.menuInk,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (widget.action != null)
+                              TextButton(
+                                onPressed: () {
+                                  widget.dismiss();
+                                  widget.onAction?.call();
+                                },
+                                child: Text(widget.action!),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 Future<bool> confirm(
@@ -192,6 +381,7 @@ Future<bool> confirm(
     await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text(title),
         content: Text(detail),
         actions: [
@@ -214,19 +404,35 @@ class Brand extends StatelessWidget {
   const Brand(this.name, {this.size = 24, super.key});
   @override
   Widget build(BuildContext context) {
-    final asset = const {
-      'OpenAI': 'openai',
-      'DeepSeek': 'deepseek',
-      'OpenRouter': 'openrouter',
-      'Kimi': 'kimi',
-      '通义千问': 'qwen',
-      '硅基流动': 'siliconcloud',
-    }[name];
+    final tone = context.dark ? 'dark' : 'light';
+    final asset = switch (name) {
+      'OpenAI' => 'openai-$tone',
+      'Anthropic' || 'Claude' => 'claude-color',
+      'Gemini' => 'gemini-color',
+      'DeepSeek' => 'deepseek-$tone',
+      'OpenRouter' => 'openrouter-$tone',
+      'Kimi' => 'kimi-$tone',
+      '通义千问' => 'qwen-$tone',
+      '硅基流动' => 'siliconcloud-$tone',
+      _ => null,
+    };
     if (asset == null) {
-      return Icon(Icons.hub_rounded, size: size, color: context.ink);
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: context.accent,
+          borderRadius: BorderRadius.circular(size * .3),
+        ),
+        child: Icon(
+          Icons.tune_rounded,
+          size: size * .8,
+          color: Theme.of(context).colorScheme.onPrimary,
+        ),
+      );
     }
     return Image.asset(
-      'assets/brands/$asset-${context.dark ? 'dark' : 'light'}.png',
+      'assets/brands/$asset.png',
       width: size,
       height: size,
       excludeFromSemantics: true,

@@ -1,5 +1,55 @@
 part of 'gateway.dart';
 
+// Accepted only for reading old v2 files. These names are never sent or saved.
+const _retiredTools = {
+  'web_fetch',
+  'code_interpreter',
+  'file_search',
+  'image_generation',
+  'shell',
+  'maps',
+  'datetime',
+  'fusion',
+  'advisor',
+  'image_search',
+  'web_search_image',
+  'video_read',
+  'mcp',
+  'programmatic_tool_calling',
+  'computer',
+  'apply_patch',
+  'calculate',
+};
+
+List<String> _legacySelection(
+  ModelProfile profile,
+  Json? data,
+  List? apiTools,
+  bool? tools,
+) {
+  final enabled =
+      data?['enabledTools'] as List? ?? apiTools ?? const ['web_search'];
+  final available = data?['availableTools'] as List?;
+  // Legacy cloud lists did not control local functions. If the file already
+  // includes new function choices, do not re-enable any omitted ones.
+  final explicit = enabled.any(_functionTools.contains);
+  return [
+    for (final name in profile.availableTools)
+      if (_functionTools.contains(name)
+          ? tools != false && (!explicit || enabled.contains(name))
+          : enabled.contains(name) && (available?.contains(name) ?? true))
+        name,
+  ];
+}
+
+void validateToolNames(List names, String path) {
+  if (names.any(
+    (v) => !toolLabels.containsKey(v) && !_retiredTools.contains(v),
+  )) {
+    throw FormatException('$path 包含未知工具');
+  }
+}
+
 /// Validate the whole document before replacing any provider. Diagnostics carry
 /// a path, never a field value, URL, prompt or credential.
 Book parseConfig(dynamic raw) {
@@ -11,7 +61,7 @@ Book parseConfig(dynamic raw) {
   for (final entry in raw['items']) {
     final path = 'items[${items.length}]';
     if (entry is! Json) throw FormatException('$path 应为对象');
-    final g = _readGateway(entry, path);
+    final g = _readGateway(_trimIds(entry, path), path);
     if (entry.containsKey('id') && !ids.add(g.id)) {
       throw FormatException('$path.id 供应商 ID 重复');
     }
@@ -22,6 +72,36 @@ Book parseConfig(dynamic raw) {
     throw const FormatException('index 供应商下标越界');
   }
   return Book(items, index);
+}
+
+// Normalize references together. Reject collisions before a map overwrite
+// could silently drop a price or re-enable a disabled tool.
+Json _trimIds(Json raw, String path) {
+  final item = {...raw};
+  for (final name in ['model', 'preferred']) {
+    if (raw[name] is String) item[name] = raw[name].trim();
+  }
+  for (final name in ['models', 'favorites', 'recent']) {
+    if (raw[name] is List) {
+      item[name] = [
+        for (final id in raw[name])
+          if (id is String) id.trim() else id,
+      ];
+    }
+  }
+  for (final name in ['rates', 'reasoning', 'levels', 'modelOptions']) {
+    final values = raw[name];
+    if (values is! Map) continue;
+    final entries = <String, dynamic>{};
+    for (final e in values.entries) {
+      if (e.key is! String || entries.containsKey(e.key.trim())) {
+        throw FormatException('$path.$name 需要不重复的模型 ID');
+      }
+      entries[e.key.trim()] = e.value;
+    }
+    item[name] = entries;
+  }
+  return item;
 }
 
 Gateway _readGateway(Json item, String path) {
@@ -95,11 +175,12 @@ Gateway _readGateway(Json item, String path) {
     'responses': false,
     'key': '',
     'prompt': '',
-    'tools': true,
     ...item,
     'url': cleanUrl(item['url']),
   });
-  if (!g.apiTools.every(toolLabels.containsKey)) fail('apiTools', '包含未知工具');
+  if (item.containsKey('apiTools')) {
+    validateToolNames(item['apiTools'], '$path.apiTools');
+  }
   for (final e in g.levels.entries) {
     final profile = g.profile(e.key);
     if (e.value.isEmpty || !e.value.every(profile.supported.contains)) {
@@ -114,12 +195,8 @@ Gateway _readGateway(Json item, String path) {
     final field = 'modelOptions.${e.key}';
     final profile = g.profile(e.key);
     final options = e.value;
-    final supported = options.availableTools ?? profile.availableTools;
-    if (!supported.every(profile.availableTools.contains)) {
-      fail('$field.availableTools', '当前协议不支持此工具');
-    }
-    if (!(options.enabledTools ?? []).every(supported.contains)) {
-      fail('$field.enabledTools', '默认工具需要包含在可用工具中');
+    if (!(options.enabledTools ?? []).every(profile.availableTools.contains)) {
+      fail('$field.enabledTools', '当前协议不支持此工具');
     }
     final error = options.budget(profile).error;
     if (error != null) fail('$field.${error.$1}', error.$2);
@@ -140,7 +217,6 @@ void _validateList(dynamic value, String path) {
 void _validateOptions(Json data, String path) {
   for (final field in [
     'contextWindow',
-    'inputBudget',
     'outputBudget',
     'maxContext',
     'maxInput',
@@ -157,7 +233,18 @@ void _validateOptions(Json data, String path) {
       throw FormatException('$path.$field 应为布尔值');
     }
   }
-  for (final field in ['availableTools', 'enabledTools']) {
-    if (data.containsKey(field)) _validateList(data[field], '$path.$field');
+  for (final field in ['availableTools', 'enabledTools', 'fileSearchStores']) {
+    if (!data.containsKey(field)) continue;
+    _validateList(data[field], '$path.$field');
+    if (field != 'fileSearchStores') {
+      validateToolNames(data[field], '$path.$field');
+    }
+  }
+  final available = data['availableTools'] as List?;
+  final enabled = data['enabledTools'] as List?;
+  if (available != null &&
+      enabled != null &&
+      !enabled.every(available.contains)) {
+    throw FormatException('$path.enabledTools 需要包含在可用工具中');
   }
 }

@@ -90,17 +90,15 @@ class PeriodPicker extends StatefulWidget {
 }
 
 class _PeriodPickerState extends State<PeriodPicker> {
-  late Period period = widget.period;
   late final now = DateTime.now();
-  late DateTime from = period.bounds(now, widget.first).$1,
-      to = period.bounds(now, widget.first).$2,
+  late DateTime from = widget.period.bounds(now, widget.first).$1,
+      to = widget.period.bounds(now, widget.first).$2,
       month = from;
-  late bool follow = period.live;
+  late bool follow = widget.period.live;
   bool start = true;
   DateTime get chosen => start ? from : to;
   void change(DateTime d) {
     setState(() {
-      period = const Period(-2);
       if (start) {
         from = d;
       } else {
@@ -355,7 +353,6 @@ class _PeriodPickerState extends State<PeriodPicker> {
                   value: follow,
                   onChanged: (v) => setState(() {
                     follow = v!;
-                    period = const Period(-2);
                     if (follow) to = now;
                   }),
                 ),
@@ -383,12 +380,8 @@ class _PeriodPickerState extends State<PeriodPicker> {
               Expanded(
                 child: FilledButton(
                   onPressed: valid
-                      ? () => Navigator.pop(
-                          context,
-                          period.kind == -2
-                              ? Period(-2, from, to, follow)
-                              : period,
-                        )
+                      ? () =>
+                            Navigator.pop(context, Period(-2, from, to, follow))
                       : null,
                   child: const Text('确定'),
                 ),

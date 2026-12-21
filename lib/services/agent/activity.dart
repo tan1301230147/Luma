@@ -6,6 +6,7 @@ class ToolActivity {
   final void Function(String) note;
   final void Function(Json)? onActivity;
   final _items = <String, Json>{};
+  final _searchByUrl = <String, String>{};
   String? lastSearch;
   ToolActivity(this.note, [this.onActivity]);
 
@@ -25,7 +26,10 @@ class ToolActivity {
         old?['status'] == 'completed' && status == 'running') {
       return;
     }
-    if (type == 'web_search' || type == 'web_fetch') lastSearch = id;
+    final nextAction = action is String ? action : old?['action'];
+    final search =
+        type == 'web_search' && (nextAction == null || nextAction == 'search');
+    if (type == 'web_search' && old == null) lastSearch = id;
     final links = <String, Json>{
       for (final link in old?['sources'] ?? []) link['url']: link,
     };
@@ -37,17 +41,16 @@ class ToolActivity {
         final url = link['url'] as String;
         final previous = links[url];
         if (previous != null &&
-            (previous['title'] == link['title'] ||
-                link['title'] == Uri.parse(url).host)) {
+            (link['title'] == null || previous['title'] == link['title'])) {
           continue;
         }
         if (links.length >= 100 && previous == null) continue;
         links[url] = link;
+        if (search) _searchByUrl[url] = id;
         changed = true;
       }
     }
     final nextLabel = label ?? old?['label'] ?? toolLabels[type] ?? type;
-    final nextAction = action is String ? action : old?['action'];
     final nextQuery = query is String && query.isNotEmpty
         ? query.substring(0, query.length.clamp(0, 512))
         : old?['query'];
@@ -74,8 +77,7 @@ class ToolActivity {
         summary ??
             switch (type) {
               'web_search' => '已联网搜索',
-              'web_fetch' => '已读取网页',
-              'code_interpreter' => '已运行代码解释器',
+              'tool_search' => '已搜索工具',
               _ => nextLabel,
             },
       );
@@ -83,15 +85,24 @@ class ToolActivity {
   }
 
   void citations(Object? sources, String fallbackId) {
-    if (sources is! List || !sources.any((s) => _source(s) != null)) return;
-    final id = lastSearch ?? fallbackId;
-    final old = _items[id];
-    update(
-      id,
-      old?['type'] ?? 'web_search',
-      old?['status'] ?? 'completed',
-      sources: sources,
-    );
+    if (sources is! List) return;
+    // A single annotation frame may cite results from several searches.
+    final groups = <String, List<Json>>{};
+    for (final source in sources) {
+      final link = _source(source);
+      if (link == null) continue;
+      final id = _searchByUrl[link['url']] ?? lastSearch ?? fallbackId;
+      (groups[id] ??= []).add(link);
+    }
+    for (final MapEntry(key: id, value: links) in groups.entries) {
+      final old = _items[id];
+      update(
+        id,
+        old?['type'] ?? 'web_search',
+        old?['status'] ?? 'completed',
+        sources: links,
+      );
+    }
   }
 
   void failRunning(String reason) {
@@ -120,11 +131,21 @@ Json? _source(Object? source) {
       uri.userInfo.isNotEmpty) {
     return null;
   }
-  final title = source is Map ? source['title'] : null;
+  final title = source is Map ? searchSourceTitle(source['title'], uri) : null;
   return {
     'url': url,
-    'title': title is String && title.trim().isNotEmpty
-        ? title.substring(0, title.length.clamp(0, 256))
-        : uri.host,
+    if (title != null) 'title': String.fromCharCodes(title.runes.take(256)),
   };
+}
+
+/// Older activities used the host as a placeholder for an unknown title.
+String? searchSourceTitle(Object? value, Uri uri) {
+  if (value is! String) return null;
+  final title = value.trim();
+  if (title.isEmpty ||
+      title.toLowerCase() == uri.host ||
+      title == uri.toString()) {
+    return null;
+  }
+  return title;
 }

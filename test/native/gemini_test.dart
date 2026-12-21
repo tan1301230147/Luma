@@ -18,6 +18,38 @@ const g = Gateway(
 );
 
 void main() {
+  test('Gemini drops legacy stores and disabled function declarations', () {
+    final legacy = Gateway.from({
+      ...g.toJson(),
+      'modelOptions': {
+        g.model: {
+          'enabledTools': ['file_search', 'maps'],
+          'fileSearchStores': ['fileSearchStores/test-1'],
+        },
+      },
+    });
+    final body = <String, dynamic>{
+      'tools': [
+        {'fileSearch': {}},
+        {'googleMaps': {}},
+      ],
+    };
+    applyGeminiOptions(body, legacy, false);
+    expect(body.containsKey('tools'), false);
+    body['tools'] = [
+      {
+        'functionDeclarations': [
+          {'name': 'local_time'},
+        ],
+      },
+    ];
+    applyGeminiOptions(body, g.withTools(['web_search']), false);
+    expect(body['tools'], [
+      {'googleSearch': {}},
+    ]);
+    expect(body.containsKey('toolConfig'), false);
+  });
+
   late List<Json> activity;
   late StreamState stream;
   StreamState next(int i) =>
@@ -45,7 +77,7 @@ void main() {
     ];
     final declaration = {
       'functionDeclarations': [
-        {'name': 'calculate'},
+        {'name': 'local_time'},
       ],
     };
     final body = <String, dynamic>{
@@ -69,8 +101,6 @@ void main() {
       unorderedEquals([
         declaration,
         {'googleSearch': {}},
-        {'urlContext': {}},
-        {'codeExecution': {}},
       ]),
     );
     expect(body['toolConfig']['includeServerSideToolInvocations'], isTrue);
@@ -95,23 +125,17 @@ void main() {
       'usageMetadata': {'promptTokenCount': 12, 'cachedContentTokenCount': 0},
       'candidates': [
         {
-          'urlContextMetadata': {
-            'urlMetadata': [
-              {
-                'retrievedUrl': 'https://example.test/report',
-                'urlRetrievalStatus': 'URL_RETRIEVAL_STATUS_SUCCESS',
-              },
-              {
-                'retrievedUrl': 'javascript:invalid',
-                'urlRetrievalStatus': 'URL_RETRIEVAL_STATUS_ERROR',
-              },
+          'citationMetadata': {
+            'citationSources': [
+              {'uri': 'https://example.test/report'},
+              {'uri': 'javascript:invalid'},
             ],
           },
           'finishReason': 'STOP',
         },
       ],
     });
-    expect(activity.single['type'], 'web_fetch');
+    expect(activity.single['type'], 'web_search');
     expect(
       activity.single['sources'].single['url'],
       'https://example.test/report',
@@ -128,7 +152,7 @@ void main() {
   });
 
   test(
-    'merge partial counters once, keep wire parts private, capture citations and hosted code',
+    'merge partial counters once, keep wire parts private, capture citations and ignore retired tools',
     () {
       observe({
         'responseId': 'g-123',
@@ -193,10 +217,7 @@ void main() {
       expect(jsonEncode(activity), isNot(contains('内部内容')));
       expect(jsonEncode(activity), isNot(contains('1 + 2')));
       expect(stream.ended, isTrue);
-      expect(
-        activity.lastWhere((m) => m['type'] == 'code_interpreter')['status'],
-        'completed',
-      );
+      expect(activity.map((a) => a['type']), ['web_search']);
       expect(
         activity
             .lastWhere((m) => m['type'] == 'web_search')['sources']

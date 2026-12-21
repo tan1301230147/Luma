@@ -4,4 +4,8 @@
 *.ico binary
 *.jar binary
 *.so binary
+/vendor/cpython/*.z binary linguist-vendored
+
+# Bundled third-party development skills are not application source.
+.agents/skills/** linguist-vendored
 

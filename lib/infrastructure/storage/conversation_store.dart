@@ -18,12 +18,12 @@ class ConversationStore {
 
   Future<void> _tail = Future.value();
   int _pending = 0;
-  final _pendingRemovals = <String>{};
+  Set<String>? _retainedThroughoutQueue;
 
   Future<T> _queue<T>(Future<T> Function() run) {
     _pending++;
     final result = _tail.then((_) => run()).whenComplete(() {
-      if (--_pending == 0) _pendingRemovals.clear();
+      if (--_pending == 0) _retainedThroughoutQueue = null;
     });
     // The caller receives the error, while later saves can still proceed.
     _tail = result.then<void>((_) {}, onError: (Object _) {});
@@ -32,16 +32,7 @@ class ConversationStore {
 
   Future<List<String>?> _readIndex(FileVault disk) async {
     try {
-      final data = await disk.read(_index);
-      if (data is! Json || data['version'] != 2 || data['threads'] is! List) {
-        return null;
-      }
-      final ids = <String>{};
-      for (final entry in data['threads']) {
-        final id = entry is Json ? entry['id'] : null;
-        if (id is! String || !_id.hasMatch(id) || !ids.add(id)) return null;
-      }
-      return ids.toList();
+      return await disk.readConversationIndex();
     } on FormatException {
       return null;
     } on FileSystemException {
@@ -122,7 +113,7 @@ class ConversationStore {
         if (saveAll ||
             changed.id == t.id ||
             !_known.contains(t.id) ||
-            _pendingRemovals.contains(t.id))
+            _retainedThroughoutQueue?.contains(t.id) == false)
           t.id: jsonEncode(t),
     };
     if (disk is! FileVault) {
@@ -130,7 +121,10 @@ class ConversationStore {
         () => vault.save('history', snapshots.values.map(jsonDecode).toList()),
       );
     }
-    _pendingRemovals.addAll(_known.difference(ids));
+    // A removal may already be queued before the initial write of an ID
+    // finishes. Only IDs present in every queued save are safe to skip.
+    _retainedThroughoutQueue =
+        _retainedThroughoutQueue?.intersection(ids) ?? ids;
     final entries = [
       for (final t in keep)
         {
@@ -145,6 +139,9 @@ class ConversationStore {
       if (_damaged.any(ids.contains)) throw const FormatException();
       for (final snapshot in snapshots.entries) {
         await disk.saveEncoded('conversation-${snapshot.key}', snapshot.value);
+        // The index or another file can fail after this file was replaced.
+        // Track actual files so the next save can delete or restore them.
+        _known.add(snapshot.key);
       }
       // A repaired file should be discoverable on the next load. Never
       // overwrite or remove an unreadable conversation on an ordinary save.
@@ -157,10 +154,8 @@ class ConversationStore {
       });
       for (final id in _known.difference(ids)) {
         await disk.deleteConversation(id);
+        _known.remove(id);
       }
-      _known
-        ..clear()
-        ..addAll(ids);
     });
   }
 }

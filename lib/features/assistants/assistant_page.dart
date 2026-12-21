@@ -8,21 +8,12 @@ import '../../services/skills/skill_store.dart';
 import '../../style.dart';
 import 'assistant_editor.dart';
 import 'assistants.dart';
-import 'permission_overview.dart';
-import 'provider_defaults.dart';
 
 class AssistantPage extends StatefulWidget {
   final Book Function() read;
-  final Future<void> Function(Book) commit;
   final AssistantStore store;
   final SkillStore? skills;
-  const AssistantPage(
-    this.read,
-    this.commit,
-    this.store, {
-    this.skills,
-    super.key,
-  });
+  const AssistantPage(this.read, this.store, {this.skills, super.key});
 
   @override
   State<AssistantPage> createState() => _AssistantPageState();
@@ -35,9 +26,14 @@ class _AssistantPageState extends State<AssistantPage> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      await widget.store.load();
+      // Re-read both files. A desktop edit during repair must win over a
+      // previous migration draft, including any new model restrictions.
+      await (widget.store.reload ?? widget.store.load)();
+      if (mounted && widget.store.migrationPending) {
+        toast(context, '迁移尚未保存，请在生成结束后检查存储空间并重试');
+      }
     } catch (_) {
-      if (mounted) toast(context, '无法读取助手配置，原文件已保留');
+      if (mounted) toast(context, '无法载入助手配置，原文件已保留');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -45,6 +41,10 @@ class _AssistantPageState extends State<AssistantPage> {
 
   Future<void> select(AssistantProfile profile) async {
     if (busy || profile.id == widget.store.active.id) return;
+    if (profile.unavailable(widget.read())) {
+      toast(context, '默认模型已失效，请编辑助手并重新选择');
+      return;
+    }
     setState(() => busy = true);
     try {
       await widget.store.select(profile.id);
@@ -56,10 +56,7 @@ class _AssistantPageState extends State<AssistantPage> {
     }
   }
 
-  Future<void> edit([
-    AssistantProfile? profile,
-    bool permissions = false,
-  ]) async {
+  Future<void> edit([AssistantProfile? profile]) async {
     if (busy) return;
     final random = Random.secure();
     final id = base64Url.encode(List.generate(12, (_) => random.nextInt(256)));
@@ -72,7 +69,6 @@ class _AssistantPageState extends State<AssistantPage> {
           skills: widget.skills,
           initial: profile ?? AssistantProfile(id: id, name: ''),
           creating: profile == null,
-          startAtPermissions: permissions,
         ),
       ),
     );
@@ -81,69 +77,82 @@ class _AssistantPageState extends State<AssistantPage> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.store,
-    builder: (_, _) => ReadingPage('助手', [
-      if (!widget.store.loaded)
-        Group([
-          ListTile(
-            title: const Text('助手配置未载入'),
-            subtitle: const Text('检查本机 assistants.json 后点此重试'),
-            trailing: const Icon(Icons.refresh_rounded),
-            onTap: busy ? null : retry,
-          ),
-        ])
-      else ...[
-        Text('点选默认助手，或点编辑图标调整提示词、模型和工具权限。', style: context.small),
-        const SizedBox(height: 12),
-        Group([
-          for (final p in widget.store.profiles)
-            AssistantTile(
-              profile: p,
-              selected: p.id == widget.store.active.id,
-              onTap: () => select(p),
-              trailing: IconButton(
-                tooltip: '编辑助手 ${p.name}',
-                onPressed: busy ? null : () => edit(p),
-                icon: const Icon(Icons.edit_outlined),
+    builder: (_, _) {
+      final store = widget.store;
+      final ready = store.loaded && !store.migrationPending;
+      final book = widget.read();
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('助手'),
+          actions: [
+            if (store.migrationChanges.isNotEmpty)
+              IconButton(
+                tooltip: '迁移详情',
+                icon: const Icon(Icons.info_outline_rounded),
+                onPressed: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ReadingPage('迁移详情', [
+                      for (final line in store.migrationChanges)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: Text(line),
+                        ),
+                    ]),
+                  ),
+                ),
+              ),
+            IconButton(
+              tooltip: '新建助手',
+              onPressed: busy || !ready ? null : () => edit(),
+              icon: const Icon(Icons.add_rounded),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                children: [
+                  if (!ready)
+                    Group([
+                      ListTile(
+                        title: Text(
+                          store.migrationPending ? '配置迁移未保存' : '助手配置未载入',
+                        ),
+                        subtitle: Text(
+                          store.migrationPending
+                              ? '原文件已保留，检查存储空间后点此重试'
+                              : '检查本机配置后点此重试',
+                        ),
+                        trailing: const Icon(Icons.refresh_rounded),
+                        onTap: busy ? null : retry,
+                      ),
+                    ])
+                  else
+                    Group([
+                      for (final p in store.profiles)
+                        AssistantTile(
+                          profile: p,
+                          book: book,
+                          selected: p.id == store.active.id,
+                          onTap: () => select(p),
+                          trailing: IconButton(
+                            tooltip: '编辑助手 ${p.name}',
+                            onPressed: busy ? null : () => edit(p),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                        ),
+                    ]),
+                ],
               ),
             ),
-        ]),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: busy ? null : () => edit(),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('新建助手'),
-        ),
-        const SizedBox(height: 20),
-        PermissionOverview(
-          key: ValueKey(widget.store.active.id),
-          store: widget.store,
-          skills: widget.skills,
-          book: widget.read(),
-          edit: (p) => edit(p, true),
-        ),
-      ],
-      const SizedBox(height: 24),
-      Group([
-        ListTile(
-          leading: Brand(widget.read().active.provider),
-          title: const Text('供应商默认设置'),
-          subtitle: Text(
-            '${widget.read().active.name} · 默认提示词与工具',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
           ),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () async {
-            await Navigator.push<void>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => AssistantSettings(widget.read, widget.commit),
-              ),
-            );
-            if (mounted) setState(() {});
-          },
         ),
-      ]),
-    ]),
+      );
+    },
   );
 }

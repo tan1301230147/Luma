@@ -9,6 +9,7 @@ class _RecordingAgent extends Agent {
   late Gateway sent;
   late List<Json> messages;
   Json? event;
+  List<String> finished = [];
   String response = 'OK';
   @override
   Future<void> run(
@@ -23,6 +24,7 @@ class _RecordingAgent extends Agent {
     String? turnId,
     String? attemptId,
     void Function(Json)? onActivity,
+    Future<void> Function(List<String>)? onImages,
     List<Json> mcpTools = const [],
     McpCaller? callMcp,
   }) async {
@@ -33,11 +35,25 @@ class _RecordingAgent extends Agent {
     sent = g;
     messages = inputs;
     if (event != null) onActivity?.call(event!);
+    for (final name in finished) {
+      onActivity?.call({'type': name, 'status': 'completed'});
+    }
     delta(response);
   }
 }
 
 void main() {
+  test(
+    'Supplier tool errors identify the rejected tool without exposing raw details',
+    () {
+      final problem = providerProblem({
+        'message': 'Unsupported tool type: web_search secret',
+      }, status: 400);
+      expect(problem.message, contains('联网搜索'));
+      expect(problem.message, isNot(contains('secret')));
+    },
+  );
+
   const g = Gateway(
     prompt: 'sensitive',
     reasoning: {defaultModel: 'persistent'},
@@ -57,10 +73,45 @@ void main() {
       api.event = {'type': 'web_search', 'status': 'completed'};
       expect(await probe.run('web_search'), '测试通过');
       api.response = '3973';
-      expect(await probe.run('code_interpreter'), contains('无法确认'));
-      api.event = {'type': 'code_interpreter', 'status': 'completed'};
-      expect(await probe.run('code_interpreter'), '测试通过');
-      expect(api.sent.enabledTools, ['code_interpreter']);
+      expect(await probe.run('code_interpreter'), contains('不支持'));
+      expect(api.sent.enabledTools, ['web_search']);
+      expect(await probe.run('function'), contains('无法确认'));
+      api.event = {'type': 'calculate', 'status': 'completed'};
+      expect(await probe.run('function'), '测试通过');
+      expect(api.sent.enabledTools, ['function']);
+      final body = <String, dynamic>{};
+      api.sent.applyOptions(body, test: false);
+      expect(body['reasoning']['summary'], isNull);
+    },
+  );
+
+  test(
+    'Tool search probes require lookup and actual calculator execution',
+    () async {
+      final api = _RecordingAgent()
+        ..response = '3973'
+        ..event = {'type': 'tool_search', 'status': 'completed'};
+      final probe = CapabilityProbe(g, api);
+      expect(await probe.run('tool_search'), contains('无法确认'));
+      expect(api.sent.enabledTools, ['tool_search', 'function']);
+      expect(api.sent.tools, isTrue);
+      expect(api.sent.prompt, isNot(contains('sensitive')));
+    },
+  );
+
+  test(
+    'Combined probe requires web, discovery, execution and the numeric answer',
+    () async {
+      final api = _RecordingAgent()
+        ..response = '3,973'
+        ..finished = ['tool_search', 'calculate'];
+      final probe = CapabilityProbe(g, api);
+      expect(await probe.run('search_and_calculate'), contains('联网搜索'));
+      expect(api.sent.enabledTools, ['web_search', 'tool_search', 'function']);
+      api.finished.add('web_search');
+      expect(await probe.run('search_and_calculate'), '测试通过');
+      api.response = '13973';
+      expect(await probe.run('search_and_calculate'), contains('不符'));
     },
   );
 

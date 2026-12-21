@@ -32,11 +32,6 @@ String describe(Object error) {
 }
 
 const incomplete = Problem('回复未完成，已保留收到的内容', code: 'incomplete');
-const interpreterError = Problem(
-  '代码解释器执行失败，请检查模型、容器和工具权限',
-  code: 'code_interpreter',
-);
-
 Problem? finishProblem(Object? reason) => switch (reason) {
   'max_output_tokens' ||
   'max_tokens' ||
@@ -50,17 +45,42 @@ Problem? finishProblem(Object? reason) => switch (reason) {
 };
 
 /// Never echo message, request body, URLs or unrecognized provider fields.
-Problem providerProblem(
-  Object? error, {
-  int? status,
-  bool interpreter = false,
-}) {
+Problem providerProblem(Object? error, {int? status}) {
   final prefix = status == null ? '' : 'HTTP $status · ';
+  final details = error is Map ? error : const {};
+  final code = details['code'] ?? details['type'];
+  if (status == 413 ||
+      code == 'image_too_large' ||
+      code == 'request_too_large') {
+    return Problem('$prefix请求内容过大，请减少附件或缩小图片后重试', code: 'size');
+  }
+  if (code == 'context_length_exceeded') {
+    return Problem(
+      '${prefix}context_length_exceeded · 超出模型上下文长度，请缩短输入',
+      code: 'context_length',
+    );
+  }
+  // Some compatible endpoints return plain text. Do not treat truncated
+  // JSON, HTML, or nested values as the provider's error message.
+  final messageText = error is String && !RegExp(r'^\s*[{\[<]').hasMatch(error)
+      ? error
+      : details['message'];
+  if (messageText is String) {
+    final rejected = RegExp(
+      r'unsupported tool type:\s*([a-z_]+)\b',
+      caseSensitive: false,
+    ).firstMatch(messageText)?.group(1)?.toLowerCase();
+    if (rejected != null &&
+        const {'web_search', 'tool_search', 'function'}.contains(rejected)) {
+      return Problem(
+        '$prefix供应商不支持「${toolLabels[rejected]}」，请在模型的 API 工具中关闭后重试',
+        code: rejected,
+      );
+    }
+  }
   if (const [401, 403, 404, 429].contains(status)) {
     return Problem(prefix + describe('HTTP $status'), code: 'http');
   }
-  final details = error is Map ? error : const {};
-  final code = details['code'] ?? details['type'];
   final param = details['param'];
   final field =
       param is String &&
@@ -80,26 +100,12 @@ Problem providerProblem(
         'model_not_found',
         'server_error',
         'rate_limit_exceeded',
-        'context_length_exceeded',
         'insufficient_quota',
       }.contains(code)
       ? '$code · '
       : '';
-  final text = error.toString().toLowerCase();
   final reason = finishProblem(code);
   if (reason != null) return reason;
-  if (text.contains('code_interpreter') ||
-      text.contains('code interpreter') ||
-      (interpreter &&
-          (text.contains('container') || text.contains('tools[')))) {
-    return Problem(
-      '$prefix$known$field供应商拒绝代码解释器，请检查模型、Responses 协议和容器权限，或关闭该工具后手动重试',
-      code: 'code_interpreter',
-    );
-  }
-  if (code == 'context_length_exceeded') {
-    return Problem('$prefix$known超出模型上下文长度，请缩短输入', code: 'context_length');
-  }
   final message = status == null ? '供应商未能完成回复' : describe('HTTP $status');
   return Problem(
     '$prefix$known$field$message',
@@ -119,7 +125,14 @@ Future<Problem> httpProblem(HttpClientResponse response, Gateway g) async {
   } on Exception {
     // Status and any already received diagnostic remain usable.
   }
-  final raw = utf8.decode(bytes, allowMalformed: true);
+  return httpProblemText(
+    utf8.decode(bytes, allowMalformed: true),
+    response.statusCode,
+    g,
+  );
+}
+
+Problem httpProblemText(String raw, int status, Gateway g) {
   Object? error = raw;
   try {
     final body = jsonDecode(raw);
@@ -127,9 +140,5 @@ Future<Problem> httpProblem(HttpClientResponse response, Gateway g) async {
   } on FormatException {
     // Some compatible endpoints send text or HTML.
   }
-  return providerProblem(
-    error,
-    status: response.statusCode,
-    interpreter: g.uses('code_interpreter'),
-  );
+  return providerProblem(error, status: status);
 }

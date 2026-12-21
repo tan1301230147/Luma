@@ -4,6 +4,7 @@ import '../../data.dart';
 import '../../services/skills/skill_store.dart';
 import '../../style.dart';
 import '../mcp/mcp_scope_picker.dart';
+import '../providers/chooser.dart';
 import '../settings/draft_guard.dart';
 import 'assistant_store.dart';
 import 'permission_fields.dart';
@@ -14,7 +15,6 @@ class AssistantEditor extends StatefulWidget {
   final SkillStore? skills;
   final AssistantProfile initial;
   final bool creating;
-  final bool startAtPermissions;
 
   const AssistantEditor({
     super.key,
@@ -23,7 +23,6 @@ class AssistantEditor extends StatefulWidget {
     required this.skills,
     required this.initial,
     required this.creating,
-    this.startAtPermissions = false,
   });
 
   @override
@@ -32,36 +31,24 @@ class AssistantEditor extends StatefulWidget {
 
 class _AssistantEditorState extends State<AssistantEditor> {
   final form = GlobalKey<FormState>();
-  final permissions = GlobalKey();
   final nameFocus = FocusNode();
   late final profile = widget.initial;
   late final name = TextEditingController(text: profile.name);
   late final language = TextEditingController(text: profile.language);
   late final style = TextEditingController(text: profile.style);
   late final prompt = TextEditingController(text: profile.prompt);
-  late String providerId = profile.providerId,
-      model = profile.model,
-      effort = profile.effort;
-  late final overrides = {...profile.toolOverrides};
+  late String providerId = profile.providerId, model = profile.model;
   late List<String>? skillIds = profile.skillIds;
   late List<String> serverIds = profile.mcpServerIds,
       toolIds = profile.mcpToolIds;
   bool dirty = false, busy = false;
 
-  Gateway? get provider => providerId.isEmpty
-      ? widget.book.active
-      : widget.book.items.where((g) => g.id == providerId).firstOrNull;
+  Gateway? get target => widget.book.items
+      .where((g) => g.id == providerId && g.ids.contains(model))
+      .firstOrNull;
 
-  @override
-  void initState() {
-    super.initState();
-    if (widget.startAtPermissions) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final target = permissions.currentContext;
-        if (mounted && target != null) Scrollable.ensureVisible(target);
-      });
-    }
-  }
+  bool get missing =>
+      (providerId.isNotEmpty || model.isNotEmpty) && target == null;
 
   @override
   void dispose() {
@@ -82,9 +69,8 @@ class _AssistantEditorState extends State<AssistantEditor> {
       nameFocus.requestFocus();
       return;
     }
-    if (provider == null ||
-        model.isNotEmpty && !provider!.ids.contains(model)) {
-      toast(context, '请重新选择供应商或模型');
+    if (missing) {
+      toast(context, '默认模型已失效，请重新选择');
       return;
     }
     setState(() => busy = true);
@@ -98,8 +84,6 @@ class _AssistantEditorState extends State<AssistantEditor> {
           prompt: prompt.text.trim(),
           providerId: providerId,
           model: model,
-          effort: effort,
-          toolOverrides: overrides,
           skillIds: skillIds,
           mcpServerIds: serverIds,
           mcpToolIds: toolIds,
@@ -132,65 +116,25 @@ class _AssistantEditorState extends State<AssistantEditor> {
     }
   }
 
-  Widget choice(
-    String label,
-    String value,
-    Map<String, String> options,
-    ValueChanged<String> update,
-  ) => ListTile(
-    title: Text(label),
-    subtitle: Text(
-      options[value] ?? '已不可用，请重新选择',
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    ),
-    trailing: const Icon(Icons.chevron_right_rounded),
-    onTap: () async {
-      final keys = options.keys.toList();
-      final chosen = await panel<String>(
-        context,
-        Builder(
-          builder: (ctx) => ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-            shrinkWrap: true,
-            itemCount: keys.length,
-            itemBuilder: (_, i) => ListTile(
-              title: Text(options[keys[i]]!),
-              selected: value == keys[i],
-              trailing: value == keys[i]
-                  ? const Icon(Icons.check_rounded)
-                  : null,
-              onTap: () => Navigator.pop(ctx, keys[i]),
-            ),
-          ),
-        ),
-      );
-      if (chosen != null && mounted && value != chosen) {
-        setState(() {
-          update(chosen);
-          dirty = true;
-        });
-      }
-    },
-  );
-
-  Widget heading(String text) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
-    child: Text(text, style: context.strong.copyWith(color: context.accent)),
-  );
+  Future<void> chooseModel() async {
+    final selected = await panel<(int, String)>(
+      context,
+      Chooser(widget.book, assistantDefault: (providerId, model)),
+    );
+    if (selected == null || !mounted) return;
+    final (index, id) = selected;
+    final provider = index < 0 ? '' : widget.book.items[index].id;
+    if (providerId == provider && model == id) return;
+    setState(() {
+      providerId = provider;
+      model = id;
+      dirty = true;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final g = provider;
-    final id = model.isNotEmpty
-        ? model
-        : providerId.isEmpty
-        ? g?.model
-        : g?.defaultId;
-    final target = g != null && id != null && g.ids.contains(id)
-        ? g.choose(id)
-        : null;
-    final levels = target?.choices(target.model) ?? <String>[];
+    final g = target;
     return DraftGuard(
       changed: dirty,
       busy: busy,
@@ -236,35 +180,57 @@ class _AssistantEditorState extends State<AssistantEditor> {
                           },
                         ),
                         const SizedBox(height: 12),
+                        Group([
+                          ListTile(
+                            title: const Text('默认模型'),
+                            subtitle: Text(
+                              missing
+                                  ? '模型已失效，请重新选择'
+                                  : g == null
+                                  ? '跟随当前模型'
+                                  : '$model · ${g.name}',
+                              style: missing
+                                  ? TextStyle(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.error,
+                                    )
+                                  : null,
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: chooseModel,
+                          ),
+                        ]),
+                        const SizedBox(height: 16),
                         TextFormField(
                           controller: prompt,
-                          onChanged: (_) => setState(() => dirty = true),
+                          onChanged: changed,
                           minLines: 4,
                           maxLines: 12,
                           decoration: const InputDecoration(
                             labelText: '系统提示词',
                             alignLabelWithHint: true,
-                            hintText: '留空使用供应商默认提示词',
+                            hintText: '留空使用默认提示词',
                           ),
                         ),
-                        if (target != null && prompt.text.trim().isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-                            child: Text(
-                              '当前默认提示词 · ${target.instructions}',
-                              maxLines: 4,
-                              overflow: TextOverflow.ellipsis,
-                              style: context.small,
-                            ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () {
+                              if (prompt.text == defaultPrompt) return;
+                              prompt.text = defaultPrompt;
+                              changed();
+                            },
+                            child: const Text('恢复默认提示词'),
                           ),
-                        const SizedBox(height: 12),
+                        ),
                         TextFormField(
                           controller: language,
                           onChanged: changed,
                           textInputAction: TextInputAction.next,
                           decoration: const InputDecoration(
                             labelText: '回复语言',
-                            hintText: '如 简体中文',
+                            hintText: '可选，如简体中文',
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -275,61 +241,10 @@ class _AssistantEditorState extends State<AssistantEditor> {
                           minLines: 1,
                           decoration: const InputDecoration(
                             labelText: '回复风格',
-                            hintText: '如 简洁，先给结论',
+                            hintText: '可选，如简洁，先给结论',
                           ),
                         ),
-                        heading('默认模型'),
-                        Group([
-                          choice(
-                            '供应商',
-                            providerId,
-                            {
-                              '': '跟随当前供应商',
-                              for (final item in widget.book.items)
-                                item.id:
-                                    '${item.name} · ${Uri.parse(item.url).authority}',
-                            },
-                            (value) {
-                              providerId = value;
-                              model = effort = '';
-                            },
-                          ),
-                          if (g != null)
-                            choice(
-                              '模型',
-                              model,
-                              {
-                                '': providerId.isEmpty ? '跟随当前模型' : '使用供应商默认模型',
-                                for (final item in g.ids) item: item,
-                              },
-                              (value) {
-                                if (value.isNotEmpty) providerId = g.id;
-                                model = value;
-                                effort = '';
-                              },
-                            ),
-                          if (levels.isNotEmpty || effort.isNotEmpty)
-                            choice('推理强度', effort, {
-                              '': '跟随模型设置',
-                              for (final level in levels)
-                                level: efforts[level]!,
-                            }, (value) => effort = value),
-                        ]),
-                        heading('工具与权限'),
-                        AssistantTools(
-                          key: permissions,
-                          target: target,
-                          overrides: overrides,
-                          onChanged: (key, value) => setState(() {
-                            if (value == null) {
-                              overrides.remove(key);
-                            } else {
-                              overrides[key] = value;
-                            }
-                            dirty = true;
-                          }),
-                        ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 16),
                         Group([
                           if (widget.skills != null)
                             SkillPermissions(

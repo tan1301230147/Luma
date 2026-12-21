@@ -1,4 +1,7 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:luma_agent/file_vault.dart';
+import 'package:luma_agent/services/diagnostics/trace_store.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/history.dart';
 import 'package:luma_agent/style.dart';
@@ -258,7 +261,7 @@ void main() {
     });
   }
 
-  test('Markdown 导出仅包含当前问答和附件名，不输出源路径、草稿、错误及内部数据', () {
+  test('对话归档包含所有问答和工具记录，不输出附件源路径、正文及草稿', () async {
     final thread = Thread('https://private.invalid')
       ..draft = 'private draft'
       ..turns.add(
@@ -269,7 +272,7 @@ void main() {
             {
               'id': 'private id',
               'name': 'private/说明.pdf',
-              'content': 'private bytes',
+              'data': 'private bytes',
             },
           ],
         )..answer = 'private version',
@@ -281,8 +284,16 @@ void main() {
       ..note = 'private note'
       ..error = 'private error'
       ..tools.add({'info': 'private tool call'});
-    expect(threadMarkdown(thread), contains('当前答案'));
-    expect(threadMarkdown(thread), contains('说明.pdf'));
-    expect(threadMarkdown(thread), isNot(contains('private')));
+    final root = await Directory.systemTemp.createTemp('history-export-');
+    addTearDown(() => root.delete(recursive: true));
+    final pack = await TraceStore(FileVault(root)).preview(thread, []);
+    final text = pack.files['conversation.json']!;
+    expect(text, contains('当前答案'));
+    expect(text, contains('private version'));
+    expect(text, contains('private tool call'));
+    expect(text, contains('说明.pdf'));
+    expect(text, isNot(contains('private/')));
+    expect(text, isNot(contains('private draft')));
+    expect(text, isNot(contains('private bytes')));
   });
 }

@@ -26,17 +26,16 @@ class McpScopePicker extends StatelessWidget {
               for (final tool in server.tools)
                 if (toolIds.contains(tool.id)) tool.id,
         };
-        final count = service.servers
-            .where((s) => s.enabled)
-            .expand((s) => s.tools)
-            .where((t) => !t.blocked && selected.contains(t.id))
-            .length;
         return ListTile(
-          title: const Text('MCP 工具'),
-          subtitle: Text(
-            toolIds.isEmpty ? '未选择' : '已选 ${toolIds.length} 个 · $count 个可用',
+          title: const Text('MCP'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${selected.length}', style: context.small),
+              const SizedBox(width: 8),
+              const Icon(Icons.chevron_right_rounded),
+            ],
           ),
-          trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () async {
             final ids = await Navigator.push<Set<String>>(
               context,

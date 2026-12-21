@@ -14,19 +14,18 @@ const efforts = {
 
 const toolLabels = {
   'web_search': '联网搜索',
-  'web_fetch': '读取网页',
-  'code_interpreter': '代码解释器',
+  'tool_search': '工具搜索',
+  'function': '函数调用',
+  'skill_python': 'Python 沙箱',
+  'local_time': '获取本地时间',
 };
+
+const _functionTools = ['function', 'skill_python', 'local_time'];
 
 const presetModels = {
   'OpenAI': [defaultModel, 'gpt-6.2-sol'],
   'Anthropic': ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'],
   'Gemini': ['gemini-4-carbon', 'gemini-4-neon'],
-  'DeepSeek': ['deepseek-flash', 'deepseek-v4-pro'],
-  'OpenRouter': ['openai/gpt-6.3-astra'],
-  'Kimi': ['kimi-k3.1-pro'],
-  '通义千问': ['qwen3.6-plus'],
-  '硅基流动': ['Qwen/Qwen3-8B'],
 };
 
 bool offersResponses(String provider) =>
@@ -128,40 +127,40 @@ class ModelProfile {
     return levels.firstOrNull ?? '';
   }
 
-  List<String> get availableTools {
-    if (anthropic || gemini) {
-      return const ['web_search', 'web_fetch', 'code_interpreter'];
-    }
-    switch (provider) {
-      case 'OpenRouter':
-        return const ['web_search', 'web_fetch'];
-      case '通义千问':
-        return ['web_search', if (responses) 'web_fetch'];
-      case 'DeepSeek':
-        if (id == 'deepseek-flash') return const ['web_search', 'web_fetch'];
-        if (responses && id == 'deepseek-v4-pro') return const ['web_search'];
-        return const [];
-      case 'Kimi':
-        return responses ? const [] : const ['web_search'];
-      case '硅基流动':
-        return const [];
-      default:
-        if (responses) return const ['web_search', 'code_interpreter'];
-        return searchOnly ? const ['web_search'] : const [];
-    }
+  bool get supportsWebSearch {
+    if (gemini || anthropic) return true;
+    return switch (provider) {
+      'OpenRouter' || '通义千问' => true,
+      'DeepSeek' =>
+        id == 'deepseek-flash' || responses && id == 'deepseek-v4-pro',
+      'Kimi' => !responses,
+      '硅基流动' => false,
+      _ => responses || searchOnly,
+    };
   }
+
+  List<String> get availableTools => [
+    if (supportsWebSearch) 'web_search',
+    if (openAI && responses && astra) 'tool_search',
+    if (!searchOnly) ..._functionTools,
+  ];
+
+  bool get supportsSummary =>
+      responses &&
+      openAI &&
+      const {
+        defaultModel,
+        'o4-mini',
+        'gpt-5.2',
+      }.contains(id.replaceFirst(RegExp(r'-\d{4}-\d\d-\d\d$'), ''));
 }
 
 extension RequestOptions on Gateway {
   bool get persistent => effort == 'persistent';
   bool uses(String name) => enabledTools.contains(name);
+  bool get replayHosted => uses('tool_search');
   bool get kimiSearch => provider == 'Kimi' && uses('web_search');
-  bool get localTools =>
-      tools &&
-      !(provider == 'DeepSeek' &&
-          active.id == 'deepseek-flash' &&
-          (uses('web_search') || uses('web_fetch'))) &&
-      !active.searchOnly;
+  bool get localTools => uses('function');
 
   /// Applied once to both AIMux and direct SSE payloads. Preserve SDK functions.
   void applyOptions(Json body, {required bool test}) {
@@ -194,6 +193,9 @@ extension RequestOptions on Gateway {
         body['reasoning_effort'] = level;
       }
     }
+    if (!test && !_probe && active.supportsSummary && level != 'none') {
+      body['reasoning'] = {...?body['reasoning'] as Map?, 'summary': 'auto'};
+    }
     final capKey = responses
         ? 'max_output_tokens'
         : provider == 'OpenAI'
@@ -204,7 +206,23 @@ extension RequestOptions on Gateway {
       body.remove('tools');
       return;
     }
+    if (!localTools) body.remove('tools');
     final hosted = <Json>[];
+    // Only defer functions AIMux already exposed for this step. In particular,
+    // the final step and requests without authorized functions need no search.
+    final declared = body['tools'] as List?;
+    if (uses('tool_search') &&
+        declared != null &&
+        declared.any((t) => t['type'] == 'function')) {
+      body['tools'] = [
+        for (final tool in declared)
+          if (tool['type'] == 'function')
+            {...tool as Map, 'defer_loading': true}
+          else
+            tool,
+      ];
+      hosted.add({'type': 'tool_search'});
+    }
     if (persistent) hosted.add({'type': 'clock'});
     if (uses('web_search') && !kimiSearch) {
       if (responses && active.openAI) {
@@ -228,20 +246,11 @@ extension RequestOptions on Gateway {
         });
       }
     }
-    if (uses('web_fetch')) {
-      hosted.add({
-        'type': switch (provider) {
-          'OpenRouter' => 'openrouter:web_fetch',
-          'DeepSeek' => 'deepseek_read_url',
-          _ => 'web_extractor',
-        },
-      });
-    }
-    if (uses('code_interpreter')) {
-      hosted.add({
-        'type': 'code_interpreter',
-        'container': {'type': 'auto'},
-      });
+    if (replayHosted) {
+      body['include'] = {
+        ...?body['include'] as List?,
+        'reasoning.encrypted_content',
+      }.toList();
     }
     if (hosted.isNotEmpty) {
       body['tools'] = [...?body['tools'] as List?, ...hosted];

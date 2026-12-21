@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'vault.dart';
@@ -33,15 +34,18 @@ const services = {
   'OpenAI': 'https://api.openai.com/v1',
   'Anthropic': 'https://api.anthropic.com/v1',
   'Gemini': 'https://generativelanguage.googleapis.com/v1beta',
-  'DeepSeek': 'https://api.deepseek.com',
-  'OpenRouter': 'https://openrouter.ai/api/v1',
-  'Kimi': 'https://api.moonshot.cn/v1',
-  '通义千问': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-  '硅基流动': 'https://api.siliconflow.cn/v1',
   '自定义': '',
 };
+// First setup still requires a key at previously offered public endpoints.
+const legacyServiceUrls = {
+  'https://api.deepseek.com',
+  'https://openrouter.ai/api/v1',
+  'https://api.moonshot.cn/v1',
+  'https://dashscope.aliyuncs.com/compatible-mode/v1',
+  'https://api.siliconflow.cn/v1',
+};
 
-const defaultPrompt = '你是 Luma，清晰、可靠的个人助手。使用用户所用的语言回答。';
+const defaultPrompt = '你是 Luma 中的个人助手。用用户指定的语言和格式回答。';
 const protocolNames = {
   'chat': 'Chat Completions',
   'responses': 'Responses',
@@ -57,6 +61,14 @@ String defaultProtocol(String provider) => switch (provider) {
 };
 
 class Gateway {
+  /// New entries must not inherit a deleted provider's assistant bindings,
+  /// even if every visible setting happens to be identical.
+  factory Gateway.fresh() {
+    final rng = math.Random.secure();
+    final id = base64Url.encode(List.generate(18, (_) => rng.nextInt(256)));
+    return Gateway(id: 'provider-$id');
+  }
+
   final String? _id;
   final String? _protocol;
   final bool _responses;
@@ -75,7 +87,10 @@ class Gateway {
   final List<String> favorites, recent;
   final Map<String, String> reasoning;
   final Map<String, List<String>> levels;
-  final List<String> apiTools;
+  final List<String>? _apiTools;
+  final bool? _tools;
+  final bool _probe;
+  final bool needsToolMigration;
   final String? preferred;
   String get defaultId => preferred ?? model;
   String get instructions => prompt.trim().isEmpty ? defaultPrompt : prompt;
@@ -93,14 +108,17 @@ class Gateway {
           'reasoning': {...reasoning, model: value},
         });
   final String provider, label;
-  final List<String> models;
+  final List<String>? _models;
+  List<String> get models =>
+      _models ??
+      (model == defaultModel ? const [defaultModel, 'gpt-6.2-sol'] : [model]);
   final Map<String, List<double>> rates;
   String get name => label.isEmpty ? provider : label;
   List<String> get ids => models.isEmpty ? [model] : models;
   Gateway choose(String next) => Gateway.from({...toJson(), 'model': next});
 
   final String url, model, key, prompt;
-  final bool tools;
+  bool get tools => localTools;
   bool get responses => protocol == 'responses';
   const Gateway({
     String? id,
@@ -112,17 +130,23 @@ class Gateway {
     this.model = defaultModel,
     this.provider = 'OpenAI',
     this.label = '',
-    this.models = const [defaultModel, 'gpt-6.2-sol'],
+    List<String>? models,
     this.rates = const {},
     this.reasoning = const {},
     this.levels = const {},
     this.preferred,
-    this.apiTools = const ['web_search'],
+    List<String>? apiTools,
+    bool probe = false,
+    this.needsToolMigration = false,
     this.key = '',
     this.prompt = '',
     bool responses = true,
-    this.tools = true,
-  }) : _id = id,
+    bool? tools,
+  }) : _models = models,
+       _apiTools = apiTools,
+       _tools = tools,
+       _probe = probe,
+       _id = id,
        _protocol = protocol,
        _responses = responses;
 
@@ -141,7 +165,7 @@ class Gateway {
     'id': id,
     if (_protocol != null || protocol == 'anthropic' || protocol == 'gemini')
       'protocol': protocol,
-    'modelOptions': modelOptions.map((id, o) => MapEntry(id, o.toJson())),
+    'modelOptions': _savedOptions,
     'favorites': favorites,
     'recent': recent,
     'provider': provider,
@@ -151,45 +175,122 @@ class Gateway {
     'reasoning': reasoning,
     'levels': levels,
     'preferred': defaultId,
-    'apiTools': apiTools,
     'url': url,
     'model': model,
     'key': key,
-    'prompt': prompt,
+    if (prompt.isNotEmpty) 'prompt': prompt,
     'responses': responses,
-    'tools': tools,
   };
-  factory Gateway.from(Json j) => Gateway(
-    id: j['id'],
-    protocol: j['protocol'],
-    modelOptions: (j['modelOptions'] as Map? ?? {}).map(
-      (k, v) => MapEntry(k as String, ModelOptions.from(v)),
-    ),
-    favorites: List<String>.from(j['favorites'] ?? const []),
-    recent: List<String>.from(j['recent'] ?? const []),
-    provider:
-        j['provider'] ?? (j['url'] == services['OpenAI'] ? 'OpenAI' : '自定义'),
-    label: j['label'] ?? '',
-    models: List<String>.from(j['models'] ?? [j['model']]),
-    reasoning: Map<String, String>.from(j['reasoning'] ?? {}),
-    preferred: j['preferred'],
-    apiTools: List<String>.from(j['apiTools'] ?? const ['web_search']),
-    levels: (j['levels'] as Map? ?? {}).map(
-      (k, v) => MapEntry(k as String, List<String>.from(v)),
-    ),
-    rates: (j['rates'] as Map? ?? {}).map(
-      (k, v) => MapEntry(
-        k as String,
-        (v as List).map((x) => (x as num).toDouble()).toList(),
+  Json get _savedOptions => {
+    if (_apiTools != null || _tools != null)
+      for (final id in {...ids, model})
+        id: {
+          ...?modelOptions[id]?.toJson(),
+          'enabledTools': _legacySelection(
+            profile(id),
+            modelOptions[id]?.toJson(),
+            _apiTools,
+            _tools,
+          ),
+        }
+    else
+      for (final e in modelOptions.entries) e.key: e.value.toJson(),
+  };
+
+  factory Gateway.from(Json j, {bool probe = false}) {
+    final raw = j['modelOptions'] as Map? ?? const {};
+    final legacy = j.containsKey('tools') || j.containsKey('apiTools');
+    final provider =
+        j['provider'] ?? (j['url'] == services['OpenAI'] ? 'OpenAI' : '自定义');
+    final models = List<String>.from(j['models'] ?? [j['model']]);
+    final options = <String, ModelOptions>{};
+    var migrate = legacy;
+    for (final id in {
+      ...raw.keys.cast<String>(),
+      if (legacy) ...[...models, j['model'] as String],
+    }) {
+      final data = raw[id] as Json? ?? const <String, dynamic>{};
+      var value = ModelOptions.from(data);
+      final oldTools =
+          legacy ||
+          data.containsKey('availableTools') ||
+          data.containsKey('fileSearchStores');
+      final output = value.outputBudget ?? 0;
+      // An explicit output may have fit the previous implicit window.
+      // Keep previously valid files readable without changing saved counts.
+      final fallback = switch (output) {
+        < ModelOptions.defaultWindow => null,
+        < 262144 when !oldTools => 262144,
+        < 372000 when oldTools => 372000,
+        < 380928 when oldTools => 380928,
+        _ => null,
+      };
+      final needsWindow = value.contextWindow == null && fallback != null;
+      if (oldTools || needsWindow) {
+        final profile = ModelProfile(
+          provider,
+          id,
+          j['protocol'] == null
+              ? j['responses'] ?? false
+              : j['protocol'] == 'responses',
+          j['protocol'],
+        );
+        value = value.edit({
+          if (needsWindow)
+            'contextWindow': math.min(
+              fallback,
+              value.budget(profile).maxWindow ?? fallback,
+            ),
+          if (oldTools)
+            'enabledTools': _legacySelection(
+              profile,
+              data,
+              j['apiTools'],
+              j['tools'],
+            ),
+        });
+      }
+      if (oldTools) {
+        migrate = true;
+      } else if (value.enabledTools?.any(_retiredTools.contains) ?? false) {
+        migrate = true;
+        value = value.edit({
+          'enabledTools': value.enabledTools!
+              .where(toolLabels.containsKey)
+              .toList(),
+        });
+      }
+      options[id] = value;
+    }
+    return Gateway(
+      probe: probe,
+      needsToolMigration: migrate,
+      id: j['id'],
+      protocol: j['protocol'],
+      modelOptions: options,
+      favorites: List<String>.from(j['favorites'] ?? const []),
+      recent: List<String>.from(j['recent'] ?? const []),
+      provider: provider,
+      label: j['label'] ?? '',
+      models: models,
+      reasoning: Map<String, String>.from(j['reasoning'] ?? {}),
+      preferred: j['preferred'],
+      levels: (j['levels'] as Map? ?? {}).map(
+        (k, v) => MapEntry(k as String, List<String>.from(v)),
       ),
-    ),
-    url: j['url'],
-    model: j['model'],
-    key: j['key'] ?? '',
-    prompt: j['prompt'] ?? '',
-    responses: j['responses'] ?? false,
-    tools: j['tools'] ?? true,
-  );
+      rates: (j['rates'] as Map? ?? {}).map(
+        (k, v) => MapEntry(
+          k as String,
+          (v as List).map((x) => (x as num).toDouble()).toList(),
+        ),
+      ),
+      url: j['url'],
+      model: j['model'],
+      key: j['key'] ?? '',
+      prompt: j['prompt'] ?? '',
+      responses: j['responses'] ?? false,
+    );
+  }
 }
 
 class Book {
@@ -216,11 +317,22 @@ class Book {
   }
 
   Gateway get active => items[index];
+
+  /// Startup migration is the sole consumer of an inherited provider prompt.
+  /// Keep identity on a no-op so configuration editors can verify commits.
+  Book withoutLegacyPrompts() => items.every((g) => g.prompt.isEmpty)
+      ? this
+      : Book([
+          for (final g in items) g.prompt.isEmpty ? g : g.withPrompt(''),
+        ], index);
+
   factory Book.read(Json? raw) {
     if (raw == null) return Book([const Gateway()]);
     if (raw['items'] == null) return Book([Gateway.from(raw)]);
     return Book(
-      (raw['items'] as List).map((v) => Gateway.from(v)).toList(),
+      (raw['items'] as List)
+          .map((v) => Gateway.from(_trimIds(v, 'items')))
+          .toList(),
       raw['index'] ?? 0,
     );
   }

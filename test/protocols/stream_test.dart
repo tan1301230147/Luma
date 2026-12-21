@@ -65,7 +65,11 @@ void main() {
             rates: const {
               defaultModel: [1, 1, 1],
             },
-            apiTools: const ['web_search', 'code_interpreter'],
+            apiTools: const [
+              'web_search',
+              'code_interpreter',
+              'image_generation',
+            ],
           ),
           history,
           output.add,
@@ -89,6 +93,60 @@ void main() {
         )
         .timeout(const Duration(seconds: 8));
   }
+
+  test(
+    'An unsolicited retired image event cannot create a completed answer',
+    () async {
+      final item = {
+        'type': 'image_generation_call',
+        'status': 'completed',
+        'id': 'ig_1',
+        'result':
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      };
+      await expectLater(
+        run([
+          sse({'type': 'response.output_item.done', 'item': item}) +
+              sse({
+                'type': 'response.completed',
+                'response': {
+                  'output': [item],
+                },
+              }),
+        ]),
+        throwsA(isA<Problem>().having((p) => p.code, 'code', 'incomplete')),
+      );
+      expect(output, isEmpty);
+      expect(activities, isEmpty);
+      expect(jsonEncode(activities), isNot(contains(item['result'])));
+    },
+  );
+
+  test('Ignoring retired tools preserves a final-only message once', () async {
+    await run([
+      sse({
+        'type': 'response.completed',
+        'response': {
+          'output': [
+            {
+              'type': 'code_interpreter_call',
+              'id': 'ci_1',
+              'status': 'completed',
+            },
+            {
+              'type': 'message',
+              'role': 'assistant',
+              'content': [
+                {'type': 'output_text', 'text': '结果 42'},
+              ],
+            },
+          ],
+        },
+      }),
+    ]);
+    expect(output.join(), '结果 42');
+    expect(requests, hasLength(1));
+  });
 
   for (final (reason, label) in [('length', '长度'), ('content_filter', '过滤')]) {
     test('Chat keeps partial text and tail usage on $reason', () async {
@@ -119,6 +177,61 @@ void main() {
     });
   }
 
+  test(
+    'Length limit may deliver the entire partial text in the final frame',
+    () async {
+      await expectLater(
+        run([
+          sse({
+            'type': 'response.incomplete',
+            'response': {
+              'incomplete_details': {'reason': 'max_output_tokens'},
+              'usage': {'input_tokens': 4, 'output_tokens': 3},
+              'output': [
+                {
+                  'type': 'message',
+                  'role': 'assistant',
+                  'content': [
+                    {'type': 'output_text', 'text': '可续写的前半段'},
+                  ],
+                },
+              ],
+            },
+          }),
+        ]),
+        throwsA(isA<Problem>().having((e) => e.code, 'code', 'length')),
+      );
+      expect(output, ['可续写的前半段']);
+      expect(ledger.rows.single.total, 7);
+      expect(ledger.rows.single.state, '失败');
+    },
+  );
+
+  test(
+    'Completed Responses appends the unseen tail of an exact prefix only',
+    () async {
+      const old = '续写重放一份已有的完整正文，结尾尚未发出';
+      await run([
+        text(old) +
+            sse({
+              'type': 'response.completed',
+              'response': {
+                'output': [
+                  {
+                    'type': 'message',
+                    'role': 'assistant',
+                    'content': [
+                      {'type': 'output_text', 'text': '$old。新结尾。'},
+                    ],
+                  },
+                ],
+              },
+            }),
+      ]);
+      expect(output, [old, '。新结尾。']);
+    },
+  );
+
   test('Responses incomplete explains max_output_tokens', () async {
     await expectLater(
       run([
@@ -127,6 +240,15 @@ void main() {
               'type': 'response.incomplete',
               'response': {
                 'incomplete_details': {'reason': 'max_output_tokens'},
+                'output': [
+                  {
+                    'type': 'message',
+                    'role': 'assistant',
+                    'content': [
+                      {'type': 'output_text', 'text': '部分'},
+                    ],
+                  },
+                ],
               },
             }),
       ]),
@@ -157,22 +279,17 @@ void main() {
             (e) => e.message,
             'message',
             allOf(
-              contains('代码解释器'),
+              isNot(contains('代码解释器')),
               contains('400'),
               isNot(contains('synthetic-secret')),
             ),
           ),
         ),
       );
-      expect(
-        requests.single['tools'],
-        contains(
-          equals({
-            'type': 'code_interpreter',
-            'container': {'type': 'auto'},
-          }),
-        ),
-      );
+      final declared = jsonEncode(requests.single['tools']);
+      expect(declared, isNot(contains('code_interpreter')));
+      expect(declared, isNot(contains('image_generation')));
+      expect(declared, isNot(contains('calculate')));
       expect(ledger.rows.single.data['status'], 400);
     },
   );
@@ -225,22 +342,18 @@ void main() {
   });
 
   test(
-    'hosted code_interpreter failure cannot be overwritten by completion',
+    'hosted web_search failure cannot be overwritten by completion',
     () async {
       final failed = sse({
         'type': 'response.output_item.done',
-        'item': {
-          'type': 'code_interpreter_call',
-          'id': 'ci_1',
-          'status': 'failed',
-        },
+        'item': {'type': 'web_search_call', 'id': 'ci_1', 'status': 'failed'},
       });
       await expectLater(
         run([
           text('已生成') + failed + sse({'type': 'response.completed'}),
         ]),
         throwsA(
-          isA<Problem>().having((e) => e.message, 'message', contains('代码解释器')),
+          isA<Problem>().having((e) => e.message, 'message', contains('联网搜索')),
         ),
       );
       expect(output, ['已生成']);
@@ -463,12 +576,76 @@ void main() {
       expect(notes, ['已联网搜索']);
       expect(activities.map((a) => a['id']).toSet(), hasLength(1));
       expect(activities.first['status'], 'running');
+      expect(
+        activities.firstWhere((a) => a['status'] == 'completed')['sources'],
+        [
+          {'url': url},
+        ],
+      );
       expect(activities.last['status'], 'completed');
       expect(activities.last['action'], 'search');
       expect(activities.last['query'], '合成、示例');
       expect(activities.last['sources'], [
         {'url': url, 'title': '示例标题'},
       ]);
+    },
+  );
+
+  test(
+    'late citations update the matching search even after a second search',
+    () async {
+      const first = 'https://example.invalid/first';
+      const second = 'https://example.invalid/second';
+      const extra = 'https://example.invalid/extra';
+      await run([
+        text('答案') +
+            sse({
+              'type': 'response.completed',
+              'response': {
+                'output': [
+                  for (final url in [first, second])
+                    {
+                      'type': 'web_search_call',
+                      'id': url,
+                      'action': {
+                        'type': 'search',
+                        'sources': [
+                          {'url': url, 'title': '  '},
+                        ],
+                      },
+                    },
+                  {
+                    'type': 'message',
+                    'content': [
+                      {
+                        'annotations': [
+                          {'url': second, 'title': '同名'},
+                          {'url': first, 'title': '同名'},
+                          {'url': first, 'title': 'example.invalid'},
+                        ],
+                      },
+                      {
+                        'annotations': [
+                          {'url': extra, 'title': '补充'},
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            }),
+      ]);
+      final latest = {for (final a in activities) a['id']: a['sources']};
+      expect(latest.values, [
+        [
+          {'url': first, 'title': '同名'},
+        ],
+        [
+          {'url': second, 'title': '同名'},
+          {'url': extra, 'title': '补充'},
+        ],
+      ]);
+      expect(notes, ['已联网搜索', '已联网搜索']);
     },
   );
 

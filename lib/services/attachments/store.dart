@@ -86,6 +86,40 @@ typedef AttachmentSource = ({
   Stream<List<int>> Function() open,
 });
 
+/// Generated files follow the same size, decoder and atomic storage checks as uploads.
+List<AttachmentSource> generatedImages(List<String> results) {
+  final sources = <AttachmentSource>[];
+  var total = 0;
+  for (final (i, result) in results.indexed) {
+    final data = result.replaceFirst(
+      RegExp(r'^data:image/(png|jpeg|webp);base64,'),
+      '',
+    );
+    total += data.length;
+    if (data.length > 14 * _mib || total > 28 * _mib) {
+      throw const AttachmentException('生成的图片过大，请降低分辨率或减少数量');
+    }
+    Uint8List bytes;
+    try {
+      bytes = base64Decode(data);
+    } on FormatException {
+      throw const AttachmentException('无法解析生成的图片');
+    }
+    final extension = switch (lookupMimeType('', headerBytes: bytes)) {
+      'image/png' => 'png',
+      'image/jpeg' => 'jpg',
+      'image/webp' => 'webp',
+      _ => throw const AttachmentException('生成的图片格式不受支持'),
+    };
+    sources.add((
+      name: '生成图片${i + 1}.$extension',
+      length: () async => bytes.length,
+      open: () => Stream.value(bytes),
+    ));
+  }
+  return sources;
+}
+
 String _extension(String name) =>
     p.extension(name).toLowerCase().replaceFirst('.', '');
 

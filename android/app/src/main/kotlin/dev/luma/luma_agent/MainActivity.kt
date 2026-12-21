@@ -130,11 +130,17 @@ class MainActivity : FlutterActivity() {
                     val path = prefix + name
                     require(path.length <= 512)
                     if (cursor.getString(2) == Document.MIME_TYPE_DIR) {
-                        if (name != "scripts" && name != "assets") visit(child, "$path/", depth + 1)
+                        if (name != "assets") visit(child, "$path/", depth + 1)
                         continue
                     }
-                    if (name != "SKILL.md" && !("/references/" in "/$path" &&
-                            name.substringAfterLast('.', "").lowercase() in textTypes)) continue
+                    val script = "/scripts/" in "/$path"
+                    val reference = "/references/" in "/$path"
+                    val wanted = when {
+                        script -> !reference && name.endsWith(".py")
+                        reference -> name != "SKILL.md" && name.substringAfterLast('.', "").lowercase() in textTypes
+                        else -> name == "SKILL.md"
+                    }
+                    if (!wanted) continue
                     require(files.size < 128 && path !in files)
                     val uri = DocumentsContract.buildDocumentUriUsingTree(tree, child)
                     requireNotNull(contentResolver.openInputStream(uri)).use { input ->

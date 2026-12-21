@@ -13,10 +13,14 @@ const _tooLarge = FormatException('技能包过大，请选择单个技能目录
 
 bool _wanted(String path) {
   final parts = path.split('/');
-  if (parts.any((s) => s.startsWith('.') || s == 'scripts' || s == 'assets')) {
+  if (parts.any((s) => s.startsWith('.') || s == 'assets')) {
     return false;
   }
   final ref = parts.indexOf('references');
+  final scripts = parts.indexOf('scripts');
+  if (scripts != -1) {
+    return ref == -1 && isSkillScript(parts.skip(scripts).join('/'));
+  }
   if (parts.last == 'SKILL.md') return ref == -1;
   return ref != -1 && isReference(parts.skip(ref).join('/'));
 }
@@ -77,7 +81,7 @@ class SkillPackage {
         final name = p.basename(entity.path);
         if (name.startsWith('.')) continue;
         final path = '$prefix$name';
-        if (entity is Directory && name != 'scripts' && name != 'assets') {
+        if (entity is Directory && name != 'assets') {
           await walk(entity, '$path/', depth + 1);
         } else if (entity is File && _accepts(path)) {
           _add(path, await readSkillBytes(entity.openRead(), maxSkillFile));
@@ -180,6 +184,11 @@ class SkillPackage {
           source: source,
           folder: prefix.isEmpty ? '' : prefix.substring(0, prefix.length - 1),
           mirror: mirror,
+          scripts: {
+            for (final f in _files.entries)
+              if (f.key.startsWith('${prefix}scripts/'))
+                f.key.substring(prefix.length): f.value,
+          },
           references: {
             for (final f in _files.entries)
               if (f.key.startsWith('${prefix}references/'))

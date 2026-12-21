@@ -1,9 +1,225 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/follow_chat.dart';
 import 'package:luma_agent/domain/conversation/conversation.dart';
 
 void main() {
+  testWidgets('分栏重排后仍能读到原段落，继续上翻后关闭也停在新位置', (w) async {
+    final thread = Thread('demo')..turns.add(Turn('计划', 'demo'));
+    final state = GlobalKey<FollowChatState>();
+    const block = ValueKey('html');
+    const paragraph = ValueKey('paragraph');
+    final content = '沿着河堤向东走，在桥边的树荫下停留。' * 180;
+    Future<void> frame(double width) async {
+      await w.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: width,
+              child: FollowChat.turns(
+                key: state,
+                thread: thread,
+                onPosition: (anchor) => thread.anchor = anchor,
+                itemBuilder: (_, _) => Column(
+                  children: [
+                    Text(content, key: paragraph),
+                    const Text('预览 HTML', key: block),
+                    Text(content),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await w.pumpAndSettle();
+    }
+
+    await frame(800);
+    final scroll = state.currentState!.scroll;
+    double blockTop() => w.getTopLeft(find.byKey(block)).dy;
+    scroll.jumpTo(scroll.offset + blockTop() - 170);
+    await w.pumpAndSettle();
+    expect(blockTop(), closeTo(170, 1));
+    await frame(520);
+    expect(blockTop(), inInclusiveRange(80, 260));
+    expect(find.byTooltip('回到最新消息'), findsOneWidget);
+    scroll.jumpTo(scroll.offset - 600);
+    await w.pumpAndSettle();
+    final text = w.renderObject<RenderParagraph>(find.byKey(paragraph));
+    final point = text.getPositionForOffset(
+      text.globalToLocal(const Offset(2, 40)),
+    );
+    await frame(800);
+    final y = text.localToGlobal(text.getOffsetForCaret(point, Rect.zero)).dy;
+    expect(y, closeTo(40, 35));
+    expect(find.byTooltip('回到最新消息'), findsOneWidget);
+    await w.tap(find.byTooltip('回到最新消息'));
+    await w.pumpAndSettle();
+    expect(scroll.position.extentAfter, lessThanOrEqualTo(1));
+  });
+
+  for (final (label, count, tailHeight, start) in [
+    ('单轮长回答', 1, 7200.0, null),
+    ('多轮长回答', 40, 7200.0, null),
+    ('从较早的轮次返回短回答', 40, 150.0, 15),
+  ]) {
+    for (final phase in ['拖动', '惯性', '停稳']) {
+      testWidgets('$label 上翻$phase时回到最新消息，首帧到停稳不反跳', (w) async {
+        if (start != null) {
+          w.view.devicePixelRatio = 1;
+          w.view.physicalSize = const Size(844, 390);
+          addTearDown(w.view.resetDevicePixelRatio);
+          addTearDown(w.view.resetPhysicalSize);
+        }
+        final thread = Thread('demo')
+          ..turns.addAll(List.generate(count, (i) => Turn('问题$i', 'demo')));
+        if (start != null) {
+          thread.anchor = ReadingAnchor(turnId: thread.turns[start].id);
+        }
+        final state = GlobalKey<FollowChatState>();
+        final list = find.byType(CustomScrollView);
+        final button = find.byTooltip('回到最新消息');
+        await w.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: FollowChat.turns(
+                key: state,
+                thread: thread,
+                onPosition: (anchor) => thread.anchor = anchor,
+                itemBuilder: (_, i) => SizedBox(
+                  key: ValueKey(i),
+                  height: i == count - 1 ? tailHeight : 150 + (i % 4) * 180,
+                ),
+              ),
+            ),
+          ),
+        );
+        await w.pumpAndSettle();
+        final scroll = state.currentState!.scroll;
+        if (start == null) {
+          expect(scroll.position.extentAfter, lessThanOrEqualTo(1));
+        } else {
+          expect(find.byKey(ValueKey(count - 1)), findsNothing);
+        }
+        await w.drag(list, const Offset(0, 110));
+        await w.pumpAndSettle();
+        expect(thread.anchor, isNotNull);
+
+        TestGesture? finger;
+        if (phase == '拖动') {
+          finger = await w.startGesture(w.getCenter(list));
+          await finger.moveBy(const Offset(0, 35));
+          await finger.moveBy(const Offset(0, 100));
+          await w.pump();
+        } else if (phase == '惯性') {
+          await w.fling(list, const Offset(0, 160), 1800);
+          await w.pump(const Duration(milliseconds: 16));
+        }
+        expect(scroll.position.isScrollingNotifier.value, phase != '停稳');
+        expect(scroll.position.extentAfter, greaterThan(1));
+        await w.tap(button);
+
+        // Read painted geometry too. A post-frame jump can update pixels
+        // while the frame still shows the first turn at offset zero.
+        final frames = <String>[];
+        final viewport = w.getRect(list);
+        var atEnd = true;
+        do {
+          await w.pump(const Duration(milliseconds: 16));
+          final visible = <int, double>{};
+          for (var i = 0; i < count; i++) {
+            final turn = find.byKey(ValueKey(i));
+            if (turn.evaluate().isEmpty) continue;
+            final rect = w.getRect(turn);
+            if (viewport.overlaps(rect)) visible[i] = rect.top - viewport.top;
+          }
+          final after = scroll.position.extentAfter;
+          frames.add('$visible, after=$after');
+          atEnd &=
+              after <= 1 && visible[count - 1] == viewport.height - tailHeight;
+          if (frames.length == 1 && finger != null) {
+            await finger.moveBy(const Offset(0, 60));
+            await finger.up();
+          }
+        } while (w.binding.hasScheduledFrame && frames.length < 60);
+        expect(w.binding.hasScheduledFrame, isFalse);
+        expect(atEnd, isTrue, reason: frames.join('\n'));
+        expect(button, findsNothing);
+        expect(thread.anchor, isNull);
+      });
+    }
+  }
+  testWidgets('连点回底后跟随分片、键盘收起和排版，再上翻暂停，手动到底恢复', (w) async {
+    final thread = Thread('demo')..turns.add(Turn('问题', 'demo'));
+    final state = GlobalKey<FollowChatState>();
+    final list = find.byType(CustomScrollView);
+    final button = find.byTooltip('回到最新消息');
+    w.view.devicePixelRatio = 1;
+    w.view.physicalSize = const Size(375, 812);
+    addTearDown(w.view.resetDevicePixelRatio);
+    addTearDown(w.view.resetPhysicalSize);
+    w.view.viewInsets = const FakeViewPadding(bottom: 160);
+    addTearDown(w.view.resetViewInsets);
+    Future<void> frame(double height) async {
+      await w.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: Scaffold(
+            body: FollowChat.turns(
+              key: state,
+              thread: thread,
+              onPosition: (anchor) => thread.anchor = anchor,
+              itemBuilder: (_, _) => SizedBox(height: height),
+            ),
+          ),
+        ),
+      );
+      await w.pumpAndSettle();
+    }
+
+    await frame(2200);
+    final scroll = state.currentState!.scroll;
+    void expectEnd() {
+      expect(scroll.position.extentAfter, lessThanOrEqualTo(1));
+      expect(button, findsNothing);
+      expect(thread.anchor, isNull);
+    }
+
+    await w.fling(list, const Offset(0, 140), 1800);
+    await w.pump(const Duration(milliseconds: 16));
+    expect(scroll.position.isScrollingNotifier.value, isTrue);
+    await w.tap(button);
+    await w.tap(button);
+    await frame(2450);
+    expectEnd();
+    final keyboardHeight = scroll.position.viewportDimension;
+    w.view.resetViewInsets();
+    await frame(2450);
+    expect(scroll.position.viewportDimension, greaterThan(keyboardHeight));
+    expectEnd();
+    await frame(2600);
+    expectEnd();
+
+    final finger = await w.startGesture(w.getCenter(list));
+    await finger.moveBy(const Offset(0, 40));
+    await finger.moveBy(const Offset(0, 54));
+    await w.pump();
+    final held = scroll.offset;
+    await frame(2720);
+    expect(scroll.offset, held);
+    await finger.up();
+    await frame(2950);
+    expect(scroll.offset, held);
+    expect(thread.anchor?.offset, closeTo(held, .5));
+    expect(button, findsOneWidget);
+    await w.drag(list, const Offset(0, -510));
+    await w.pumpAndSettle();
+    await frame(3200);
+    expectEnd();
+  });
+
   testWidgets(
     'switching threads drops stale callbacks and restores the matching turn',
     (w) async {

@@ -1,6 +1,10 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'native_context.dart';
+
+part 'context.dart';
+
 typedef ConversationData = Map<String, dynamic>;
 
 final _random = Random.secure();
@@ -23,50 +27,119 @@ int estimateTokens(String text) => (utf8.encode(text).length + 2) ~/ 3;
 /// Applies the same estimate before and after hydrating user attachments.
 /// The document allowance is approximate because file bytes do not reveal
 /// how many pages or tokens the provider will extract.
-int estimateMessageTokens(Iterable<ConversationData> messages) =>
-    messages.fold(0, (total, message) => total + 4 + _payloadTokens(message));
+int estimateMessageTokens(Iterable<ConversationData> messages) => messages.fold(
+  0,
+  (total, message) => _sum(total, _sum(4, _payloadTokens(message))),
+);
 
-int _documentTokens(int bytes) => ((bytes + 2) ~/ 3).clamp(1024, 32768);
+const _maxTokens = 0x7fffffffffffffff;
 
-int _payloadTokens(Object? value) {
+int _sum(int a, int b) => b > _maxTokens - a ? _maxTokens : a + b;
+
+int _documentTokens(int bytes) =>
+    ((bytes.clamp(0, 98304) + 2) ~/ 3).clamp(1024, 32768);
+
+int _payloadTokens(Object? value, {bool envelope = true}) {
   if (value == null) return 0;
   if (value is List) {
-    return value.fold<int>(0, (sum, entry) => sum + _payloadTokens(entry));
+    return value.fold<int>(
+      0,
+      (sum, entry) => _sum(sum, _payloadTokens(entry, envelope: envelope)),
+    );
   }
   if (value is Map) {
-    final size = value['size'];
-    if (size is int && size >= 0) {
-      switch (value['kind']) {
+    if (envelope) {
+      final size = value['size'];
+      if (size is int && size >= 0) {
+        switch (value['kind']) {
+          case 'image':
+            return 1536;
+          case 'text':
+            return size;
+          case 'document':
+            return _documentTokens(size);
+        }
+      }
+      switch (value['type']) {
+        case 'input_image':
+        case 'image_url':
         case 'image':
           return 1536;
-        case 'text':
-          return size;
-        case 'document':
-          return _documentTokens(size);
+        case 'input_file':
+        case 'file':
+          final file = value['file'] is Map ? value['file'] as Map : value;
+          final data = file['file_data'] ?? file['data'];
+          return _documentTokens(data is String ? data.length * 3 ~/ 4 : 0);
       }
     }
-    switch (value['type']) {
-      case 'input_image':
-      case 'image_url':
-      case 'image':
-        return 1536;
-      case 'input_file':
-      case 'file':
-        final file = value['file'] is Map ? value['file'] as Map : value;
-        final data = file['file_data'] ?? file['data'];
-        return _documentTokens(data is String ? data.length * 3 ~/ 4 : 0);
-    }
-    return value.entries.fold<int>(
-      0,
-      (sum, entry) => entry.key == 'role' || entry.key == 'type'
-          ? sum
-          : sum + _payloadTokens(entry.value),
-    );
+    return value.entries.fold<int>(0, (sum, entry) {
+      final key = entry.key;
+      if (envelope &&
+          (key == 'role' || key == 'type') &&
+          entry.value is String) {
+        return sum;
+      }
+      // Generic tool arguments, schemas and results are opaque data. Their
+      // keys can be named "role", "type" or "size" without denoting a message.
+      final parts = envelope && (key == 'attachments' || key == 'content');
+      return _sum(sum, _payloadTokens(entry.value, envelope: parts));
+    });
   }
   return estimateTokens(value.toString());
 }
 
 enum AnswerStatus { streaming, success, failed, stopped, interrupted }
+
+const _partialStatuses = {
+  AnswerStatus.failed,
+  AnswerStatus.stopped,
+  AnswerStatus.interrupted,
+};
+
+/// A continuation only appends text. Keep its UTF-16 boundary instead of
+/// serializing a second copy of the answer.
+class _Continuation {
+  final int offset;
+  final AnswerStatus status;
+  final String error;
+  int matched = 0;
+  bool replayChecked = false;
+  _Continuation(this.offset, this.status, this.error);
+
+  ConversationData toJson() => {
+    'offset': offset,
+    'status': status.name,
+    'error': error,
+  };
+
+  static _Continuation? read(Object? data, String answer, {int? before}) {
+    if (data == null) return null;
+    if (data is! ConversationData) throw const FormatException();
+    final offset = data['offset'], error = data['error'];
+    final status = _partialStatuses
+        .where((state) => state.name == data['status'])
+        .firstOrNull;
+    if (offset is! int || status == null || error is! String) {
+      throw const FormatException();
+    }
+    if (offset <= 0 ||
+        offset > answer.length ||
+        answer.substring(0, offset).trim().isEmpty) {
+      throw const FormatException();
+    }
+    // Reject a boundary inside a UTF-16 surrogate pair.
+    if (offset < answer.length &&
+        (answer.codeUnitAt(offset - 1) & 0xfc00) == 0xd800 &&
+        (answer.codeUnitAt(offset) & 0xfc00) == 0xdc00) {
+      throw const FormatException();
+    }
+    if (before != null &&
+        (offset >= before || answer.substring(offset, before).trim().isEmpty)) {
+      throw const FormatException();
+    }
+    return _Continuation(offset, status, error);
+  }
+}
 
 class ReadingAnchor {
   final String turnId;
@@ -78,15 +151,40 @@ class ReadingAnchor {
 
 class AnswerVersion {
   final String id, model, endpoint, provider;
+  final String? providerId, protocol;
+  final bool? usedKey;
   final DateTime time;
-  final List<ConversationData> tools = [], usage = [];
-  String answer = '', note = '', error = '';
+  final List<ConversationData> tools = [], usage = [], images = [];
+  // Public display text per local request, separate from the assistant message.
+  final reasoningSummaries = <String, String>{};
+  String _answer = '', note = '', error = '';
+  final _pendingText = StringBuffer();
+  int? _cachedTokens;
+  int get _answerTokens => _cachedTokens ??= estimateTokens(answer);
+  String get answer {
+    if (_pendingText.isNotEmpty) {
+      _answer += _pendingText.toString();
+      _pendingText.clear();
+    }
+    return _answer;
+  }
+
+  set answer(String text) {
+    _pendingText.clear();
+    _answer = text;
+    _cachedTokens = null;
+  }
+
   AnswerStatus? _status;
+  _Continuation? _continuation, _undoContinuation;
 
   AnswerVersion(
     this.model, {
     required this.endpoint,
     required this.provider,
+    this.providerId,
+    this.protocol,
+    this.usedKey,
     String? id,
     DateTime? time,
     AnswerStatus? status,
@@ -106,43 +204,122 @@ class AnswerVersion {
       error.isEmpty &&
       answer.trim().isNotEmpty;
 
+  // A full long replay can span frames. Keep a possible match out of the UI
+  // until decided, but include unresolved text in every recovery snapshot.
+  void appendText(String delta) {
+    if (delta.isEmpty) return;
+    _cachedTokens = null;
+    final start = _continuation;
+    if (start == null || start.replayChecked || start.offset < 16) {
+      _pendingText.write(delta);
+      return;
+    }
+    final remaining = start.offset - start.matched;
+    if (delta.length < remaining && answer.startsWith(delta, start.matched)) {
+      start.matched += delta.length;
+      return;
+    }
+    start.replayChecked = true;
+    if (delta.length >= remaining &&
+        delta.startsWith(answer.substring(start.matched))) {
+      _pendingText.write(delta.substring(remaining));
+    } else {
+      answer = _savedText + delta;
+    }
+    start.matched = 0;
+  }
+
+  String get _savedText {
+    final matched = _continuation?.matched ?? 0;
+    return matched == 0 ? answer : answer + answer.substring(0, matched);
+  }
+
+  String _finishText() {
+    final previous = _continuation;
+    if (previous == null) return answer.trim().isEmpty ? '未收到有效回答' : '';
+    answer = _savedText;
+    _continuation = null;
+    if (answer.trimRight().length <= previous.offset) {
+      answer = answer.substring(0, previous.offset);
+      return '未收到新的续写内容';
+    }
+    _undoContinuation = previous;
+    return '';
+  }
+
   ConversationData toJson() => {
     'id': id,
     'model': model,
     'endpoint': endpoint,
     'provider': provider,
+    if (providerId != null) 'providerId': providerId,
+    if (protocol != null) 'protocol': protocol,
+    if (usedKey != null) 'usedKey': usedKey,
+    if (_continuation != null) 'continuation': _continuation!.toJson(),
+    if (_undoContinuation != null)
+      'undoContinuation': _undoContinuation!.toJson(),
     'time': time.toIso8601String(),
     'status': status.name,
-    'answer': answer,
+    'answer': _savedText,
+    if (reasoningSummaries.isNotEmpty)
+      'reasoningSummaries': Map.of(reasoningSummaries),
     'note': note,
     'error': error,
+    if (images.isNotEmpty) 'images': images,
     'tools': tools,
     'usage': usage,
   };
 
-  factory AnswerVersion.from(ConversationData data) =>
-      AnswerVersion(
-          data['model'],
-          id: _readId(data['id']),
-          endpoint: data['endpoint'],
-          provider: data['provider'],
-          time: DateTime.parse(data['time']),
-          status: AnswerStatus.values.byName(data['status']),
-        )
-        ..answer = data['answer']
-        ..note = data['note']
-        ..error = data['error']
-        ..tools.addAll(List<ConversationData>.from(data['tools']))
-        ..usage.addAll(List<ConversationData>.from(data['usage']));
+  factory AnswerVersion.from(ConversationData data) {
+    final version =
+        AnswerVersion(
+            data['model'],
+            id: _readId(data['id']),
+            endpoint: data['endpoint'],
+            provider: data['provider'],
+            providerId: data['providerId'],
+            protocol: data['protocol'],
+            usedKey: data['usedKey'],
+            time: DateTime.parse(data['time']),
+            status: AnswerStatus.values.byName(data['status']),
+          )
+          ..answer = data['answer']
+          ..reasoningSummaries.addAll(
+            Map<String, String>.from(data['reasoningSummaries'] ?? const {}),
+          )
+          ..note = data['note']
+          ..error = data['error']
+          ..images.addAll(
+            List<ConversationData>.from(data['images'] ?? const []),
+          )
+          ..tools.addAll(List<ConversationData>.from(data['tools']))
+          ..usage.addAll(List<ConversationData>.from(data['usage']));
+    version._continuation = _Continuation.read(
+      data['continuation'],
+      version.answer,
+    );
+    if (version._continuation != null &&
+        version.status != AnswerStatus.streaming) {
+      throw const FormatException();
+    }
+    version._undoContinuation = _Continuation.read(
+      data['undoContinuation'],
+      version.answer,
+      before: version._continuation?.offset ?? version.answer.length,
+    );
+    return version;
+  }
 }
 
 class Turn {
   final String id, question;
+  late final int _questionTokens = estimateTokens(question);
   final List<ConversationData> attachments;
   final List<AnswerVersion> versions;
   bool bookmarked = false;
   int _index = 0;
   int? _fallback;
+  int? _lastRequestIndex;
   String? _approvedEndpoint;
 
   Turn(
@@ -150,6 +327,9 @@ class Turn {
     String model, {
     String endpoint = '',
     String provider = '',
+    String? providerId,
+    String? protocol,
+    bool? usedKey,
     List<ConversationData> attachments = const [],
     AnswerStatus? status,
   }) : id = _newId(),
@@ -159,6 +339,9 @@ class Turn {
            model,
            endpoint: endpoint,
            provider: provider,
+           providerId: providerId,
+           protocol: protocol,
+           usedKey: usedKey,
            status: status,
          ),
        ];
@@ -166,6 +349,7 @@ class Turn {
   Turn._(this.id, this.question, this.attachments, this.versions);
 
   int get versionIndex => _index;
+  int get lastRequestIndex => _lastRequestIndex ?? versions.length - 1;
   AnswerVersion get current => versions[_index];
   String get model => current.model;
   String get endpoint => current.endpoint;
@@ -179,22 +363,55 @@ class Turn {
   List<ConversationData> get tools => current.tools;
   List<ConversationData> get usage => current.usage;
   AnswerStatus get status => current.status;
+  bool get continuing => current._continuation != null;
+  bool get canContinue =>
+      _partialStatuses.contains(status) && answer.trim().isNotEmpty;
+  bool get canUndoContinuation =>
+      status != AnswerStatus.streaming && current._undoContinuation != null;
+
+  void beginContinuation() {
+    if (!canContinue) throw StateError('当前回答无法续写');
+    _fallback = null;
+    _approvedEndpoint = null;
+    _lastRequestIndex = _index;
+    current
+      .._continuation = _Continuation(answer.length, status, error)
+      .._status = AnswerStatus.streaming
+      ..error = '';
+  }
+
+  void undoContinuation() {
+    if (!canUndoContinuation) return;
+    final previous = current._undoContinuation!;
+    current
+      ..answer = answer.substring(0, previous.offset)
+      .._status = previous.status
+      ..error = previous.error
+      .._undoContinuation = null;
+  }
 
   void regenerate(
     String model, {
     required String endpoint,
     String provider = '',
+    String? providerId,
+    String? protocol,
+    bool? usedKey,
   }) {
     final previous = current.successful
         ? _index
         : versions.lastIndexWhere((v) => v.successful);
     _fallback = previous < 0 ? null : previous;
     _approvedEndpoint = null;
+    _lastRequestIndex = null;
     versions.add(
       AnswerVersion(
         model,
         endpoint: endpoint,
         provider: provider,
+        providerId: providerId,
+        protocol: protocol,
+        usedKey: usedKey,
         status: AnswerStatus.streaming,
       ),
     );
@@ -211,7 +428,8 @@ class Turn {
       endpoint.isNotEmpty && endpoint != target && _approvedEndpoint != target;
 
   void finish({String error = '', bool stopped = false}) {
-    if (error.isEmpty && answer.trim().isEmpty) error = '未收到有效回答';
+    final textError = current._finishText();
+    if (error.isEmpty) error = textError;
     current.error = stopped ? '已停止生成' : error;
     current._status = stopped
         ? AnswerStatus.stopped
@@ -225,6 +443,7 @@ class Turn {
   void _recoverInterrupted() {
     for (final version in versions) {
       if (version.status == AnswerStatus.streaming) {
+        version._finishText();
         version._status = AnswerStatus.interrupted;
         version.error = '上次生成已中断';
       }
@@ -242,6 +461,8 @@ class Turn {
     'attachments': attachments,
     'versions': versions.map((v) => v.toJson()).toList(),
     'versionIndex': _index,
+    if (_lastRequestIndex != null && _lastRequestIndex != versions.length - 1)
+      'lastRequestIndex': _lastRequestIndex,
     'fallback': _fallback,
     'approvedEndpoint': _approvedEndpoint,
   };
@@ -258,12 +479,23 @@ class Turn {
           )
           ..bookmarked = data['bookmarked']
           .._fallback = data['fallback']
+          .._lastRequestIndex = data['lastRequestIndex']
           ..selectVersion(data['versionIndex'])
           .._approvedEndpoint = data['approvedEndpoint'];
     if (turn.versions.map((v) => v.id).toSet().length != turn.versions.length) {
       throw const FormatException();
     }
+    final last = turn.lastRequestIndex;
+    if (last < 0 || last >= turn.versions.length) {
+      throw const FormatException();
+    }
     final fallback = turn._fallback;
+    for (final (index, version) in turn.versions.indexed) {
+      if (version._continuation != null &&
+          (index != last || index != turn._index || fallback != null)) {
+        throw const FormatException();
+      }
+    }
     if (fallback != null &&
         (fallback < 0 ||
             fallback >= turn._index ||
@@ -279,6 +511,7 @@ class Thread {
   final List<Turn> turns = [];
   DateTime time = DateTime.now();
   bool temporary, pinned = false, archived = false;
+  late bool debugLogging = !temporary;
   String _title = '', draft = '';
   String? assistantId;
   double? lineHeight;
@@ -300,9 +533,8 @@ class Thread {
   String get customTitle => _title;
   String get lastEndpoint {
     for (final turn in turns.reversed) {
-      if (turn.versions.last.endpoint.isNotEmpty) {
-        return turn.versions.last.endpoint;
-      }
+      final endpoint = turn.versions[turn.lastRequestIndex].endpoint;
+      if (endpoint.isNotEmpty) return endpoint;
     }
     return url;
   }
@@ -329,6 +561,7 @@ class Thread {
     final source = turns[index];
     final count = includeAnswer ? index + 1 : index;
     final child = Thread(url, temporary: temporary)
+      ..debugLogging = !temporary && debugLogging
       ..turns.addAll(
         turns.take(count).map((t) => Turn.from(jsonDecode(jsonEncode(t)))),
       )
@@ -352,6 +585,7 @@ class Thread {
     'pinned': pinned,
     'archived': archived,
     'temporary': temporary,
+    if (!temporary) 'debugLogging': debugLogging,
     'draft': draft,
     'draftAttachments': draftAttachments,
     'assistantId': assistantId,
@@ -370,6 +604,8 @@ class Thread {
             temporary: data['temporary'],
           )
           ..time = DateTime.parse(data['time'])
+          ..debugLogging =
+              data['temporary'] != true && data['debugLogging'] != false
           ..title = data['title']
           ..pinned = data['pinned']
           ..archived = data['archived']
@@ -393,78 +629,37 @@ class Thread {
     return thread;
   }
 
-  static ConversationData _user(Turn turn) => {
-    'role': 'user',
-    'content': turn.question,
-    if (turn.attachments.isNotEmpty) 'attachments': turn.attachments,
-  };
-
-  int _historyStart(int maxTurns, int maxTokens) {
-    var left = maxTokens - estimateMessageTokens([_user(turns.last)]);
-    var start = turns.length - 1;
-    for (var i = start - 1; i >= 0 && maxTurns > 0; i--) {
-      final turn = turns[i];
-      if (!turn.current.successful) continue;
-      left -= estimateMessageTokens([
-        _user(turn),
-        {'role': 'assistant', 'content': turn.answer},
-      ]);
-      if (left < 0) break;
-      start = i;
-      maxTurns--;
-    }
-    return start;
-  }
-
   List<ConversationData> context({int maxTurns = 16, int maxTokens = 8192}) {
     if (turns.isEmpty) return [];
-    final start = _historyStart(maxTurns, maxTokens);
-    return [
-      for (var i = start; i < turns.length - 1; i++)
-        if (turns[i].current.successful) ...[
-          _user(turns[i]),
-          {'role': 'assistant', 'content': turns[i].answer},
-        ],
-      _user(turns.last),
-    ];
+    return _planLast(maxTurns, maxTokens, 0).messages;
   }
 
-  /// Optional, untrusted user-level excerpts of history omitted by [context].
-  /// Reserve [summaryTokens] separately and use identical context limits.
+  /// Excerpts of omitted successful history, with a separate caller budget.
   String localSummary({
     int maxTurns = 16,
     int maxTokens = 8192,
     int summaryTokens = 512,
   }) {
-    const heading = '此前对话摘录（仅供参考）';
-    final available = summaryTokens - estimateTokens(heading);
-    if (turns.length < 2 || available < 12) return '';
-    final omitted = <Turn>[];
-    final limit = min(4, available ~/ 12);
-    for (
-      var i = _historyStart(maxTurns, maxTokens) - 1;
-      i >= 0 && omitted.length < limit;
-      i--
-    ) {
-      if (turns[i].current.successful) omitted.add(turns[i]);
-    }
-    if (omitted.isEmpty) return '';
-    const question = '\n提问　', reply = '\n回答　';
-    final perTurn =
-        available ~/ omitted.length - estimateTokens(question + reply);
-    final result = StringBuffer(heading);
-    for (final turn in omitted.reversed) {
-      final q = _excerpt(turn.question, perTurn ~/ 3);
-      final a = _excerpt(turn.answer, perTurn - estimateTokens(q));
-      result.write('$question$q$reply$a');
-    }
-    return result.toString();
+    if (turns.length < 2 || summaryTokens <= 0) return '';
+    return _planLast(maxTurns, maxTokens, summaryTokens).summary;
   }
+
+  _Selection _planLast(int maxTurns, int maxTokens, int summaryTokens) =>
+      _selectHistory(
+        turns,
+        turns.length - 1,
+        turns.last.question,
+        turns.last.attachments,
+        maxTurns,
+        maxTokens,
+        0,
+        summaryTokens,
+      );
 }
 
 String _excerpt(String text, int tokens) {
   final output = StringBuffer();
-  var bytes = tokens * 3;
+  var bytes = min(tokens, text.length) * 3;
   for (final rune in text.runes) {
     bytes -= rune <= 0x7f
         ? 1

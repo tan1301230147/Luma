@@ -1,7 +1,3 @@
-import 'dart:convert';
-
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../action_glyph.dart';
@@ -11,65 +7,7 @@ import '../../style.dart';
 
 typedef SaveThread = Future<bool> Function(Thread);
 
-String threadMarkdown(Thread thread) {
-  final title = thread.turns.isEmpty ? '对话' : thread.title;
-  final out = StringBuffer('# $title\n');
-  for (final turn in thread.turns) {
-    out.writeln('\n## 我\n\n${turn.question}\n');
-    for (final attachment in turn.attachments) {
-      final name = attachment['name'];
-      if (name is! String || name.isEmpty) continue;
-      final displayName = name
-          .split(RegExp(r'[/\\]'))
-          .last
-          .replaceAll(RegExp(r'[\r\n`]'), ' ');
-      out.writeln('附件  `$displayName`\n');
-    }
-    out.writeln('## Luma\n');
-    if (turn.answer.isNotEmpty) out.writeln(turn.answer);
-    if (turn.status != AnswerStatus.success) {
-      out.writeln(switch (turn.status) {
-        AnswerStatus.failed => '\n> 生成失败',
-        AnswerStatus.streaming => '\n> 尚未完成',
-        AnswerStatus.interrupted => '\n> 生成中断',
-        _ => '\n> 已停止生成',
-      });
-    }
-  }
-  return out.toString();
-}
-
-Future<void> exportThread(BuildContext context, Thread thread) async {
-  if (thread.turns.isEmpty) {
-    toast(context, '暂无可导出的消息');
-    return;
-  }
-  const copy = '复制 Markdown';
-  const save = '保存为 .md 文件';
-  final action = await pickOne(context, '导出当前版本的问答', [save, copy], '');
-  if (action == null || !context.mounted) return;
-  try {
-    final text = threadMarkdown(thread);
-    if (action == copy) {
-      await Clipboard.setData(ClipboardData(text: text));
-    } else {
-      final result = await FilePicker.saveFile(
-        dialogTitle: '导出 Markdown',
-        fileName: 'Luma-${thread.time.millisecondsSinceEpoch}.md',
-        mimeType: 'text/markdown',
-        bytes: utf8.encode(text),
-      );
-      if (result == null) return;
-    }
-    if (context.mounted) {
-      toast(context, action == copy ? '已复制 Markdown' : '已保存 Markdown');
-    }
-  } catch (_) {
-    if (context.mounted) {
-      toast(context, action == copy ? '复制失败' : '文件保存失败，请稍后重试');
-    }
-  }
-}
+typedef ExportThread = Future<void> Function(BuildContext, Thread);
 
 enum _Action { title, tags, pin, archive, search, export, delete }
 
@@ -77,6 +15,7 @@ Future<void> threadActions(
   BuildContext context,
   Thread thread, {
   required SaveThread save,
+  ExportThread? onExport,
   VoidCallback? onDelete,
   VoidCallback? onSearch,
 }) async {
@@ -110,11 +49,12 @@ Future<void> threadActions(
                 '在对话中查找',
                 const Icon(Icons.search_rounded),
               ),
-            option(
-              _Action.export,
-              '导出 Markdown',
-              const Icon(Icons.file_download_outlined),
-            ),
+            if (onExport != null)
+              option(
+                _Action.export,
+                '导出对话记录',
+                const Icon(Icons.file_download_outlined),
+              ),
           ],
           if (onDelete != null)
             option(_Action.delete, '删除对话', const ActionIcon(ActionGlyph.trash)),
@@ -138,7 +78,7 @@ Future<void> threadActions(
       onDelete?.call();
       return;
     case _Action.export:
-      await exportThread(context, thread);
+      await onExport?.call(context, thread);
       return;
     case _Action.pin:
       thread.pinned = !thread.pinned;

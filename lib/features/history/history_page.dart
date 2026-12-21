@@ -14,6 +14,7 @@ class History extends StatefulWidget {
   final List<Thread> items;
   final ChangeThreads remove;
   final SaveThread? save;
+  final ExportThread? onExport;
 
   /// Restores the list as it was just before the last deletion.
   final ChangeThreads? undo;
@@ -25,6 +26,7 @@ class History extends StatefulWidget {
     this.remove, {
     super.key,
     this.save,
+    this.onExport,
     this.undo,
     this.onJump,
   });
@@ -66,30 +68,21 @@ class _HistoryState extends State<History> {
     if (!await change(widget.remove, targets, '删除失败，请稍后重试') || !mounted) return;
     setState(endSelection);
     if (undo == null) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.clearSnackBars();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('已删除 ${targets.length} 段对话'),
-        duration: const Duration(seconds: 6),
-        persist: false,
-        action: SnackBarAction(
-          label: '撤销',
-          onPressed: () async {
-            if (mounted) {
-              await change(undo, before, '撤销失败，未能恢复对话');
-            } else {
-              // The messenger can carry the action back to the chat route.
-              final restored = await undo(before).catchError((_) => false);
-              if (!restored && messenger.mounted) {
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('撤销失败，未能恢复对话')),
-                );
-              }
-            }
-          },
-        ),
-      ),
+    final overlay = Overlay.of(context, rootOverlay: true);
+    toast(
+      context,
+      '已删除 ${targets.length} 段对话',
+      action: '撤销',
+      onAction: () async {
+        if (mounted) {
+          await change(undo, before, '撤销失败，未能恢复对话');
+        } else {
+          final restored = await undo(before).catchError((_) => false);
+          if (!restored && overlay.mounted) {
+            showNotice(overlay, '撤销失败，未能恢复对话');
+          }
+        }
+      },
     );
   }
 
@@ -137,6 +130,7 @@ class _HistoryState extends State<History> {
     await threadActions(
       anchor,
       thread,
+      onExport: widget.onExport,
       save: (item) async {
         if (busy) return false;
         setState(() => busy = true);

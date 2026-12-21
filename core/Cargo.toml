@@ -11,7 +11,21 @@ panic = "abort"
 lto = true
 
 [dependencies]
+memchr = "2"
 pulldown-cmark = {version="0.13", default-features=false}
 syntect = {version="5.3", default-features=false, features=["default-syntaxes","default-themes","regex-fancy"]}
 serde_json="1"
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate", "portable-dispatch"] }
+miniz_oxide = "0.8"
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+
+[profile.dev.package.wasmi]
+opt-level = 2
+
+[profile.dev.package.wasmi_core]
+opt-level = 2
+
+[profile.dev.package.wasmi_ir]
+opt-level = 2
 

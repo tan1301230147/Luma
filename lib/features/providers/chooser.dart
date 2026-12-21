@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
-import '../../action_glyph.dart';
 import '../../data.dart';
 import '../../style.dart';
 
 class Chooser extends StatefulWidget {
   final Book book;
   final Future<void> Function(int index, String id)? onFavorite;
-  const Chooser(this.book, {this.onFavorite, super.key});
+  final (String, String)? assistantDefault;
+  const Chooser(this.book, {this.onFavorite, this.assistantDefault, super.key});
 
   @override
   State<Chooser> createState() => _ChooserState();
@@ -40,40 +40,57 @@ class _ChooserState extends State<Chooser> {
     }
   }
 
-  Widget header(int i, Gateway g) => Row(
-    children: [
-      Brand(g.provider),
-      const SizedBox(width: 12),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(g.name, style: context.strong),
-            Text(Uri.parse(g.url).host, style: context.small),
-          ],
+  Widget header(Gateway g, {required bool first}) => Padding(
+    padding: EdgeInsets.fromLTRB(12, first ? 12 : 20, 12, 8),
+    child: Row(
+      children: [
+        Brand(g.provider, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(g.name, style: context.strong.copyWith(fontSize: 15)),
+              Text(Uri.parse(g.url).host, style: context.small),
+            ],
+          ),
         ),
-      ),
-      IconButton(
-        tooltip: '编辑供应商',
-        onPressed: saving ? null : () => Navigator.pop(context, (i, 'edit')),
-        icon: const Icon(Icons.tune_rounded),
-      ),
-      if (items.length > 1)
-        IconButton(
-          tooltip: '删除供应商',
-          onPressed: saving
-              ? null
-              : () => Navigator.pop(context, (i, 'delete')),
-          icon: ActionIcon(
-            ActionGlyph.trash,
-            color: Theme.of(context).colorScheme.error,
+      ],
+    ),
+  );
+
+  Widget filters() => Row(
+    children: [
+      for (final option in ['全部', '收藏', '最近'])
+        Expanded(
+          child: Semantics(
+            selected: filter == option,
+            child: TextButton(
+              onPressed: () => setState(() => filter = option),
+              style: TextButton.styleFrom(
+                minimumSize: const Size.square(48),
+                backgroundColor: filter == option ? context.mist : null,
+                foregroundColor: filter == option
+                    ? context.accent
+                    : context.secondary,
+              ),
+              child: Text(
+                option,
+                style: filter == option
+                    ? const TextStyle(fontWeight: FontWeight.w700)
+                    : null,
+              ),
+            ),
           ),
         ),
     ],
   );
 
   Widget row(int i, Gateway g, String id) {
-    final active = i == widget.book.index && id == g.model;
+    final active = widget.assistantDefault == null
+        ? i == widget.book.index && id == g.model
+        : widget.assistantDefault == (g.id, id);
     final marked = g.favorites.contains(id);
     return ListTile(
       contentPadding: const EdgeInsets.only(left: 12, right: 4),
@@ -91,17 +108,24 @@ class _ChooserState extends State<Chooser> {
               semanticLabel: '当前模型',
               size: 20,
             ),
-          IconButton(
-            tooltip: '${marked ? '取消收藏' : '收藏'} $id',
-            icon: Icon(
-              marked ? Icons.star_rounded : Icons.star_outline_rounded,
-              color: marked ? context.accent : context.secondary,
+          if (widget.assistantDefault == null)
+            IconButton(
+              tooltip: '${marked ? '取消收藏' : '收藏'} $id',
+              style: IconButton.styleFrom(minimumSize: const Size.square(48)),
+              icon: Icon(
+                marked ? Icons.star_rounded : Icons.star_outline_rounded,
+                color: marked ? context.accent : context.secondary,
+              ),
+              onPressed: saving ? null : () => favorite(i, id),
             ),
-            onPressed: saving ? null : () => favorite(i, id),
-          ),
         ],
       ),
-      onTap: saving ? null : () => Navigator.pop(context, (i, 'model:$id')),
+      onTap: saving
+          ? null
+          : () => Navigator.pop(context, (
+              i,
+              widget.assistantDefault == null ? 'model:$id' : id,
+            )),
     );
   }
 
@@ -109,20 +133,22 @@ class _ChooserState extends State<Chooser> {
   Widget build(BuildContext context) {
     final entries = <(int, String?)>[];
     for (final (i, g) in items.indexed) {
-      final models = switch (filter) {
+      var models = switch (filter) {
         '收藏' => g.favorites,
         '最近' => g.recent,
         _ => g.ids,
       };
-      final all = '${g.name} ${g.provider} ${Uri.parse(g.url).host}'
-          .toLowerCase()
-          .contains(query);
-      final matches = models
-          .where((id) => all || id.toLowerCase().contains(query))
-          .toList();
-      if (matches.isNotEmpty) {
+      if (query.isNotEmpty &&
+          !'${g.name} ${g.provider} ${Uri.parse(g.url).host}'
+              .toLowerCase()
+              .contains(query)) {
+        models = models
+            .where((id) => id.toLowerCase().contains(query))
+            .toList();
+      }
+      if (models.isNotEmpty) {
         entries.add((i, null));
-        entries.addAll(matches.map((id) => (i, id)));
+        entries.addAll(models.map((id) => (i, id)));
       }
     }
     return SafeArea(
@@ -140,57 +166,42 @@ class _ChooserState extends State<Chooser> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        '切换模型',
-                        style: context.strong.copyWith(fontSize: 20),
-                      ),
-                      TextButton.icon(
-                        onPressed: saving
+                  Text(
+                    widget.assistantDefault == null ? '切换模型' : '默认模型',
+                    style: context.strong.copyWith(fontSize: 20),
+                  ),
+                  const SizedBox(height: 12),
+                  if (widget.assistantDefault != null) ...[
+                    TextField(
+                      controller: search,
+                      decoration: InputDecoration(
+                        labelText: '搜索模型或供应商',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: search.text.isEmpty
                             ? null
-                            : () => Navigator.pop(context, (
-                                items.length,
-                                'edit',
-                              )),
-                        icon: const Icon(Icons.add),
-                        label: const Text('添加供应商'),
+                            : IconButton(
+                                tooltip: '清空搜索',
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: () {
+                                  search.clear();
+                                  setState(() => query = '');
+                                },
+                              ),
                       ),
-                    ],
-                  ),
-                  TextField(
-                    controller: search,
-                    decoration: InputDecoration(
-                      labelText: '搜索模型或供应商',
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      suffixIcon: search.text.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: '清空搜索',
-                              icon: const Icon(Icons.close_rounded),
-                              onPressed: () {
-                                search.clear();
-                                setState(() => query = '');
-                              },
-                            ),
+                      onChanged: (v) =>
+                          setState(() => query = v.trim().toLowerCase()),
                     ),
-                    onChanged: (v) =>
-                        setState(() => query = v.trim().toLowerCase()),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final option in ['全部', '收藏', '最近'])
-                        ChoiceChip(
-                          label: Text(option),
-                          selected: filter == option,
-                          onSelected: (_) => setState(() => filter = option),
-                        ),
-                    ],
-                  ),
+                    const SizedBox(height: 8),
+                    ListTile(
+                      title: const Text('跟随当前模型'),
+                      selected: widget.assistantDefault == ('', ''),
+                      trailing: widget.assistantDefault == ('', '')
+                          ? const Icon(Icons.check_circle_rounded)
+                          : null,
+                      onTap: () => Navigator.pop(context, (-1, '')),
+                    ),
+                  ] else
+                    filters(),
                   if (entries.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 24),
@@ -209,7 +220,7 @@ class _ChooserState extends State<Chooser> {
             }
             final (i, id) = entries[n - 1];
             final g = items[i];
-            return id == null ? header(i, g) : row(i, g, id);
+            return id == null ? header(g, first: n == 1) : row(i, g, id);
           },
         ),
       ),

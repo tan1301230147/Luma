@@ -32,6 +32,7 @@ void main() {
             '---\nname: demo\ndescription: 会议纪要\n---\n整理结论',
           ),
           'references/layout.md': utf8.encode('模板内容'),
+          'scripts/demo.py': utf8.encode('print(3973)'),
         };
       });
       addTearDown(
@@ -59,6 +60,10 @@ void main() {
       await tap('导入技能');
       await tap('选择目录');
       expect(find.text('技能预览'), findsOneWidget);
+      await tap('Python 脚本（1）');
+      await tap('scripts/demo.py');
+      expect(find.text('print(3973)'), findsOneWidget);
+      await back();
       await back();
       expect(vault.saved, isNull);
       await tap('选择目录');

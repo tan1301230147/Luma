@@ -101,6 +101,31 @@ void main() {
     },
   );
 
+  test(
+    'Safe service labels distinguish same-name tools without connection data',
+    () async {
+      final same = McpTool(name: 'read', inputSchema: {'type': 'object'});
+      final second = McpServer(
+        name: '地址簿',
+        url: 'http://127.0.0.1:2/mcp',
+        enabled: true,
+        tools: [same],
+      );
+      await service.put(second);
+      final chat = service.forChat(
+        serverIds: [server.id, second.id],
+        toolIds: [tool.id, same.id],
+        onApproval: (_) async => false,
+      );
+      final tools = chat.mcpTools;
+      expect(tools.map((t) => t['name']).toSet(), {tool.alias, same.alias});
+      expect(tools.first['description'], contains('日历'));
+      expect(tools.last['description'], contains('地址簿'));
+      expect(jsonEncode(tools), isNot(contains('127.0.0.1')));
+      expect(jsonEncode(tools), isNot(contains('synthetic-')));
+    },
+  );
+
   for (final action in ['stop', 'revoke', 'remove']) {
     test('Withdraws pending approval immediately on $action', () async {
       final consent = Completer<bool>();

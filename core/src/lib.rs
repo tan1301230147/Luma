@@ -1,4 +1,14 @@
+mod budget;
+mod charges;
+mod context;
 mod markdown;
+mod python;
+mod route;
+mod schedule;
+mod storage;
+mod tool_policy;
+mod transport;
+mod usage;
 /// Offline, bounded arithmetic for the agent. Never evaluates code or runs a shell.
 struct Parser<'a>(&'a [u8]);
 impl Parser<'_> {

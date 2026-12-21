@@ -36,6 +36,37 @@ void main() {
     open: () => Stream.value(data),
   );
 
+  test(
+    'Generated image survives reload but is not sent back in follow-up history',
+    () async {
+      const encoded =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      final store = AttachmentStore(root);
+      final images = await store.importFiles(
+        generatedImages([encoded, 'data:image/png;base64,$encoded']),
+      );
+      final turn = Turn('画图', 'model')..answer = '已生成 2 张图片';
+      turn.current.images.addAll(images);
+      final thread = Thread('https://example.invalid')
+        ..turns.add(turn)
+        ..turns.add(Turn('继续', 'model'));
+      final saved = jsonEncode(thread);
+      expect(saved, isNot(contains(encoded)));
+      final restored = Thread.from(jsonDecode(saved));
+      expect(
+        await store.read(restored.turns.first.current.images.last),
+        base64Decode(encoded),
+      );
+      expect(
+        jsonEncode(restored.context()),
+        isNot(contains(images.first['id'])),
+      );
+      expect(
+        () => generatedImages(['https://example.invalid']),
+        throwsA(isA<AttachmentException>()),
+      );
+    },
+  );
   test('Office archive type must match the selected extension', () async {
     final store = AttachmentStore(root);
     final archive = Archive()

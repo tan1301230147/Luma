@@ -129,6 +129,20 @@ class McpService extends ChangeNotifier {
   }
 }
 
+// The display name is user input. Keep only short names, never an endpoint,
+// local path, auth header or credential used as the display name.
+String _serviceLabel(McpServer server) {
+  final name = server.name.trim();
+  if (!RegExp(r'^[\p{L}\p{N} _-]{1,24}$', unicode: true).hasMatch(name) ||
+      [
+        server.token,
+        ...server.headers.values,
+      ].any((value) => value.isNotEmpty && name.contains(value))) {
+    return 'MCP';
+  }
+  return name;
+}
+
 class McpSession {
   final McpService _service;
   final McpConsent _consent;
@@ -139,6 +153,15 @@ class McpSession {
 
   McpSession._(this._service, this._consent, this._allowed);
 
+  bool stillAuthorized(List<String> serverIds, List<String> toolIds) =>
+      !_stopped.isCompleted &&
+      _allowed.values.every(
+        (entry) =>
+            _service._permitted(entry.$1) &&
+            serverIds.contains(entry.$1.id) &&
+            toolIds.contains(entry.$2.id),
+      );
+
   List<Json> get mcpTools => [
     if (!_stopped.isCompleted)
       for (final (server, tool) in _allowed.values)
@@ -146,7 +169,11 @@ class McpSession {
           {
             'type': 'function',
             'name': tool.alias,
-            'description': '${tool.name} · ${tool.description}',
+            'description': [
+              _serviceLabel(server),
+              tool.name,
+              if (tool.description.isNotEmpty) tool.description,
+            ].join(' · '),
             'inputSchema': tool.inputSchema,
           },
   ];

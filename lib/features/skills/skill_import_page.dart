@@ -180,7 +180,7 @@ class _SkillImportState extends State<_SkillImportPage> {
         ListTile(
           leading: Icon(Icons.folder_open_rounded, color: context.accent),
           title: const Text('选择目录'),
-          subtitle: const Text('包含 SKILL.md 和参考资料'),
+          subtitle: const Text('包含 SKILL.md、参考资料和脚本'),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: busy ? null : () => _preview(_directory),
         ),
@@ -260,7 +260,10 @@ class _SkillImportState extends State<_SkillImportPage> {
           child: const Text('预览网络技能'),
         ),
       const SizedBox(height: 12),
-      Text('只读取指令和参考文本，跳过脚本及二进制文件。下载或压缩包上限 12 MB。', style: context.small),
+      Text(
+        '目录和 ZIP 可包含 scripts/ 下的 Python 源码。导入时不运行脚本。下载或压缩包上限 12 MB。',
+        style: context.small,
+      ),
     ]);
   }
 }

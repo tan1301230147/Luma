@@ -39,7 +39,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
     if (!await confirm(
       context,
       '删除技能？',
-      '将删除 ${skill.name} 和它的参考资料，已关联的助手将无法再使用该技能。',
+      '将删除 ${skill.name} 及其脚本和参考资料，已关联的助手将无法再使用该技能。',
       '删除',
     )) {
       return;
@@ -88,9 +88,9 @@ class _SkillDetailState extends State<_SkillDetailPage> {
         Group([
           ListTile(
             leading: Icon(Icons.info_outline_rounded, color: context.accent),
-            title: const Text('仅作为模型指令'),
+            title: const Text('使用与权限'),
             subtitle: Text(
-              '调用时会把指令和点名的参考资料发给当前模型。不会执行脚本或授予工具权限。请先核对来源和内容。',
+              '指令和点名的参考资料会发给模型。导入和启用不会执行脚本，聊天中运行本地脚本需要你确认。',
               style: context.small.copyWith(height: 1.5),
             ),
           ),
@@ -135,6 +135,29 @@ class _SkillDetailState extends State<_SkillDetailPage> {
             skill.body,
             Icons.description_outlined,
           ),
+          if (skill.scripts.isNotEmpty) ...[
+            const Divider(height: 1, indent: 16),
+            ExpansionTile(
+              title: Text('Python 脚本（${skill.scripts.length}）'),
+              subtitle: Text('查看源码或在本地试运行', style: context.small),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              children: [
+                for (final file in skill.scripts.entries)
+                  ListTile(
+                    title: Text(file.key),
+                    leading: const Icon(Icons.code_rounded),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => _ScriptTrial(skill, file.key),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
           if (refs.isNotEmpty) ...[
             const Divider(height: 1, indent: 16),
             ExpansionTile(

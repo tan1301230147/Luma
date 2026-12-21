@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
+import 'package:luma_agent/file_vault.dart';
 import 'package:luma_agent/meter.dart';
 import 'package:luma_agent/pricing.dart';
 
@@ -13,6 +15,8 @@ class _Vault extends Vault {
   Future<List> loadRows() => reading.future;
   @override
   Future<void> putRow(Json row) async => writes.add(row['id']);
+  @override
+  Future<void> deletePendingRow(String id) async => writes.remove(id);
   @override
   Future<void> clearRows() async => writes.clear();
   @override
@@ -26,6 +30,28 @@ class _LiveVault extends _Vault {
   Future<List> loadRows() async => [for (final id in writes) _row(id)];
 }
 
+class _FailFirstClear extends _Vault {
+  final release = Completer<void>();
+  int clears = 0;
+
+  @override
+  Future<void> clearRows() async {
+    if (++clears == 1) {
+      await release.future;
+      throw StateError('clear failed');
+    }
+    await super.clearRows();
+  }
+}
+
+class _FailOneWrite extends _Vault {
+  @override
+  Future<void> putRow(Json row) async {
+    if (row['id'] == '1') throw StateError('write failed');
+    await super.putRow(row);
+  }
+}
+
 Json _row(String id) => {
   'id': id,
   'time': 1700000000000,
@@ -36,6 +62,34 @@ Json _row(String id) => {
 };
 
 void main() {
+  test('An overlapping load cannot restore a withdrawn reservation', () async {
+    final vault = _Vault();
+    final ledger = Ledger(vault);
+    await ledger.add(RecordRow(_row('3')));
+    final loading = ledger.load();
+    await Future<void>.delayed(Duration.zero);
+    await ledger.discardUnsent('3');
+    vault.reading.complete([_row('3'), _row('2')]);
+    await loading;
+    expect(ledger.rows.map((row) => row.id), ['2']);
+  });
+
+  test('Withdrawing an unsent row only removes the pending file', () async {
+    final dir = await Directory.systemTemp.createTemp('luma-unsent-');
+    addTearDown(() => dir.delete(recursive: true));
+    final vault = FileVault(dir);
+    final ledger = Ledger(vault);
+    await ledger.add(RecordRow(_row('3')));
+    await ledger.add(RecordRow({..._row('4'), 'state': '已停止'}));
+    await ledger.discardUnsent('3');
+    await ledger.discardUnsent('4');
+    await expectLater(vault.deletePendingRow('4'), throwsFormatException);
+    final restored = Ledger(vault);
+    await restored.load();
+    expect(restored.rows.single.id, '4');
+    expect(restored.rows.single.state, '已停止');
+  });
+
   test(
     'Opening history preserves live additions and replaces stale snapshots',
     () async {
@@ -141,6 +195,83 @@ void main() {
     },
   );
   final denied = throwsA(isA<BudgetExceeded>());
+  test('Budget cannot spend a pending clear that fails', () async {
+    final vault = _FailFirstClear()..reading.complete([]);
+    final ledger = Ledger(vault);
+    await ledger.load();
+    await ledger.saveBudget(const CostBudget(session: 1));
+    await ledger.add(RecordRow({..._row('1'), 'sessionId': 's', 'cost': 1}));
+    final clearing = expectLater(ledger.clear(), throwsStateError);
+    final checking = expectLater(
+      ledger.checkBudget(gratis, sessionId: 's', turnId: 'a'),
+      denied,
+    );
+    await Future.wait([
+      clearing,
+      checking,
+      Future<void>(vault.release.complete),
+    ]);
+    expect(Totals(ledger.forSession('s')).amount, 1);
+  });
+
+  test('A stale failed clear cannot undo a later successful clear', () async {
+    final vault = _FailFirstClear();
+    final ledger = Ledger(vault);
+    await ledger.add(RecordRow(_row('1')));
+    final first = expectLater(ledger.clear(), throwsStateError);
+    final second = ledger.clear();
+    final latest = ledger.add(RecordRow(_row('2')));
+    vault.release.complete();
+    await Future.wait([first, second, latest]);
+    expect(ledger.rows.map((row) => row.id), ['2']);
+    expect(vault.writes, ['2']);
+  });
+
+  test('Branches sharing a reply keep usage and budget independent', () async {
+    final vault = _Vault();
+    final ledger = Ledger(vault);
+    await ledger.saveBudget(const CostBudget(turn: 1, session: 1));
+    final blocked = expectLater(
+      ledger.checkBudget(gratis, sessionId: 'a', turnId: 't'),
+      denied,
+    );
+    final allowed = ledger.checkBudget(gratis, sessionId: 'b', turnId: 't');
+    vault.reading.complete([
+      for (final (id, session, cost) in [('1', 'a', 1.0), ('2', 'b', .2)])
+        {
+          ..._row(id),
+          'state': '成功',
+          'sessionId': session,
+          'turnId': 't',
+          'attemptId': 'r',
+          'cost': cost,
+        },
+    ]);
+    await Future.wait([blocked, allowed]);
+    final reply = ledger.forReply('t', sessionId: 'b', attemptId: 'r');
+    expect(Totals(reply).amount, .2);
+    expect(ledger.forReply('t', sessionId: 'a', attemptId: 'r').single.id, '1');
+  });
+
+  test('An unsaved charge still counts only against its own session', () async {
+    final vault = _FailOneWrite();
+    final ledger = Ledger(vault);
+    await ledger.saveBudget(const CostBudget(session: 1));
+    final loading = ledger.load();
+    final failed = expectLater(
+      ledger.add(RecordRow({..._row('1'), 'sessionId': 'a', 'cost': 1})),
+      throwsStateError,
+    );
+    final saved = ledger.add(
+      RecordRow({..._row('2'), 'sessionId': 'b', 'cost': .1}),
+    );
+    vault.reading.complete([_row('1')]);
+    await Future.wait([failed, saved, loading]);
+    expect(vault.writes, ['2']);
+    await expectLater(ledger.checkBudget(gratis, sessionId: 'a'), denied);
+    await ledger.checkBudget(gratis, sessionId: 'b');
+  });
+
   test(
     'Budget only blocks unknown models and unpriced tools when enabled',
     () async {

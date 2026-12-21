@@ -6,6 +6,8 @@ import 'cost_lines.dart';
 import '../../meter.dart';
 import '../../style.dart';
 
+export 'reply_usage.dart' show ReplyUsage;
+
 String _duration(int? ms) => ms == null
     ? '—'
     : ms < 1000
@@ -13,41 +15,7 @@ String _duration(int? ms) => ms == null
     : '${(ms / 1000).toStringAsFixed(1)} s';
 
 String _speed(RecordRow r) =>
-    r.speed == null ? '—' : '≈ ${r.speed!.toStringAsFixed(1)} tok/s';
-
-class ReplyUsage extends StatelessWidget {
-  final Ledger ledger;
-  final String turnId;
-  final String? attemptId;
-  const ReplyUsage({
-    super.key,
-    required this.ledger,
-    required this.turnId,
-    this.attemptId,
-  });
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: ledger,
-    builder: (context, _) {
-      final rows = ledger.forReply(turnId, attemptId: attemptId);
-      if (rows.isEmpty || rows.first.state == '进行中') {
-        return const SizedBox.shrink();
-      }
-      final total = Totals(rows);
-      return _SummaryButton(
-        rows: rows,
-        label: '本次回答用量',
-        values: [
-          '${total.tokensSummary} Tokens',
-          total.costSummary,
-          if (total.duration != null) _duration(total.duration),
-          if (rows.first.speed != null) _speed(rows.first),
-        ],
-      );
-    },
-  );
-}
+    r.speed == null ? '—' : '≈ ${r.speed!.toStringAsFixed(1)} Tokens/s';
 
 Future<void> showSessionUsage(
   BuildContext context,

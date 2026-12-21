@@ -44,137 +44,168 @@ extension _Drawer on _ChatPageState {
     if (await saved > 0 && mounted) toast(context, '部分补估费用未能保存');
   }
 
-  Widget menu() {
-    final recent = chat.all.where((t) => !t.archived).toList()
-      ..sort(
-        (a, b) => a.pinned == b.pinned
-            ? b.time.compareTo(a.time)
-            : a.pinned
-            ? -1
-            : 1,
-      );
+  Widget menu({bool permanent = false}) {
+    final sections = chat.sidebarSections;
+    final groups = <String, List<Thread>>{
+      if (sections.running.isNotEmpty) '进行中': sections.running,
+      if (sections.temporary.isNotEmpty) '临时': sections.temporary,
+      if (sections.pinned.isNotEmpty) '置顶': sections.pinned,
+      for (final day in sections.recent.entries) group(day.key): day.value,
+    };
+    final body = SafeArea(
+      child: Column(
+        children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(14, 22, 14, 12),
+              children: [
+                ListTile(
+                  leading: const Mark(42),
+                  title: Text(
+                    'Luma',
+                    style: context.strong.copyWith(fontSize: 20),
+                  ),
+                  subtitle: Text(
+                    g.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.history_rounded),
+                  title: const Text('聊天历史'),
+                  trailing: const Icon(Icons.search_rounded),
+                  onTap: () {
+                    closeMenu();
+                    history();
+                  },
+                ),
+                Divider(color: context.line),
+                ListTile(
+                  leading: const ActionIcon(ActionGlyph.compose, size: 23),
+                  title: const Text('新对话'),
+                  onTap: () {
+                    closeMenu();
+                    newChat();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.timer_outlined),
+                  title: const Text('临时对话'),
+                  onTap: () {
+                    closeMenu();
+                    newChat(temporary: true);
+                    toast(context, '不保存聊天历史，仍会记录用量与费用');
+                  },
+                ),
+                for (final section in groups.entries) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 8, 6),
+                    child: Text(
+                      section.key,
+                      style: context.strong.copyWith(
+                        color: context.accent,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  for (final t in section.value)
+                    if (t == chat.current)
+                      ListenableBuilder(
+                        listenable: chat.draftChanges,
+                        builder: (_, _) => _threadTile(t),
+                      )
+                    else
+                      _threadTile(t),
+                ],
+              ],
+            ),
+          ),
+          Divider(height: 1, color: context.line),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.bar_chart_rounded),
+                  title: const Text('用量统计'),
+                  onTap: () {
+                    closeMenu();
+                    statistics();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.settings_outlined),
+                  title: const Text('设置'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () {
+                    closeMenu();
+                    preferences();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (permanent) return Material(color: Colors.transparent, child: body);
     return Drawer(
       width: MediaQuery.sizeOf(context).width * .83,
       backgroundColor: context.paper,
-      child: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(14, 22, 14, 12),
-                children: [
-                  ListTile(
-                    leading: const Mark(42),
-                    title: Text(
-                      'Luma',
-                      style: context.strong.copyWith(fontSize: 20),
-                    ),
-                    subtitle: Text(
-                      g.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.history_rounded),
-                    title: const Text('聊天历史'),
-                    trailing: const Icon(Icons.search_rounded),
-                    onTap: () {
-                      closeMenu();
-                      history();
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.layers_outlined),
-                    title: const Text('模型与供应商'),
-                    onTap: () {
-                      closeMenu();
-                      choose();
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.bar_chart_rounded),
-                    title: const Text('用量统计'),
-                    onTap: () {
-                      closeMenu();
-                      statistics();
-                    },
-                  ),
-                  Divider(color: context.line),
-                  ListTile(
-                    leading: const ActionIcon(ActionGlyph.compose, size: 23),
-                    title: const Text('新对话'),
-                    onTap: () {
-                      closeMenu();
-                      newChat();
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.timer_outlined),
-                    title: const Text('临时对话'),
-                    onTap: () {
-                      closeMenu();
-                      newChat(temporary: true);
-                      toast(context, '不保存聊天历史，仍会记录用量与费用');
-                    },
-                  ),
-                  for (final (i, t) in recent.take(32).indexed) ...[
-                    if (i == 0 ||
-                        t.pinned != recent[i - 1].pinned ||
-                        !t.pinned && group(t.time) != group(recent[i - 1].time))
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 14, 8, 6),
-                        child: Text(
-                          t.pinned ? '置顶' : group(t.time),
-                          style: context.strong.copyWith(
-                            color: context.accent,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    ListTile(
-                      dense: true,
-                      selected: t == chat.current,
-                      selectedTileColor: context.mist,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      title: Text(
-                        t.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing:
-                          t.draft.isNotEmpty || t.draftAttachments.isNotEmpty
-                          ? Text('草稿', style: context.small)
-                          : null,
-                      onTap: () {
-                        closeMenu();
-                        open(t);
-                      },
-                      onLongPress: () =>
-                          threadActions(context, t, save: chat.save),
-                    ),
-                  ],
-                ],
-              ),
+      child: body,
+    );
+  }
+
+  Widget _threadTile(Thread t) {
+    final status = chat.statusOf(t);
+    final secondary = t == chat.current ? context.ink : context.secondary;
+    final draft = t.draft.isNotEmpty || t.draftAttachments.isNotEmpty;
+    final detail = [
+      if (t.temporary && (status == '生成中' || status == '待确认')) '临时',
+      if (draft && status != null) '草稿',
+    ];
+    final color = switch (status) {
+      '生成中' || '待确认' => context.accent,
+      '失败' || '已中断' => Theme.of(context).colorScheme.error,
+      _ => secondary,
+    };
+    return Builder(
+      key: ValueKey(('entry', t.id)),
+      builder: (anchor) {
+        void actions() =>
+            threadActions(anchor, t, save: chat.save, onExport: exportRecords);
+        return GestureDetector(
+          onSecondaryTap: t.temporary ? null : actions,
+          child: ListTile(
+            key: ValueKey(t.id),
+            dense: true,
+            selected: t == chat.current,
+            selectedTileColor: context.mist,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(15),
             ),
-            Divider(height: 1, color: context.line),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-              child: ListTile(
-                leading: const Icon(Icons.settings_outlined),
-                title: const Text('设置'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () {
-                  closeMenu();
-                  preferences();
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+            title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: detail.isEmpty
+                ? null
+                : Text(
+                    detail.join(' · '),
+                    style: context.small.copyWith(color: secondary),
+                  ),
+            trailing: status == null && !draft
+                ? null
+                : Text(
+                    status ?? '草稿',
+                    style: context.small.copyWith(color: color),
+                  ),
+            onTap: () {
+              closeMenu();
+              open(t);
+            },
+            onLongPress: t.temporary ? null : actions,
+          ),
+        );
+      },
     );
   }
 

@@ -87,7 +87,7 @@ void main() {
             protocol == 'gemini' ? 'test-key' : null,
           );
         }
-        const kept = ModelOptions(enabledTools: [], inputBudget: 12000);
+        const kept = ModelOptions(enabledTools: [], contextWindow: 12000);
         final options = {'existing': kept};
         final ids = ['existing'];
         expect(
@@ -97,7 +97,30 @@ void main() {
         expect(options['existing'], same(kept));
         expect(ids.toSet(), hasLength(ids.length));
         expect(appendModels(ids, options, entries), 0);
-        final budget = options['new']!.budget(g.profile('new'));
+        final saved = parseConfig({
+          'items': [
+            Gateway(
+              model: 'new',
+              models: ids,
+              modelOptions: options,
+              protocol: protocol,
+              favorites: const ['existing'],
+              rates: const {
+                'existing': [1, 2, 3],
+              },
+            ).toJson(),
+          ],
+        }).active;
+        expect(saved.enabledTools, [
+          'web_search',
+          'function',
+          'skill_python',
+          'local_time',
+        ]);
+        expect(saved.choose('existing').enabledTools, isEmpty);
+        expect(saved.favorites, ['existing']);
+        expect(saved.rates['existing'], [1, 2, 3]);
+        final budget = saved.budget;
         expect(budget.window, 8192);
         expect(budget.input, 6144);
         expect(budget.output, 2048);

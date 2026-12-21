@@ -49,13 +49,14 @@ void main() {
     final agent = Agent();
     addTearDown(agent.stop);
     final report = StringBuffer();
+    final gateway = Gateway.from({
+      ...g.toJson(),
+      'url': 'http://127.0.0.1:${server.port}/v1',
+      'key': 'synthetic',
+    });
     await agent
         .run(
-          Gateway.from({
-            ...g.toJson(),
-            'url': 'http://127.0.0.1:${server.port}/v1',
-            'key': 'synthetic',
-          }),
+          gateway,
           [
             {'role': 'user', 'content': '测试'},
           ],
@@ -65,10 +66,28 @@ void main() {
         )
         .timeout(const Duration(seconds: 15));
     expect(report.toString(), '测试回复');
+    if (g.uses('web_search') && !g.uses('function')) {
+      final next = StringBuffer();
+      await agent.run(
+        gateway,
+        [
+          {'role': 'user', 'content': '测试'},
+          {'role': 'assistant', 'content': report.toString()},
+          {'role': 'user', 'content': '再算一次'},
+        ],
+        next.write,
+        notes.add,
+      );
+      expect(next.toString(), '测试回复');
+      expect(bodies, hasLength(2));
+      expect(bodies.last['tools'], bodies.first['tools']);
+      expect(jsonEncode(bodies.last['input']), isNot(contains('cntr_1')));
+      expect(jsonEncode(bodies.last['input']), contains('再算一次'));
+    }
   }
 
   test(
-    'AIMux hosted search and interpreter do not run again on the client',
+    'AIMux search remains available without functions, retired events are ignored',
     () async {
       const g = Gateway(
         apiTools: ['web_search', 'code_interpreter'],
@@ -133,23 +152,17 @@ void main() {
         stream.writeln('data: ${jsonEncode(frame)}\n');
       }
       await run(g, stream.toString());
-      expect(
-        bodies.single['tools'],
-        contains(
-          equals({
-            'type': 'code_interpreter',
-            'container': {'type': 'auto'},
-          }),
-        ),
-      );
-      expect(events.map((e) => e['id']).toSet(), hasLength(2));
+      expect(bodies.first['tools'], [
+        {'type': 'web_search'},
+      ]);
+      expect(events.map((e) => e['id']).toSet(), hasLength(1));
       expect(
         events
             .lastWhere((e) => e['type'] == 'web_search')['sources']
             .single['url'],
         'https://example.invalid/',
       );
-      expect(notes, ['已联网搜索', '已运行代码解释器']);
+      expect(notes, ['已联网搜索']);
       expect(jsonEncode(events), isNot(contains('print(1)')));
     },
     skip: skip,
@@ -164,8 +177,7 @@ void main() {
           provider: provider,
           model: kimi ? 'kimi-k3.1-pro' : 'deepseek-v4-pro',
           responses: false,
-          tools: !kimi,
-        );
+        ).withTools(['function', if (kimi) 'web_search' else 'local_time']);
         final first = StringBuffer();
         void chat(Json delta, [String? reason]) {
           final body = {
@@ -215,80 +227,137 @@ void main() {
       skip: skip,
     );
   }
-  test(
-    'AIMux SDK preserves Astra persistent output including encrypted reasoning and clock',
-    () async {
-      const g = Gateway(reasoning: {defaultModel: 'persistent'}, apiTools: []);
-      const output = [
-        {
-          'id': 'rs_1',
-          'type': 'reasoning',
-          'encrypted_content': 'opaque',
-          'summary': [],
-        },
-        {'id': 'clock_1', 'type': 'clock_call', 'status': 'completed'},
-        {
-          'id': 'fc_1',
-          'type': 'function_call',
-          'call_id': 'call_1',
-          'name': 'local_time',
-          'arguments': '{}',
-          'status': 'completed',
-        },
-      ];
-      final first = StringBuffer();
-      var seq = 0;
-      void send(String type, Json data) {
-        first.writeln('event: $type');
-        first.writeln(
-          'data: ${jsonEncode({'type': type, 'sequence_number': seq++, ...data})}\n',
-        );
-      }
-
-      final response = {
-        'id': 'resp_1',
-        'object': 'response',
-        'created_at': 1700000000,
-        'model': g.model,
-        'status': 'in_progress',
-        'output': [],
-      };
-      send('response.created', {'response': response});
-      for (final (i, item) in output.indexed) {
-        send('response.output_item.added', {
-          'output_index': i,
-          'item': {...item, if (i == 2) 'arguments': ''},
-        });
-        if (i == 2) {
-          send('response.function_call_arguments.delta', {
-            'item_id': 'fc_1',
-            'output_index': 2,
-            'delta': '{}',
-          });
-          send('response.function_call_arguments.done', {
-            'item_id': 'fc_1',
-            'output_index': 2,
+  for (final hosted in ['clock', 'tool_search']) {
+    test(
+      'AIMux SDK replays encrypted reasoning and $hosted for the next tool request',
+      () async {
+        final g = hosted == 'clock'
+            ? const Gateway(
+                reasoning: {defaultModel: 'persistent'},
+                apiTools: [],
+              )
+            : Gateway(apiTools: [hosted]);
+        final output = [
+          {
+            'id': 'rs_1',
+            'type': 'reasoning',
+            'encrypted_content': 'opaque',
+            'summary': [],
+          },
+          if (hosted == 'tool_search') ...[
+            {
+              'id': 'ts_1',
+              'type': 'tool_search_call',
+              'execution': 'server',
+              'status': 'completed',
+              'arguments': {
+                'paths': ['local_time'],
+              },
+            },
+            {
+              'id': 'tso_1',
+              'type': 'tool_search_output',
+              'execution': 'server',
+              'status': 'completed',
+              'tools': [
+                {'type': 'function', 'name': 'local_time'},
+              ],
+            },
+          ] else
+            {'id': 'clock_1', 'type': 'clock_call', 'status': 'completed'},
+          {
+            'id': 'fc_1',
+            'type': 'function_call',
+            'call_id': 'call_1',
+            'name': 'local_time',
             'arguments': '{}',
-          });
+            'status': 'completed',
+          },
+        ];
+        final first = StringBuffer();
+        var seq = 0;
+        void send(String type, Json data) {
+          first.writeln('event: $type');
+          first.writeln(
+            'data: ${jsonEncode({'type': type, 'sequence_number': seq++, ...data})}\n',
+          );
         }
-        send('response.output_item.done', {'output_index': i, 'item': item});
-      }
-      send('response.completed', {
-        'response': {
-          ...response,
-          'status': 'completed',
-          'output': output,
-          'usage': {'input_tokens': 4, 'output_tokens': 3, 'total_tokens': 7},
-        },
-      });
-      await run(g, first.toString());
-      expect(bodies, hasLength(2));
-      final input = bodies.last['input'] as List;
-      expect(input.sublist(input.length - 4, input.length - 1), output);
-      expect(input.last['call_id'], 'call_1');
-      expect(input.last['type'], 'function_call_output');
-      expect(notes, hasLength(1));
-    },
-    skip: skip,
-  );
+
+        final response = {
+          'id': 'resp_1',
+          'object': 'response',
+          'created_at': 1700000000,
+          'model': g.model,
+          'status': 'in_progress',
+          'output': [],
+        };
+        send('response.created', {'response': response});
+        for (final (i, item) in output.indexed) {
+          send('response.output_item.added', {
+            'output_index': i,
+            'item': {
+              ...item,
+              if (item['type'] == 'function_call') 'arguments': '',
+            },
+          });
+          if (item['type'] == 'function_call') {
+            send('response.function_call_arguments.delta', {
+              'item_id': 'fc_1',
+              'output_index': i,
+              'delta': '{}',
+            });
+            send('response.function_call_arguments.done', {
+              'item_id': 'fc_1',
+              'output_index': i,
+              'arguments': '{}',
+            });
+          }
+          send('response.output_item.done', {'output_index': i, 'item': item});
+        }
+        send('response.completed', {
+          'response': {
+            ...response,
+            'status': 'completed',
+            'output': output,
+            'usage': {'input_tokens': 4, 'output_tokens': 3, 'total_tokens': 7},
+          },
+        });
+        await run(g, first.toString());
+        expect(bodies, hasLength(2));
+        final input = bodies.last['input'] as List;
+        expect(
+          input.sublist(input.length - output.length - 1, input.length - 1),
+          output,
+        );
+        expect(input.last['call_id'], 'call_1');
+        expect(input.last['type'], 'function_call_output');
+        expect(notes, hasLength(hosted == 'clock' ? 1 : 2));
+        if (hosted == 'tool_search') {
+          expect(notes.first, '已搜索工具');
+          for (final body in bodies) {
+            final specs = (body['tools'] as List).cast<Json>();
+            expect(
+              specs.where((t) => t['type'] == 'tool_search'),
+              hasLength(1),
+            );
+            expect(
+              specs
+                  .where((t) => t['type'] == 'function')
+                  .map((t) => t['defer_loading']),
+              [true],
+            );
+          }
+        }
+        for (final body in bodies) {
+          expect(body['include'], contains('reasoning.encrypted_content'));
+          expect(body['store'], isFalse);
+          expect(
+            jsonEncode(body['tools']),
+            isNot(contains('code_interpreter')),
+          );
+        }
+      },
+      skip: skip,
+    );
+  }
 }

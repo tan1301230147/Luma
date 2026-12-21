@@ -54,6 +54,9 @@ class _LumaState extends State<Luma> {
     change: change,
     child: MaterialApp(
       title: 'Luma',
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const [Locale('zh', 'CN')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       debugShowCheckedModeBanner: false,
       theme: design(look: look),
       darkTheme: design(dark: true, look: look),

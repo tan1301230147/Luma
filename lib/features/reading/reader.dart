@@ -51,7 +51,8 @@ final _parsed = <int, WeakReference<_Document>>{};
 class _Document {
   final String text;
   final Node? root;
-  _Document(this.text, this.root);
+  final bool rich;
+  _Document(this.text, this.root, this.rich);
 }
 
 class Reply extends StatefulWidget {
@@ -76,9 +77,13 @@ class Reply extends StatefulWidget {
 }
 
 class _ReplyState extends State<Reply> {
+  MarkdownStreamParser _parser = MarkdownStreamParser();
+  int _lastParseMs = 0;
   _Document? _document;
+  MarkdownView? _visibleBody;
   Timer? _timer;
   bool _busy = false;
+  late bool _animate;
   final _anchors = <GlobalKey>[];
   final _scroll = ScrollController();
   List<Node> _headings = const [];
@@ -86,7 +91,8 @@ class _ReplyState extends State<Reply> {
 
   void _use(_Document? document) {
     _document = document;
-    _headings = document?.root?.descendants('heading').toList() ?? const [];
+    _visibleBody = null;
+    _headings = document?.root?.headings ?? const [];
     while (_anchors.length < _headings.length) {
       _anchors.add(GlobalKey());
     }
@@ -96,6 +102,7 @@ class _ReplyState extends State<Reply> {
   @override
   void initState() {
     super.initState();
+    _animate = widget.streaming;
     _schedule();
   }
 
@@ -103,12 +110,17 @@ class _ReplyState extends State<Reply> {
   void didUpdateWidget(Reply old) {
     super.didUpdateWidget(old);
     if (old.text == widget.text && old.streaming == widget.streaming) return;
-    if (!widget.text.startsWith(old.text)) _use(null);
+    if (!widget.text.startsWith(old.text)) {
+      _animate = widget.streaming;
+      _use(null);
+    }
+    if (widget.streaming && !old.streaming) _animate = true;
     _schedule();
   }
 
   @override
   void dispose() {
+    _parser.dispose();
     _timer?.cancel();
     _scroll.dispose();
     super.dispose();
@@ -120,38 +132,68 @@ class _ReplyState extends State<Reply> {
       _timer = null;
       final cached = _parsed[widget.text.hashCode]?.target;
       if (cached != null && cached.text == widget.text) {
+        _parser.dispose();
+        _parser = MarkdownStreamParser();
         _use(cached);
         return;
       }
     }
-    if (_busy) return;
-    _timer ??= Timer(
-      widget.streaming ? const Duration(milliseconds: 150) : Duration.zero,
-      _run,
-    );
+    if (_busy || widget.text.isEmpty) return;
+    // Do not postpone a timer already running. Coalesce more aggressively
+    // while the viewport is moving or the previous parse was expensive.
+    if (_timer != null) return;
+    final length = widget.text.length;
+    final scrolling =
+        widget.streaming &&
+        _document != null &&
+        Scrollable.maybeOf(
+              context,
+              axis: Axis.vertical,
+            )?.position.isScrollingNotifier.value ==
+            true;
+    final delay = !widget.streaming || _document == null
+        ? 0
+        : scrolling
+        ? 175
+        : length >= 32000 || _lastParseMs > 60
+        ? 140
+        : length >= 8000 || _lastParseMs > 30
+        ? 105
+        : 85;
+    _timer = Timer(Duration(milliseconds: delay), _run);
   }
 
   Future<void> _run() async {
     _timer = null;
     final job = (widget.text, !widget.streaming);
     _busy = true;
+    final watch = Stopwatch()..start();
     Node? parsed;
     try {
-      final events = await compute(parseMessage, job);
-      if (events.isNotEmpty) parsed = Node.tree(events);
+      parsed = await _parser.parse(job.$1, rich: job.$2);
     } catch (_) {
       // The original Markdown remains selectable if the native parser fails.
     }
     _busy = false;
+    _lastParseMs = watch.elapsedMilliseconds;
     if (!mounted) return;
     final changed = job != (widget.text, !widget.streaming);
     if (!changed || (widget.streaming && widget.text.startsWith(job.$1))) {
-      final doc = _Document(job.$1, parsed);
+      final doc = _Document(job.$1, parsed, job.$2);
       if (job.$2 && parsed != null) {
         if (_parsed.length >= 16) _parsed.remove(_parsed.keys.first);
         _parsed[job.$1.hashCode] = WeakReference(doc);
       }
-      setState(() => _use(doc));
+      final added = job.$1.length - (_document?.text.length ?? 0);
+      setState(() {
+        if (_animate &&
+            (added > 1024 ||
+                job.$1.length >= 8000 ||
+                (parsed?.children.length ?? 0) >= 96)) {
+          _animate = false;
+        }
+        _use(doc);
+      });
     }
     if (changed) _schedule();
   }
@@ -258,15 +300,39 @@ class _ReplyState extends State<Reply> {
     return (previous, following, progress);
   }
 
-  @override
-  Widget build(BuildContext context) {
+  MarkdownView _body() {
+    // Stream notifications can arrive faster than the parser. Until _use
+    // installs a new document, the visible blocks have not changed.
+    final streaming =
+        widget.streaming ||
+        _document?.rich != true ||
+        _document?.text != widget.text;
+    final previous = _visibleBody;
+    if (previous != null &&
+        previous.streaming == streaming &&
+        previous.animate == _animate &&
+        previous.lineHeight == _lineHeight &&
+        previous.onQuote == widget.onQuote) {
+      return previous;
+    }
     final body = MarkdownView(
       root: _document?.root,
-      fallback: widget.text,
+      animate: _animate,
+      streaming: streaming,
+      fallback: _document?.text ?? (_animate ? '' : widget.text),
       onQuote: widget.onQuote,
       lineHeight: _lineHeight,
       headingKeys: {for (final (i, h) in _headings.indexed) h: _anchors[i]},
     );
+    // Before the first parse, fallback can depend directly on widget.text.
+    if (_document != null) _visibleBody = body;
+    return body;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.streaming && widget.text.isEmpty) return const SizedBox.shrink();
+    final body = _body();
     if (!widget.fullscreen) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,

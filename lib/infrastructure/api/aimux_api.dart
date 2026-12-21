@@ -69,7 +69,7 @@ class AimuxApi extends ModelApi {
     });
     _model = await make('provider.model', {
       'method': transport.route.method,
-      'modelId': g.model,
+      'modelId': transport.route.modelId ?? g.model,
     }, provider);
     _abort = await make('abort.create', {});
   }
@@ -89,7 +89,7 @@ class AimuxApi extends ModelApi {
       'abort': _abort!.wireId,
       'options': {
         'maxRetries': 0,
-        if (!test) 'instructions': gateway.instructions,
+        if (!test) 'instructions': step.meter.g.instructions,
         if (step.functions.isNotEmpty) 'tools': step.functions,
       },
     });
@@ -104,6 +104,7 @@ class AimuxApi extends ModelApi {
   }
 
   void observe(ModelStep step, Json e) {
+    if (stopped || step.stream.closed) return;
     final meter = step.meter;
     final state = step.stream;
     switch (e['type']) {

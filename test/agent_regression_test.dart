@@ -45,7 +45,12 @@ void main() {
   late List<Json> requests;
   late List<String> paths, notes, text;
 
-  Future<void> run(Gateway g, List<String> replies, {bool stop = false}) async {
+  Future<void> run(
+    Gateway g,
+    List<String> replies, {
+    bool stop = false,
+    bool probe = false,
+  }) async {
     final dir = await Directory.systemTemp.createTemp('luma-agent-');
     addTearDown(() => dir.delete(recursive: true));
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -87,6 +92,7 @@ void main() {
             if (stop) agent.stop();
           },
           notes.add,
+          probe: probe,
         )
         .timeout(const Duration(seconds: 8));
     expect(agent.unsaved, isFalse);
@@ -117,11 +123,13 @@ void main() {
           event({'type': 'response.output_text.delta', 'delta': '结果为 42'}) +
               event({'type': 'response.completed'}),
         ],
+        probe: true,
       );
       expect(paths, ['/v1/responses', '/v1/responses']);
       final next = requests.last;
       expect(next['store'], false);
       expect(next['reasoning'], {
+        'summary': 'auto',
         'experimental': {
           'persistent': {'deadline': '24h'},
         },
@@ -149,8 +157,7 @@ void main() {
           provider: 'Kimi',
           model: 'kimi-k3.1-pro',
           responses: false,
-          tools: false,
-        ),
+        ).withTools(['web_search', 'function']),
         [
           chat({
                 'tool_calls': [tool(0, 's1', 'kimi_search', '{"query":"示例"}')],
@@ -219,6 +226,7 @@ void main() {
                 'cost_usd': 0.001,
               }),
         ],
+        probe: true,
       );
       final messages = requests.last['messages'] as List;
       final assistant = messages[messages.length - 3];
@@ -262,18 +270,36 @@ void main() {
 
     test('$protocol allows four local tool rounds and no fifth call', () async {
       await expectLater(
-        run(Gateway(responses: responses, apiTools: const []), [
-          for (var step = 1; step <= 5; step++) call(responses, step) + done,
-        ]),
+        run(
+          Gateway(responses: responses).withTools(['function', 'local_time']),
+          [
+            for (var step = 1; step <= 5; step++)
+              (responses
+                      ? event({
+                          'type': 'response.output_item.done',
+                          'item': {
+                            'type': 'function_call',
+                            'call_id': 'clock_$step',
+                            'name': 'local_time',
+                            'arguments': '{}',
+                          },
+                        })
+                      : chat({
+                          'tool_calls': [
+                            tool(0, 'clock_$step', 'local_time', '{}'),
+                          ],
+                        })) +
+                  done,
+          ],
+        ),
         throwsA(isA<Problem>()),
       );
       expect(requests, hasLength(5));
       for (final req in requests.take(4)) {
         final tools = req['tools'] as List;
-        expect(
-          tools.map((t) => (responses ? t : t['function'])['name']),
-          unorderedEquals(['calculate', 'local_time']),
-        );
+        expect(tools.map((t) => (responses ? t : t['function'])['name']), [
+          'local_time',
+        ]);
       }
       expect(requests.last.containsKey('tools'), isFalse);
       expect(notes, hasLength(4));

@@ -1,5 +1,6 @@
 import '../../data.dart';
 import 'breakdown.dart';
+import 'native_usage.dart';
 import 'record.dart';
 
 class Meter {
@@ -7,10 +8,18 @@ class Meter {
   final bool test;
   final DateTime started = DateTime.now();
   final clock = Stopwatch()..start();
-  int? first, status, written, fresh;
+  int? first, status;
   String? responseId, requestId, returnedModel;
 
-  int? input, output, cache, total;
+  NativeUsage? _usage;
+  int? get input => count(_usage?.input);
+  int? get output => count(_usage?.output);
+  int? get cache => count(_usage?.cache);
+  int? get written => count(_usage?.written);
+  int? get fresh => count(_usage?.fresh);
+  int? get total => count(_usage?.total);
+  bool get observed => _usage?.observed == 1;
+
   final String? sessionId, turnId, attemptId;
   final RateSnapshot _price;
   final String id = _nextId();
@@ -23,11 +32,14 @@ class Meter {
 
   Meter(this.g, this.test, {this.sessionId, this.turnId, this.attemptId})
     : _price = RateSnapshot.forGateway(g);
-  bool observed = false;
-  int? _rawTotal;
   double? billed;
   int? count(dynamic n) => n is int && n >= 0 ? n : null;
   bool _cacheConflict = false;
+  int? cacheCount(Object? value) {
+    final parsed = count(value);
+    if (value != null && parsed == null) _cacheConflict = true;
+    return parsed;
+  }
 
   // Multiple aliases are alternative reports of the same cumulative count.
   // A negative value or disagreement is not evidence of a zero hit.
@@ -35,8 +47,8 @@ class Meter {
     int? result;
     for (final value in values) {
       if (value == null) continue;
-      final current = count(value);
-      if (current == null || (result != null && current != result)) {
+      final current = cacheCount(value);
+      if (result != null && current != result) {
         _cacheConflict = true;
       }
       result ??= current;
@@ -75,47 +87,56 @@ class Meter {
         miss == null) {
       return;
     }
-    // Raw usage may arrive over several events. Each counter is cumulative.
-    // Drop SDK-derived counters once the first raw snapshot arrives.
-    final changed =
-        (i != null && input != null && i != input) ||
-        (o != null && output != null && o != output);
-    input = i ?? (observed ? input : null);
-    output = o ?? (observed ? output : null);
-    cache = hit ?? (observed ? cache : null);
-    written = write ?? (observed ? written : null);
-    fresh = miss ?? (observed ? fresh : null);
-    _rawTotal = sum ?? (changed ? null : _rawTotal);
-    total =
-        _rawTotal ??
-        (input == null || output == null ? null : input! + output!);
-    observed = true;
+    _usage = mergeUsage(
+      _usage,
+      raw: true,
+      input: i,
+      output: o,
+      cache: hit,
+      written: write,
+      fresh: miss,
+      total: sum,
+    );
   }
 
   void usage(Map u) {
     if (observed) return;
-    input = count(u['inputTokens']) ?? input;
-    output = count(u['outputTokens']) ?? output;
-    total =
-        count(u['totalTokens']) ??
-        (input != null && output != null ? input! + output! : total);
     final details = u['inputTokenDetails'];
+    int? hit, write, miss;
     if (details is Map) {
-      cache = _cacheCounter([details['cacheReadTokens']]) ?? cache;
-      written = _cacheCounter([details['cacheWriteTokens']]) ?? written;
-      fresh = _cacheCounter([details['noCacheTokens']]) ?? fresh;
+      hit = _cacheCounter([details['cacheReadTokens']]);
+      write = _cacheCounter([details['cacheWriteTokens']]);
+      miss = _cacheCounter([details['noCacheTokens']]);
     }
     final raw = u['raw'];
-    if (raw is Map) {
-      written ??= _cacheCounter([raw['cache_creation_input_tokens']]);
+    if (write == null && written == null && raw is Map) {
+      write = _cacheCounter([raw['cache_creation_input_tokens']]);
     }
+    _usage = mergeUsage(
+      _usage,
+      raw: false,
+      input: count(u['inputTokens']),
+      output: count(u['outputTokens']),
+      cache: hit,
+      written: write,
+      fresh: miss,
+      total: count(u['totalTokens']),
+    );
   }
 
   RecordRow finish(String state) {
     clock.stop();
-    final valid =
-        validCacheCounts(input, cache, written, fresh) && !_cacheConflict;
-    final row = RecordRow({
+    final charges = ReferenceCharges(
+      inputTokens: input,
+      outputTokens: output,
+      cached: cache,
+      written: written ?? 0,
+      uncached: fresh,
+      conflict: _cacheConflict,
+      rates: _price.rates,
+    );
+    final valid = charges.valid;
+    return RecordRow.measured({
       'app': 'Luma',
       'id': id,
       if (sessionId != null) 'sessionId': sessionId,
@@ -138,11 +159,7 @@ class Meter {
       'rates': _price.rates,
       'write': written,
       if (!valid) 'cacheConflict': true,
-      'fresh':
-          fresh ??
-          (!valid || input == null || cache == null
-              ? null
-              : input! - cache! - (written ?? 0)),
+      'fresh': fresh ?? (cache == null ? null : charges.fresh),
       'speed':
           first != null && clock.elapsedMilliseconds > first! && output != null
           ? output! * 1000 / (clock.elapsedMilliseconds - first!)
@@ -164,8 +181,6 @@ class Meter {
       'total': total,
       'cost': billed,
       'billed': billed != null,
-    });
-    if (_price.rates != null) row.estimate();
-    return row;
+    }, charges);
   }
 }

@@ -7,7 +7,7 @@ import 'tool_executor.dart';
 class ModelStep {
   final StreamState stream;
   final List<Json> functions;
-  final void Function(String) delta;
+  final void Function(String) _delta;
   final output = StringBuffer();
   final calls = <ToolCall>[];
 
@@ -18,14 +18,45 @@ class ModelStep {
     ToolActivity activity,
     int index,
     this.functions,
-    this.delta,
-  ) : stream = StreamState(meter, activity, index);
+    this._delta, {
+    void Function(String requestId, String text)? onReasoningSummary,
+  }) : stream = StreamState(
+         meter,
+         activity,
+         index,
+         onReasoningSummary: onReasoningSummary,
+       );
+
+  void delta(String text) {
+    if (!stream.closed) _delta(text);
+  }
+
+  void emitFinalSuffix() {
+    final text = stream.completedText;
+    if (text.length > output.length && text.startsWith(output.toString())) {
+      emit(text.substring(output.length));
+    }
+  }
 
   void emit(String? text) {
-    if (text == null || text.isEmpty) return;
+    if (stream.closed || text == null || text.isEmpty) return;
+    _append(text);
+  }
+
+  // Only the owner sealing this stream can publish the image-only label,
+  // and only after successful storage. Keep its count independent of callbacks.
+  void Function()? seal() {
+    if (stream.closed) return null;
+    stream.close();
+    final count = stream.images.length;
+    if (count == 0 || output.isNotEmpty) return null;
+    return () => _append('已生成 $count 张图片');
+  }
+
+  void _append(String text) {
     meter.first ??= meter.clock.elapsedMilliseconds;
     output.write(text);
-    delta(text);
+    _delta(text);
   }
 }
 

@@ -1,42 +1,66 @@
 import 'dart:async';
+import 'dart:ffi';
 
 import 'data.dart';
 import 'infrastructure/api/aimux_api.dart';
 import 'infrastructure/api/kimi_search.dart';
+import 'infrastructure/api/tool_budget.dart';
 import 'meter.dart';
+import 'native_core.dart';
 import 'services/agent/activity.dart';
 import 'services/agent/model_api.dart';
 import 'services/agent/problem.dart';
 import 'services/agent/tool_executor.dart';
+import 'services/diagnostics/trace_store.dart';
+import 'services/skills/skill_python.dart';
 
 export 'services/agent/problem.dart';
-export 'services/agent/tool_executor.dart' show tools, calculate, McpCaller;
+export 'services/agent/tool_executor.dart'
+    show ToolExecutor, calculate, McpCaller;
+
+part 'services/agent/native_schedule.dart';
 
 /// One instance owns one run, including all tool continuations.
 class Agent {
   final Ledger? ledger;
+  TraceRun? trace;
+  SkillPython? skillPython;
+  String Function()? instructionsWithoutFunctions;
+  void Function(String requestId, String text)? onReasoningSummary;
   bool unsaved = false;
   bool stopped = false;
   ModelApi? _api;
   KimiSearch? _kimi;
   final _cancelled = Completer<void>();
   void Function()? _cancelMcp;
+  (_Schedule, ModelStep)? _activeStep;
   final ModelApi Function(Gateway, List<Json>, bool)? _factory;
   Agent([this.ledger]) : _factory = null;
   Agent.withApi(this._factory, [this.ledger]);
 
   void stop() {
     if (stopped) return;
-    stopped = true;
-    _cancelled.complete();
-    _api?.stop();
-    _kimi?.close();
-    _cancelMcp?.call();
+    final active = _activeStep;
+    _activeStep = null;
+    try {
+      if (active != null) active.$1.advance(true, request: active.$2);
+    } finally {
+      active?.$2.stream.close();
+      if (!stopped) {
+        stopped = true;
+        _cancelled.complete();
+        _api?.stop();
+        _kimi?.close();
+        _cancelMcp?.call();
+      }
+    }
   }
 
-  Future<void> _save(Meter meter, String state) async {
+  Future<void> _save(Meter meter, String state, {String? reason}) async {
     try {
-      await ledger?.add(meter.finish(state));
+      final row = meter.finish(state);
+      RequestTrace.of(meter)?.finish(row.data, reason: reason);
+      await ledger?.add(row);
     } catch (_) {
       unsaved = true;
     }
@@ -54,6 +78,7 @@ class Agent {
     String? turnId,
     String? attemptId,
     void Function(Json)? onActivity,
+    Future<void> Function(List<String>)? onImages,
     List<Json> mcpTools = const [],
     McpCaller? callMcp,
   }) async {
@@ -71,20 +96,26 @@ class Agent {
         if (!stopped) onActivity?.call(event);
       },
     );
+    var target = g;
     Future<void> check({
       bool external = false,
       List<Json> functions = const [],
     }) async {
       await ledger?.checkBudget(
-        g,
+        target,
         sessionId: sessionId,
         turnId: turnId,
         test: test || probe,
         messages: [
           ...api.input,
           ...api.extraPrompt,
-          ...functions,
-          if (probe && !test) {'role': 'system', 'content': g.instructions},
+          if (!test && !external) ...[
+            if (toolBudgetPayload(target, functions) case final payload
+                when payload.isNotEmpty)
+              {'role': 'tool', 'content': payload},
+            if (probe && !api.input.any((item) => item['role'] == 'system'))
+              {'role': 'system', 'content': g.instructions},
+          ],
         ],
         externalTool: external,
       );
@@ -97,6 +128,8 @@ class Agent {
         () => stopped,
         () => check(external: true),
         test: test,
+        probe: probe,
+        python: skillPython,
         mcpTools: mcpTools,
         callMcp: callMcp == null
             ? null
@@ -108,56 +141,139 @@ class Agent {
               ]),
         search: _kimi?.search,
       );
-      for (var step = 0; step <= ToolExecutor.maxRounds && !stopped; step++) {
-        final functions = executor.available(step);
-        await check(functions: functions);
-        if (stopped) return;
-        final meter = Meter(
-          g,
-          test || probe,
-          sessionId: sessionId,
-          turnId: turnId,
-          attemptId: attemptId,
-        );
-        final request = ModelStep(meter, activity, step, functions, delta);
-        await _save(meter, '进行中');
-        var success = false;
-        late List<ToolCall> calls;
-        try {
-          if (stopped) return;
-          meter.clock
-            ..reset()
-            ..start();
-          await api.send(request);
-          if (stopped) return;
-          final failure = request.stream.failure;
-          if (failure != null) throw failure;
-          if (!request.stream.ended ||
-              request.output.isEmpty && request.calls.isEmpty) {
-            throw const Problem('未收到完整流式回复', code: 'incomplete');
+      final schedule = _Schedule();
+      late List<Json> functions;
+      ModelStep? request;
+      Meter? dispatched;
+      RequestTrace? capture;
+      void Function()? imageLabel;
+      List<ToolCall> calls = const [];
+      late List<String> results;
+      try {
+        while (true) {
+          switch (schedule.action) {
+            case _Action.budget:
+              functions = executor.available(schedule.step);
+              if (!test &&
+                  !probe &&
+                  schedule.step > 0 &&
+                  functions.isEmpty &&
+                  instructionsWithoutFunctions != null) {
+                target = g.withPrompt(instructionsWithoutFunctions!());
+              }
+              await check(functions: functions);
+            case _Action.reserve:
+              final meter = Meter(
+                target,
+                test || probe,
+                sessionId: sessionId,
+                turnId: turnId,
+                attemptId: attemptId,
+              );
+              request = ModelStep(
+                meter,
+                activity,
+                schedule.step,
+                functions,
+                delta,
+                onReasoningSummary: onReasoningSummary,
+              );
+              await _save(meter, '进行中');
+            case _Action.send:
+              _activeStep = (schedule, request!);
+              dispatched = request.meter;
+              capture = trace?.begin(dispatched, schedule.step);
+              dispatched.clock
+                ..reset()
+                ..start();
+              await api.send(request);
+            case _Action.seal:
+              // No adapter events may alter a batch while we await storage.
+              _activeStep = null;
+              imageLabel = request!.seal();
+              calls = request.calls.isEmpty ? const [] : List.of(request.calls);
+            case _Action.images:
+              final images = request!.stream.images.values.toList();
+              await onImages?.call(images);
+              if (!stopped) imageLabel?.call();
+            case _Action.validate:
+              try {
+                calls = executor.validate(schedule.step, calls);
+              } finally {
+                // Keep the actual deduplicated plan, or the rejected batch
+                // if validation stopped execution before the first call.
+                capture?.planTools(
+                  calls.map((c) => (c.id, c.name, c.arguments)),
+                );
+              }
+            case _Action.save:
+              await _save(dispatched!, '成功');
+              dispatched = null;
+            case _Action.execute:
+              results = await executor.execute(
+                calls,
+                onStart: capture?.toolStarted,
+                onComplete: capture?.toolCompleted,
+              );
+            case _Action.append:
+              api.appendResults(request!, calls, results);
+              request = null;
+              calls = const [];
+            case _Action.done:
+              return;
+            case _Action.stopped:
+              capture?.stopTools(cancelled: true);
+              return;
+            case _Action.discard:
+              try {
+                await ledger?.discardUnsent(request!.meter.id);
+              } catch (_) {
+                unsaved = true;
+              }
+              return;
+            case _Action.incomplete:
+              throw const Problem('未收到完整流式回复', code: 'incomplete');
+            case _Action.failed:
+              throw request!.stream.failure!;
+            case _Action.invalid:
+              throw const Problem('请求调度状态无效');
           }
-          calls = executor.validate(step, request.calls);
-          success = true;
-        } catch (_) {
-          if (stopped) return;
-          final failure = request.stream.failure;
-          if (failure != null) throw failure;
-          rethrow;
-        } finally {
-          await _save(
-            meter,
-            stopped
-                ? '已停止'
-                : success
-                ? '成功'
-                : '失败',
+          schedule.advance(stopped, request: request, calls: calls);
+        }
+      } catch (error) {
+        if (schedule.action == _Action.validate ||
+            schedule.action == _Action.execute) {
+          capture?.stopTools(
+            cancelled: stopped,
+            rejected: schedule.action == _Action.validate,
+            error: describe(error),
+            code: switch (error) {
+              Problem() => error.code,
+              BudgetExceeded() => 'budget',
+              _ => 'tool',
+            },
           );
         }
-
-        if (stopped || calls.isEmpty) return;
-        final results = await executor.execute(calls);
+        schedule.advance(stopped, request: request, threw: true);
         if (stopped) return;
-        api.appendResults(request, calls, results);
+        // The stream error takes precedence over a secondary SDK exception.
+        final failure = request?.stream.failure;
+        if (dispatched != null && failure != null) {
+          throw failure;
+        }
+        rethrow;
+      } finally {
+        _activeStep = null;
+        request?.stream.close();
+        if (dispatched != null) {
+          await _save(
+            dispatched,
+            stopped ? '已停止' : '失败',
+            reason: stopped
+                ? 'stopped'
+                : request?.stream.failure?.code ?? 'incomplete',
+          );
+        }
       }
     } catch (error) {
       if (stopped) return;

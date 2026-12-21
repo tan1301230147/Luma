@@ -17,6 +17,7 @@ void main() {
   Future<String> roundtrip(
     String body, {
     required bool responses,
+    String? protocol,
     int status = 200,
   }) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -38,6 +39,7 @@ void main() {
     final gateway = Gateway(
       url: 'http://127.0.0.1:${server.port}/v1',
       responses: responses,
+      protocol: protocol,
     );
     final transport = await Transport.open(gateway);
     addTearDown(transport.close);
@@ -51,14 +53,61 @@ void main() {
     transport.begin(state, test: false);
     final client = HttpClient();
     addTearDown(() => client.close(force: true));
-    final path = responses ? '/responses' : '/chat/completions';
-    final target = Uri.parse(transport.url + path);
+    final target = Uri.parse(transport.url).resolve(transport.route.localPath);
     final req = await client.postUrl(target);
-    req.headers.set('Authorization', 'Bearer ${transport.token}');
+    req.headers.set(
+      transport.route.header,
+      transport.route.credential(transport.token),
+    );
     req.write('{}');
     final res = await req.close().timeout(const Duration(seconds: 3));
     return utf8.decoder.bind(res).join().timeout(const Duration(seconds: 3));
   }
+
+  for (final protocol in ['anthropic', 'gemini']) {
+    test('$protocol requires its own terminal event even with DONE', () async {
+      final partial = protocol == 'anthropic'
+          ? '{"type":"message_start","message":{"id":"msg_1"}}'
+          : '{"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}';
+      final stream = 'data: $partial\n\ndata: [DONE]\n\n';
+      expect(
+        await roundtrip(stream, responses: false, protocol: protocol),
+        stream,
+      );
+      expect(state.ended, isFalse);
+    });
+  }
+
+  test(
+    'Independent SSE records with missing blank lines keep metadata',
+    () async {
+      const stream =
+          'data: {"choices":[{"finish_reason":"length"}]}\n'
+          'data: {"usage":{"total_tokens":7}}\n'
+          'data: [DONE]\n\n';
+      expect(await roundtrip(stream, responses: false), stream);
+      expect(state.failure?.code, 'length');
+      expect(state.meter.total, 7);
+      expect(state.ended, isTrue);
+    },
+  );
+
+  test(
+    'Multi-line data and a trailing event preserve bytes, error and usage',
+    () async {
+      const stream =
+          '\ufeff: 元数据\r\n'
+          'data: {"choices":[{"delta":{"content":"中文"},\r\n'
+          'data: "finish_reason":"length"}]}\r\n\r\n'
+          'data: {"usage":\n'
+          'data: {"prompt_tokens":12,"completion_tokens":3}}\n\n'
+          'data: [DONE]';
+      expect(await roundtrip(stream, responses: false), stream.substring(1));
+      expect(state.failure?.code, 'length');
+      expect(state.meter.total, 15);
+      expect(state.ended, isTrue);
+    },
+  );
 
   test(
     'AIMux observes truncation without changing bytes or losing tail usage',

@@ -8,6 +8,8 @@ use syntect::{
     easy::HighlightLines, highlighting::ThemeSet, parsing::SyntaxSet, util::LinesWithEndings,
 };
 
+mod stream;
+
 fn highlight(text: &str, lang: &str) -> Vec<Value> {
     static SYNTAX: OnceLock<SyntaxSet> = OnceLock::new();
     static THEMES: OnceLock<ThemeSet> = OnceLock::new();
@@ -46,32 +48,85 @@ fn highlight(text: &str, lang: &str) -> Vec<Value> {
     chunks
 }
 fn render(source: &str, rich: bool) -> String {
+    let events = events(source, rich, false, &mut Vec::new());
+    Value::Array(events.unwrap_or_default()).to_string()
+}
+
+#[derive(Clone, Copy)]
+struct Boundary {
+    start: usize,
+    count: usize,
+    // First byte of the next line after an explicit closing fence.
+    sealed: Option<usize>,
+}
+
+fn events(
+    source: &str,
+    rich: bool,
+    streaming: bool,
+    boundaries: &mut Vec<Boundary>,
+) -> Option<Vec<Value>> {
     let mut out = vec![];
     let mut depth = 0usize;
-    let mut code = None::<(String, String)>;
-    for ev in Parser::new_ext(
+    let mut code = None::<(String, String, usize)>;
+    for (ev, range) in Parser::new_ext(
         source,
         Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH,
-    ) {
+    )
+    .into_offset_iter()
+    {
         if out.len() > 30000 {
-            return "[]".into();
+            return None;
         }
-        if let Some((lang, body)) = code.as_mut() {
+        if let Some((lang, body, body_end)) = code.as_mut() {
             match ev {
-                Event::Text(s) => body.push_str(&s),
+                Event::Text(s) => {
+                    body.push_str(&s);
+                    *body_end = range.end;
+                }
                 Event::End(_) => {
-                    let colors = if rich { highlight(body, lang) } else { vec![] };
-                    out.push(json!(["block", lang, body, colors]));
+                    let closed = source[*body_end..range.end].contains(['`', '~']);
+                    if depth == 0 && closed {
+                        if let Some(boundary) = boundaries.last_mut() {
+                            boundary.sealed = source[range.end..]
+                                .find(['\n', '\r'])
+                                .map(|i| range.end + i + 1);
+                        }
+                    }
+                    let colors = if rich || (streaming && closed) {
+                        highlight(body, lang)
+                    } else {
+                        vec![]
+                    };
+                    // CommonMark also emits End at EOF or the end of a list/quote.
+                    // Only a real fence leaves delimiters after the last text event.
+                    if matches!(lang.as_str(), "mermaid" | "html") && !closed {
+                        out.push(json!(["block", lang, body, colors, false]));
+                    } else {
+                        out.push(json!(["block", lang, body, colors]));
+                    }
                     code = None;
                 }
                 _ => (),
             }
             continue;
         }
+        // One top-level event group becomes one Dart child. Record the
+        // original line start so indentation survives a tail-only parse.
+        if depth == 0 {
+            let start = source[..range.start]
+                .rfind(['\n', '\r'])
+                .map_or(0, |i| i + 1);
+            boundaries.push(Boundary {
+                start,
+                count: out.len(),
+                sealed: None,
+            });
+        }
         let v = match ev {
             Event::Start(tag) => {
                 if depth > 40 {
-                    return "[]".into();
+                    return None;
                 }
                 if let Tag::CodeBlock(kind) = tag {
                     let lang = match kind {
@@ -80,7 +135,10 @@ fn render(source: &str, rich: bool) -> String {
                         }
                         _ => String::new(),
                     };
-                    code = Some((lang, String::new()));
+                    let body_start = source[range.clone()]
+                        .find(['\n', '\r'])
+                        .map_or(range.end, |i| range.start + i + 1);
+                    code = Some((lang, String::new(), body_start));
                     continue;
                 }
                 depth += 1;
@@ -115,7 +173,7 @@ fn render(source: &str, rich: bool) -> String {
         };
         out.push(v);
     }
-    Value::Array(out).to_string()
+    Some(out)
 }
 /// # Safety
 /// Input points to len readable bytes. Release output once with luma_free.
@@ -138,6 +196,31 @@ pub unsafe extern "C" fn luma_free(p: *mut c_char) {
     }
 }
 #[test]
+fn preview_fences() {
+    fn block(markdown: &str) -> Value {
+        let events: Vec<Value> = serde_json::from_str(&render(markdown, false)).unwrap();
+        events.into_iter().find(|e| e[0] == "block").unwrap()
+    }
+    assert_eq!(
+        block("```mermaid\nflowchart LR\nA --> B\n"),
+        json!(["block", "mermaid", "flowchart LR\nA --> B\n", [], false])
+    );
+    assert_eq!(block("````html\n<p>\n```")[4], false);
+    assert_eq!(block("~~~html")[4], false);
+    assert_eq!(block("```html\n    ```")[4], false);
+    assert_eq!(block("```html\ntext```")[4], false);
+    assert_eq!(block("> ```mermaid\n> graph TD\n\n正文")[4], false);
+    for closed in [
+        "> ```MERMAID extra\n> graph TD\n> ```",
+        "- ~~~html\r\n  <p>\r\n  ~~~~  \r\n",
+        "```html\n```",
+        "```html\n\n   ```\n\n正文",
+        "```rust\nfn main() {}",
+    ] {
+        assert_eq!(block(closed).as_array().unwrap().len(), 4, "{closed}");
+    }
+}
+#[test]
 fn gfm() {
     let s = render(
         "# 标题\n\n- [x] **列表**\n\n|列|\n|--|\n|值|\n\n```rust\nfn main() {}\n```",
@@ -149,4 +232,3 @@ fn gfm() {
     assert!(highlight("fn main() {}", "rust").len() > 1);
     assert!(render("```py\nprint(1)", false).contains("print(1)"));
 }
-

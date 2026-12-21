@@ -130,7 +130,7 @@ class ImpactTest(unittest.TestCase):
     def test_master_only_docs_since_release_no_packages(self):
         os.environ["GITHUB_REF"] = "refs/heads/master"
         git("tag", "v1.3.0+103", self.base)
-        commit("docs/guide.md")
+        commit("docs/guide.md", "CHANGELOG.md", "screenshots/download/Luma-Android-arm64-v8a.apk.svg")
         self.assertEqual(self.run_plan(), (["docs"], "false"))
         self.gh.assert_called_once()
 

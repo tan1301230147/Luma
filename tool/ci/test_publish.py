@@ -1,5 +1,6 @@
 """Exercise publishing using only synthetic files and an in-memory GitHub API."""
 from contextlib import chdir
+from base64 import b64decode
 import hashlib
 import json
 import os
@@ -28,6 +29,31 @@ PACKAGES = {
 
 
 class ReleaseNotesTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))
+        Path("CHANGELOG.md").write_text(
+            "# 版本记录\n\n## 未发布\n\n- Claude 和 Gemini 支持附件。\n\n## v2.0.0+121\n\n- 旧版。\n", encoding="utf-8")
+
+    def test_readme_and_release_have_the_same_four_stacks_of_badges(self):
+        readme = Path(__file__).resolve().parents[2].joinpath("README.md").read_text(encoding="utf-8")
+        notes = publish.release_notes(REPO, "v2.0.0+123", SHA, "Luma 2", "2.0.0")
+        self.assertIn("| 平台 | 下载 |", readme)
+        self.assertIn("| 平台 | 下载 |", notes)
+        for text, prefix, images in (
+            (readme, "latest/download", ""),
+            (notes, "download/v2.0.0%2B123", f"https://raw.githubusercontent.com/{REPO}/{SHA}/"),
+        ):
+            for system, count in (("Android", 3), ("Windows", 4), ("macOS", 2), ("Linux", 6)):
+                rows = [line for line in text.splitlines() if line.startswith(f"| {system} |")]
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0].count("<br>"), count - 1)
+                pairs = re.findall(r"\[!\[[^\]]+\]\(([^)]+)\)\]\([^)]+/releases/" +
+                                   re.escape(prefix) + r"/([^)]+)\)", rows[0])
+                self.assertCountEqual([name for _, name in pairs],
+                                      [name for name in PACKAGES if name.startswith(f"Luma-{system}-")])
+                for image, name in pairs:
+                    self.assertEqual(image, images + "screenshots/download/" + name + ".svg")
+
     def test_upgrade_notice_and_complete_downloads_for_v2(self):
         notes = publish.release_notes(REPO, "v2.0.0+123", SHA, "Luma 2", "2.0.0")
         for topic in ("v2", "不迁移", "重新导入", "API Key", "Claude", "Gemini", "附件"):
@@ -45,6 +71,8 @@ class PublishTest(unittest.TestCase):
             "GITHUB_REF": "refs/heads/master", "GITHUB_EVENT_NAME": "push",
         }))
         Path("pubspec.yaml").write_text("version: 1.4.0+101\n")
+        Path("CHANGELOG.md").write_text(
+            "# 版本记录\n\n## 未发布\n\n- 窄屏可以预览对话。\n\n## v1.4.0+122\n\n- 上次的功能。\n", encoding="utf-8")
         self.dist = Path("dist")
         self.dist.mkdir()
         for name in PACKAGES:
@@ -59,6 +87,8 @@ class PublishTest(unittest.TestCase):
         self.interrupt = None
         self.latest = None
         self.before_verify = None
+        self.archive = None
+        self.block_archive = False
 
     def gh(self, command, **options):
         self.assertEqual(command[:2], ["gh", "api"])
@@ -76,7 +106,26 @@ class PublishTest(unittest.TestCase):
                               if self.tag_sha else [])
         if path == f"repos/{REPO}/commits/master":
             return json.dumps({"sha": self.master})
+        if path == "graphql":
+            self.assertFalse(self.release["draft"])
+            self.assertEqual(self.tag_sha, SHA)
+            self.assertEqual(len(self.release["assets"]), 16)
+            body = json.loads(options["input"])
+            data = body["variables"]["input"]
+            self.assertEqual(data["branch"], {"repositoryNameWithOwner": REPO, "branchName": "master"})
+            self.assertEqual(data["expectedHeadOid"], self.master)
+            [file] = data["fileChanges"]["additions"]
+            self.assertEqual(file["path"], "CHANGELOG.md")
+            self.assertIn(TAG, data["message"]["headline"])
+            self.writes.append(("COMMIT", path))
+            if self.block_archive:
+                raise subprocess.CalledProcessError(1, command)
+            self.archive = b64decode(file["contents"]).decode()
+            self.master = "d" * 40
+            return json.dumps({"data": {"createCommitOnBranch": {"commit": {"oid": self.master}}}})
         if path == RELEASES and method == "POST":
+            self.notes = next(arg[5:] for arg in args if arg.startswith("body="))
+            self.title = next(arg[5:] for arg in args if arg.startswith("name="))
             self.assertIsNone(self.release)
             self.assertIn("draft=true", args)
             self.assertIn(f"tag_name={TAG}", args)
@@ -112,6 +161,33 @@ class PublishTest(unittest.TestCase):
         else:
             self.fail(command)
         return json.dumps(self.release)
+
+    def test_only_pending_changes_appear_in_chinese_release(self):
+        publish.main()
+        self.assertIn("窄屏可以预览对话。", self.notes)
+        self.assertNotIn("上次的功能", self.notes)
+        self.assertNotIn("Astra", self.notes)
+        self.assertIn("本次更新", self.notes)
+        self.assertIn("构建", self.title)
+
+    def test_archive_after_publication_and_retry_after_interrupted_writeback(self):
+        self.block_archive = True
+        with self.assertRaises(subprocess.CalledProcessError):
+            publish.main()
+        self.assertFalse(self.release["draft"])
+        self.block_archive = False
+        self.writes.clear()
+        publish.main()
+        self.assertEqual(self.writes, [("COMMIT", "graphql")])
+        self.assertEqual(self.archive, "# 版本记录\n\n## 未发布\n\n## v1.4.0+123\n\n- 窄屏可以预览对话。\n\n"
+                         "## v1.4.0+122\n\n- 上次的功能。\n")
+
+    def test_empty_or_malformed_changes_cannot_create_release(self):
+        for text in ("## 上一版\n", "# 版本记录\n\n## 未发布\n\n## v1.4.0+122\n\n- 旧版。\n"):
+            Path("CHANGELOG.md").write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "CHANGELOG"):
+                publish.main()
+        self.assertFalse(self.writes)
 
     def test_same_size_corruption_blocks_publication(self):
         self.corrupt = APK
@@ -187,7 +263,7 @@ class PublishTest(unittest.TestCase):
         self.interrupt = None
         self.writes.clear()
         publish.main()
-        self.assertEqual([method for method, _ in self.writes], ["POST"] * 13 + ["PATCH"])
+        self.assertEqual([method for method, _ in self.writes], ["POST"] * 13 + ["PATCH", "COMMIT"])
         self.assertFalse(self.release["draft"])
 
     def test_cancellation_leaves_draft_unpublished(self):
@@ -250,3 +326,4 @@ class PublishTest(unittest.TestCase):
         self.master = "b" * 40
         publish.main()
         self.assertEqual(self.latest, "false")
+        self.assertIsNone(self.archive)

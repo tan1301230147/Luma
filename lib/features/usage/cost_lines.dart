@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../meter.dart';
 import '../../style.dart';
+import 'cost_popup.dart';
 
 String usd(double? v) => v == null
     ? '—'
@@ -14,18 +15,26 @@ String usd(double? v) => v == null
 
 /// A provider's bill is independent of the rate-card breakdown.
 class CostLines extends StatelessWidget {
-  const CostLines(this.amounts, {super.key});
+  const CostLines(this.amounts, {super.key, this.request});
   final CostBreakdown amounts;
+  final RecordRow? request;
 
   @override
   Widget build(BuildContext context) {
     final b = amounts;
-    Widget line(String name, double? amount, int count, {bool total = false}) {
+    final input = request?.inputAmounts;
+    Widget line(CostPart part, double? amount, int count) {
+      final total = part == CostPart.total;
       final partial = count > 0 && count < b.count;
       final estimate = amount != null && (!total || b.hasEstimates);
-      final label = Text(name, style: total ? context.strong : context.small);
+      final label = Text(
+        part.title,
+        style: total ? context.strong : context.small,
+      );
+      final value =
+          '${estimate ? '≈ ' : ''}${usd(amount)}${partial ? '（部分）' : ''}';
       final number = Text(
-        '${estimate ? '≈ ' : ''}${usd(amount)}${partial ? '（部分）' : ''}',
+        value,
         textAlign: TextAlign.end,
         style: context.strong.copyWith(
           fontSize: total ? 18 : 15,
@@ -34,27 +43,43 @@ class CostLines extends StatelessWidget {
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
       );
+      final content = Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 3,
+        children: [label, number],
+      );
+      if (request case final row?) {
+        return CostButton(
+          rows: [row],
+          part: part,
+          label: '${part.title} $value',
+          child: SizedBox(width: double.infinity, child: content),
+        );
+      }
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 3,
-          children: [label, number],
-        ),
+        child: content,
       );
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        line('新增输入金额', b.input, b.inputCount),
-        line('缓存命中金额', b.cache, b.cacheCount),
-        line('输出金额', b.output, b.outputCount),
+        line(
+          CostPart.input,
+          input == null ? b.input : input.fresh,
+          b.inputCount,
+        ),
+        line(CostPart.cache, b.cache, b.cacheCount),
+        if (input != null)
+          line(CostPart.write, input.write, input.write == null ? 0 : 1),
+        line(CostPart.output, b.output, b.outputCount),
         Divider(height: 14, color: context.line),
-        line('总金额', b.total, b.totalCount, total: true),
-        if (b.hasWrites) Text('新增输入金额含缓存写入费用。', style: context.small),
+        line(CostPart.total, b.total, b.totalCount),
+        if (input == null && b.hasWrites)
+          Text('新增输入金额含缓存写入费用。', style: context.small),
         if (b.hasReported)
           Text(
             b.hasEstimates ? '总金额优先采用实报，缺失时按单价估算。' : '总金额采用供应商实报，分项按单价估算。',

@@ -15,27 +15,24 @@ void applyAnthropicOptions(Json body, Gateway g, bool test) {
       'effort': g.effort,
     };
   }
-  // Basic web tools don't implicitly opt a user into code execution.
-  final hosted = <Json>[
+  final tools = <Json>[
+    if (g.uses('function'))
+      ...?(body['tools'] as List?)?.whereType<Json>().where(
+        (tool) => tool['input_schema'] is Map,
+      ),
     if (g.uses('web_search'))
       {'type': 'web_search_20250305', 'name': 'web_search'},
-    if (g.uses('web_fetch'))
-      {'type': 'web_fetch_20250910', 'name': 'web_fetch'},
-    if (g.uses('code_interpreter'))
-      {'type': 'code_execution_20250825', 'name': 'code_execution'},
   ];
-  if (hosted.isNotEmpty) {
-    final tools = body['tools'] as List? ?? const [];
-    body['tools'] = [
-      ...tools,
-      for (final item in hosted)
-        if (!tools.any((t) => t['name'] == item['name'])) item,
-    ];
+  if (tools.isEmpty) {
+    body.remove('tools');
+  } else {
+    body['tools'] = tools;
   }
 }
 
 /// Observe only accounting, activities and completion. AIMux consumes the SSE.
 void observeAnthropicEvent(Json event, StreamState stream) {
+  if (stream.closed) return;
   switch (event['type']) {
     case 'message_start':
       final message = event['message'];
@@ -91,7 +88,9 @@ void _usage(StreamState stream, Object? frame) {
     'cache_creation_input_tokens',
     'cache_read_input_tokens',
   ]) {
-    final value = stream.meter.count(frame[key]);
+    final value = key.startsWith('cache_')
+        ? stream.meter.cacheCount(frame[key])
+        : stream.meter.count(frame[key]);
     if (value != null) usage[key] = value;
   }
   final fresh = usage['input_tokens'] as int?;
@@ -110,10 +109,6 @@ void _usage(StreamState stream, Object? frame) {
 
 String? _hostedType(Object? name) => switch (name) {
   'web_search' => 'web_search',
-  'web_fetch' => 'web_fetch',
-  'code_execution' ||
-  'bash_code_execution' ||
-  'text_editor_code_execution' => 'code_interpreter',
   _ => null,
 };
 
@@ -145,20 +140,14 @@ void _activity(StreamState stream, Json block) {
           content['type'].toString().endsWith('_error'));
   Problem? error;
   if (failed) {
-    error = type == 'code_interpreter'
-        ? interpreterError
-        : Problem('${toolLabels[type]}失败，请检查 Claude 工具权限', code: type);
+    error = Problem('${toolLabels[type]}失败，请检查 Claude 工具权限', code: type);
     stream.failure ??= error;
   }
   stream.activity.update(
     key,
     type,
     failed ? 'failed' : 'completed',
-    sources: switch (type) {
-      'web_search' => content,
-      'web_fetch' => [content],
-      _ => null,
-    },
+    sources: content,
     error: error?.message,
   );
 }

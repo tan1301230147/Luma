@@ -18,6 +18,18 @@ class _Memory extends Vault {
   }
 }
 
+class _FailSecondDelete extends FileVault {
+  _FailSecondDelete(super.root);
+
+  int deletes = 0;
+
+  @override
+  Future<void> deleteConversation(String id) async {
+    if (++deletes == 2) throw const FileSystemException('deletion failed');
+    await super.deleteConversation(id);
+  }
+}
+
 void main() {
   late FileVault disk;
   late ConversationStore store;
@@ -174,6 +186,35 @@ void main() {
     },
   );
 
+  test('A deletion queued during creation can be undone', () async {
+    final creation = store.save([first, second]);
+    final removal = store.save([second], changed: second);
+    await creation;
+    final undo = store.save([first, second], changed: second);
+    await Future.wait([removal, undo]);
+    final restored = await ConversationStore(disk).load();
+    expect(restored.map((thread) => thread.id), [first.id, second.id]);
+  });
+
+  test('A late save after deletion cannot replace the other stream', () async {
+    await store.save([first, second]);
+    first.turns.single.regenerate('m', endpoint: 'a');
+    second.turns.single.regenerate('m', endpoint: 'b');
+    first.turns.single.answer = 'a partial';
+    final writing = store.save([first, second], changed: first);
+    second.turns.single.answer = 'b partial';
+    final switched = store.save([second, first], changed: second);
+    final deletion = store.save([second]);
+    first.turns.single.answer = 'a late';
+    final lateSave = store.save([second], changed: first);
+    await Future.wait([writing, switched, deletion, lateSave]);
+    expect(await disk.conversationIds(), [second.id]);
+    final restored = (await ConversationStore(disk).load()).single;
+    final interrupted = restored.turns.single.versions.last;
+    expect(interrupted.answer, 'b partial');
+    expect(interrupted.status, AnswerStatus.interrupted);
+  });
+
   test('Injected memory vault keeps the history fixture interface', () async {
     final memory = _Memory();
     final local = ConversationStore(memory);
@@ -217,4 +258,36 @@ void main() {
       expect((await store.load()).single.draft, 'retry later');
     },
   );
+
+  test(
+    'Deleting a chat after its index write failed removes its file',
+    () async {
+      await store.save([second]);
+      final index = disk.file('conversation-index');
+      final blocker = await Directory('${index.path}.$pid.tmp').create();
+      await expectLater(
+        store.save([first, second], changed: first),
+        throwsA(isA<FileSystemException>()),
+      );
+      await blocker.delete();
+      second.draft = 'still working';
+      await store.save([second], changed: second);
+      await index.writeAsString('{');
+      final restored = await ConversationStore(disk).load();
+      expect(restored.map((thread) => thread.id), [second.id]);
+      expect(restored.single.draft, 'still working');
+    },
+  );
+
+  test('A partial deletion can be rolled back by the next chat save', () async {
+    final local = ConversationStore(_FailSecondDelete(disk.root));
+    await local.save([first, second]);
+    await expectLater(local.save([]), throwsA(isA<FileSystemException>()));
+    second.draft = 'newer';
+    await local.save([first, second], changed: second);
+    final restored = await ConversationStore(disk).load();
+    expect(restored.map((thread) => thread.id), [first.id, second.id]);
+    expect(restored.first.turns.single.answer, 'answer1');
+    expect(restored.last.draft, 'newer');
+  });
 }

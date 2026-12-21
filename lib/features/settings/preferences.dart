@@ -11,7 +11,6 @@ import '../../style.dart';
 import '../../theme_page.dart';
 import '../assistants/assistant_page.dart';
 import '../assistants/assistants.dart';
-import '../assistants/provider_defaults.dart';
 import '../mcp/mcp_page.dart';
 import '../pricing/pricing_page.dart';
 import '../skills/skills_page.dart';
@@ -137,14 +136,11 @@ class _PreferencesState extends State<Preferences> {
                     '助手',
                     '${assistants?.active.name ?? 'Luma'} · 提示词、模型与权限',
                     () => open(
-                      assistants == null
-                          ? AssistantSettings(widget.read, widget.commit)
-                          : AssistantPage(
-                              widget.read,
-                              widget.commit,
-                              assistants,
-                              skills: skills,
-                            ),
+                      AssistantPage(
+                        widget.read,
+                        assistants ?? AssistantStore(widget.vault),
+                        skills: skills,
+                      ),
                     ),
                   ),
                 ]),
@@ -156,7 +152,9 @@ class _PreferencesState extends State<Preferences> {
                     b.active.ready
                         ? '连接与协议 · ${b.items.fold<int>(0, (a, g) => a + g.ids.length)} 个模型'
                         : '先填写 API Key，再测试连接',
-                    () => open(Providers(widget.read, widget.configure)),
+                    () => open(
+                      Providers(widget.read, widget.configure, widget.commit),
+                    ),
                   ),
                   div(),
                   entry(

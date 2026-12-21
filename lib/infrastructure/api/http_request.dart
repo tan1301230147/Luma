@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../../data.dart';
 import '../../meter.dart';
+import '../../services/diagnostics/trace_store.dart';
 import '../../services/agent/problem.dart';
 import 'native/anthropic.dart';
 import 'native/gemini.dart';
@@ -13,10 +14,11 @@ import 'route.dart';
 Future<HttpClientRequest> post(
   HttpClient client,
   Gateway g,
-  String path,
-) async {
+  String path, {
+  ApiRoute? binding,
+}) async {
   if (checkUrl(g.url) != null) throw const Problem('供应商地址无效');
-  final route = ApiRoute(g);
+  final route = binding ?? ApiRoute(g);
   final req = await client.postUrl(Uri.parse('${cleanUrl(g.url)}$path'));
   req.followRedirects = false;
   req.headers.contentType = ContentType.json;
@@ -43,22 +45,13 @@ Future<HttpClientResponse> sendBody(
     default:
       g.applyOptions(body, test: test);
   }
-  for (final tool in body['tools'] ?? []) {
-    if (tool['type'] == 'code_interpreter' &&
-        (!g.responses ||
-            !g.uses('code_interpreter') ||
-            tool['container'] is! Map ||
-            tool['container']['type'] != 'auto')) {
-      throw const Problem(
-        '代码解释器需要 Responses 协议和自动容器',
-        code: 'code_interpreter',
-      );
-    }
-  }
   final bytes = utf8.encode(jsonEncode(body));
+  final trace = RequestTrace.of(meter);
+  trace?.sent(bytes, endpoint: request.uri);
   request.contentLength = bytes.length;
   request.add(bytes);
   final reply = await request.close();
+  trace?.headers(reply.statusCode, reply.headers);
   meter.status = reply.statusCode;
   meter.requestId =
       reply.headers['x-request-id']?.firstOrNull ??

@@ -1,5 +1,20 @@
+import '../provider/gateway.dart' show tokensPerK, tokensPerM;
 import 'breakdown.dart';
 import 'record.dart';
+
+/// A reply can span tool calls and continuations. Only count output from
+/// requests with a measured generation interval, excluding first-token waits.
+double? replySpeed(List<RecordRow> rows) {
+  if (rows.length == 1) return rows.single.speed;
+  double tokens = 0, elapsed = 0;
+  for (final row in rows) {
+    final ms = row.generationMs, output = row.output;
+    if (ms == null || output == null) continue;
+    tokens += output;
+    elapsed += ms;
+  }
+  return elapsed > 0 ? tokens * 1000 / elapsed : null;
+}
 
 class Totals {
   final breakdown = CostBreakdown();
@@ -25,9 +40,9 @@ class Totals {
         elapsed += r.duration!;
         measuredTimes++;
       }
-      if (r.total != null) {
+      if (r.total case final total?) {
         known++;
-        tokens += r.total!;
+        tokens += total;
       }
       if (r.input != null) measuredInputs++;
       if (r.output != null) measuredOutputs++;
@@ -81,11 +96,17 @@ String digits(int? n) => n == null
         RegExp(r'(\d)(?=(\d{3})+$)'),
         (m) => '${m[1]},',
       );
-String compact(int n) => n >= 1000000
-    ? '${(n / 1000000).toStringAsFixed(2)}M'
-    : n >= 10000
-    ? '${(n / 1000).toStringAsFixed(1)}K'
-    : digits(n);
+String compact(int n) {
+  if (n < tokensPerK) return digits(n);
+  final tenths = (n / (tokensPerK ~/ 10)).round();
+  final millions = tenths >= 10 * tokensPerK;
+  final value = millions
+      ? (n / (tokensPerM ~/ 100)).round() / 100
+      : tenths / 10;
+  final number = value.toString().replaceFirst(RegExp(r'\.0$'), '');
+  return '$number${millions ? 'M' : 'K'}';
+}
+
 String usageTable(List<RecordRow> rows) {
   const columns = {
     'time': '本机时间',
@@ -147,6 +168,9 @@ String usageTable(List<RecordRow> rows) {
             'cacheAmount' => b.cache,
             'outputAmount' => b.output,
             'cost' => b.total,
+            'total' => row.total,
+            'speed' => row.speed,
+            'fresh' => row.measuredFresh,
             _ => row.data[key],
           }),
         )

@@ -34,7 +34,21 @@ class Welcome extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, b) {
-      if (b.maxHeight < 280) return Center(child: Mark(54));
+      final configure = FilledButton.icon(
+        onPressed: setup,
+        iconAlignment: IconAlignment.end,
+        icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+        label: const Text('配置供应商，开启对话', textAlign: TextAlign.center),
+      );
+      if (ready && b.maxHeight < 280) return Center(child: Mark(54));
+      if (!ready && b.maxHeight < MediaQuery.textScalerOf(context).scale(280)) {
+        return Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: configure,
+          ),
+        );
+      }
       return SingleChildScrollView(
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: b.maxHeight),
@@ -96,13 +110,10 @@ class Welcome extends StatelessWidget {
                     '从一个问题开始，或试试下面的灵感',
                     style: TextStyle(fontSize: 14, color: context.secondary),
                   )
-                else
-                  TextButton.icon(
-                    onPressed: setup,
-                    iconAlignment: IconAlignment.end,
-                    icon: Icon(Icons.arrow_forward_rounded, size: 17),
-                    label: Text('配置供应商，开启对话'),
-                  ),
+                else ...[
+                  const SizedBox(height: 8),
+                  configure,
+                ],
                 SizedBox(height: b.maxHeight > 510 ? 32 : 14),
                 for (final e in examples)
                   Padding(

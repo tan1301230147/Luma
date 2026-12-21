@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart'
+    show BoxHitTestEntry, BoxHitTestResult, RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/conversation/conversation.dart';
@@ -29,13 +31,17 @@ class FollowChat extends StatefulWidget {
 }
 
 class FollowChatState extends State<FollowChat> {
-  final scroll = ScrollController(keepScrollOffset: false);
+  late final ScrollController scroll = _TurnScrollController(
+    () => widget.thread != null && _following,
+  );
   final _showJump = ValueNotifier(false);
   final _items = <String, GlobalKey>{};
   bool _following = true, _dragging = false, _queued = false;
   bool _moving = false, _towardEnd = false;
   bool _saveAfterLayout = false;
   ReadingAnchor? _target;
+  ({RenderParagraph paragraph, TextPosition caret, double top, double width})?
+  _readingLine;
   int _start = 0;
   int _turnCount = 0;
   Key _listKey = UniqueKey();
@@ -66,6 +72,7 @@ class FollowChatState extends State<FollowChat> {
     _turnCount = thread.turns.length;
     if (thread.id == _threadId && !shrank) return;
     _threadId = thread.id;
+    _readingLine = null;
     _dragging = _towardEnd = _saveAfterLayout = false;
     final anchor = thread.anchor;
     final index = thread.turns.indexWhere((t) => t.id == anchor?.turnId);
@@ -90,6 +97,7 @@ class FollowChatState extends State<FollowChat> {
   void jumpToTurn(String id, {double offset = 0}) {
     final index = widget.thread?.turns.indexWhere((t) => t.id == id) ?? -1;
     if (index < 0) return;
+    _readingLine = null;
     _following = _dragging = _saveAfterLayout = false;
     _target = ReadingAnchor(turnId: id, offset: offset);
     setState(() => _centerOn(index));
@@ -98,14 +106,27 @@ class FollowChatState extends State<FollowChat> {
   }
 
   void resume() {
+    _readingLine = null;
     final changed = !_following;
+    final turns = widget.thread?.turns;
+    // Keep a mounted reply (and its expanded sections) in place. Only a
+    // distant, unmeasured tail needs a new lazy sliver boundary.
+    final rebuild =
+        changed &&
+        turns != null &&
+        turns.isNotEmpty &&
+        _items[turns.last.id]?.currentContext == null;
+    // A drag can still be active when another pointer taps the button. End
+    // that activity before replacing its list, which would drop ScrollEnd.
+    if (scroll.hasClients && scroll.position.hasContentDimensions) {
+      _move(rebuild ? scroll.offset : scroll.position.maxScrollExtent);
+    }
     _following = true;
-    _saveAfterLayout = false;
+    _dragging = _towardEnd = _saveAfterLayout = false;
     _target = null;
     _showJump.value = false;
     if (changed) {
-      final thread = widget.thread;
-      if (thread != null) setState(() => _centerOn(thread.turns.length));
+      if (rebuild) setState(() => _centerOn(turns.length));
       widget.onPosition?.call(null);
     }
     _schedule();
@@ -132,6 +153,8 @@ class FollowChatState extends State<FollowChat> {
         _move(p.maxScrollExtent);
       } else if (anchor != null) {
         _align(anchor);
+      } else if (_readingLine != null) {
+        _restoreLineAfterResize();
       }
       _showJump.value = !_following && p.extentAfter > 1;
     });
@@ -141,7 +164,7 @@ class FollowChatState extends State<FollowChat> {
   void _move(double pixels) {
     final p = scroll.position;
     final dest = pixels.clamp(p.minScrollExtent, p.maxScrollExtent);
-    if ((p.pixels - dest).abs() < 0.5) return;
+    if (!p.isScrollingNotifier.value && (p.pixels - dest).abs() < 0.5) return;
     _moving = true;
     try {
       scroll.jumpTo(dest);
@@ -180,8 +203,62 @@ class FollowChatState extends State<FollowChat> {
     }
   }
 
+  // Pixel offsets within a turn drift when a side pane rewraps the text.
+  // Capture one visible character after scrolling settles. Do not hit-test on
+  // stream updates or keep a stale selection after switching conversations.
+  void _rememberLine() {
+    _readingLine = null;
+    final view = context.findRenderObject() as RenderBox;
+    final size = view.size;
+    for (final fraction in const [.16, .08, .24, .36]) {
+      final hits = BoxHitTestResult();
+      view.hitTest(
+        hits,
+        position: Offset(size.width / 2, size.height * fraction),
+      );
+      for (final hit in hits.path) {
+        final paragraph = hit.target;
+        if (paragraph is! RenderParagraph || hit is! BoxHitTestEntry) continue;
+        final caret = paragraph.getPositionForOffset(hit.localPosition);
+        final point = paragraph.getOffsetForCaret(caret, Rect.zero);
+        final top = paragraph.localToGlobal(point, ancestor: view).dy;
+        if (!top.isFinite) continue;
+        _readingLine = (
+          paragraph: paragraph,
+          caret: caret,
+          top: top,
+          width: size.width,
+        );
+        return;
+      }
+    }
+  }
+
+  void _restoreLineAfterResize() {
+    final line = _readingLine!;
+    final view = context.findRenderObject() as RenderBox;
+    final text = line.paragraph;
+    if (!text.attached) {
+      _readingLine = null;
+      return;
+    }
+    if (view.size.width == line.width) return;
+    _readingLine = null;
+    if (line.caret.offset >
+        text.text.toPlainText(includeSemanticsLabels: false).length) {
+      return;
+    }
+    final point = text.getOffsetForCaret(line.caret, Rect.zero);
+    final top = text.localToGlobal(point, ancestor: view).dy;
+    if (!top.isFinite) return;
+    _move(scroll.offset + top - line.top);
+    _saveAfterLayout = true;
+    _schedule();
+  }
+
   void _remember() {
     if (widget.onPosition == null) return;
+    _rememberLine();
     for (final item in _layout()) {
       if (item.top <= 0.5 && item.top + item.height > 0.5) {
         final anchor = ReadingAnchor(
@@ -199,6 +276,7 @@ class FollowChatState extends State<FollowChat> {
       return false;
     }
     if (n is ScrollStartNotification) {
+      _readingLine = null;
       _dragging = n.dragDetails != null;
       _towardEnd = false;
       _saveAfterLayout = false;
@@ -308,4 +386,49 @@ class FollowChatState extends State<FollowChat> {
       ),
     ],
   );
+}
+
+class _TurnScrollController extends ScrollController {
+  final bool Function() startAtEnd;
+  _TurnScrollController(this.startAtEnd) : super(keepScrollOffset: false);
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _TurnPosition(
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+    startAtEnd: oldPosition == null && startAtEnd(),
+  );
+}
+
+class _TurnPosition extends ScrollPositionWithSingleContext {
+  _TurnPosition({
+    required super.physics,
+    required super.context,
+    required super.oldPosition,
+    required bool startAtEnd,
+  }) : _correctionsLeft = startAtEnd ? 4 : 0,
+       super(keepScrollOffset: false);
+
+  int _correctionsLeft;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    // Resolve lazy height estimates before painting offset zero. Bound the
+    // retries below the viewport's layout limit. The usual post-frame check
+    // handles any further changes, including delayed Markdown layout.
+    if (!haveDimensions &&
+        _correctionsLeft > 0 &&
+        maxScrollExtent.isFinite &&
+        (maxScrollExtent - pixels).abs() > 0.5) {
+      _correctionsLeft--;
+      correctPixels(maxScrollExtent);
+      return false;
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+  }
 }

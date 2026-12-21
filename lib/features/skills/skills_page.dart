@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../data.dart';
+import '../../agent.dart' show Problem;
+import '../../services/skills/skill_python.dart';
 import '../../services/skills/skill_package.dart';
 import '../../services/skills/skill_source.dart';
 import '../../services/skills/skill_store.dart';
@@ -16,6 +18,7 @@ import '../../style.dart';
 
 part 'skill_import_page.dart';
 part 'skill_detail_page.dart';
+part 'script_trial.dart';
 
 class SkillsPage extends StatelessWidget {
   const SkillsPage({super.key, required this.store});
@@ -65,7 +68,7 @@ class SkillsPage extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              '用 SKILL.md 描述常用任务的步骤。\n导入前可预览指令和参考资料。',
+              '用 SKILL.md 描述常用任务的步骤。\n导入前可预览指令、参考资料和 Python 脚本。',
               textAlign: TextAlign.center,
               style: TextStyle(color: context.secondary, height: 1.6),
             ),

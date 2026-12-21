@@ -39,6 +39,7 @@ class _ConfigPageState extends State<ConfigPage> {
       restore ? '恢复' : '应用',
     );
     if (!accepted || !page.mounted) return false;
+    book = book.withoutLegacyPrompts();
     final current = widget.read().toJson();
     parseConfig(current);
     Json? prior;

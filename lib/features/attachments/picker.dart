@@ -12,8 +12,12 @@ enum _Source { camera, pictures, files }
 
 typedef _Picked = ({AttachmentSource source, String? path});
 
-_Picked _image(XFile file) => (
-  source: (name: file.name, length: file.length, open: () => file.openRead()),
+_Picked _image(XFile file, {String? name}) => (
+  source: (
+    name: name ?? file.name,
+    length: file.length,
+    open: () => file.openRead(),
+  ),
   path: file.path,
 );
 
@@ -27,9 +31,15 @@ Future<List<_Picked>> _select(_Source source, int limit) async {
     case _Source.camera:
       final image = await ImagePicker().pickImage(
         source: ImageSource.camera,
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 85,
         requestFullMetadata: false,
       );
-      return [if (image != null) _image(image)];
+      if (image == null) return [];
+      return [
+        _image(image, name: '拍摄照片${p.extension(image.name).toLowerCase()}'),
+      ];
     case _Source.pictures:
       final images = await ImagePicker().pickMultiImage(
         requestFullMetadata: false,
@@ -86,7 +96,7 @@ Future<List<Json>?> pickAttachments(
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Text(
-                '还可添加 $limit 个，单个 10 MiB，合计 20 MiB。文本和代码限 256 KiB，文档支持 PDF 和 Office。',
+                '拍照自动压缩。还可添加 $limit 个，单个 10 MiB，合计 20 MiB。文本和代码限 256 KiB，文档支持 PDF 和 Office。',
                 style: ctx.small,
               ),
             ),

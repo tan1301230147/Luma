@@ -14,10 +14,28 @@ class Memory extends Vault {
   }
 
   @override
+  Future<void> migrateProfiles(Json config, Json assistants) async {
+    values.addAll(
+      jsonDecode(jsonEncode({'gateway': config, 'assistants': assistants})),
+    );
+  }
+
+  @override
   Future<dynamic> read(String name) async => values[name];
 }
 
 void main() {
+  testWidgets('Editing menus are Chinese on an English device', (tester) async {
+    await tester.pumpWidget(Luma(Memory()));
+    await tester.pumpAndSettle();
+    final labels = MaterialLocalizations.of(
+      tester.element(find.byType(EditableText).first),
+    );
+    expect(labels.pasteButtonLabel, '粘贴');
+    expect(labels.copyButtonLabel, '复制');
+    expect(labels.selectAllButtonLabel, '全选');
+  });
+
   test('Gateway paths and invalid URLs', () {
     expect(
       cleanUrl(' https://gateway.test/proxy/v1/chat/completions/ '),
@@ -55,6 +73,9 @@ void main() {
   testWidgets('Set up, browse local conversations, search and remove', (
     w,
   ) async {
+    w.view.devicePixelRatio = 1;
+    w.view.physicalSize = const Size(420, 820);
+    addTearDown(w.view.reset);
     final v = Memory();
     final t = Thread('https://api.openai.com/v1')
       ..turns.add(Turn('first', 'demo')..answer = 'response');
@@ -81,7 +102,7 @@ void main() {
     await w.pumpAndSettle();
     await tap(find.text('保存配置'));
     expect(v.values['gateway']['items'][0]['label'], '主供应商');
-    await w.pageBack();
+    await w.tap(find.byTooltip('返回'));
     await w.pumpAndSettle();
     await w.binding.handlePopRoute();
     await w.pumpAndSettle();

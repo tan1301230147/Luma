@@ -25,6 +25,8 @@ class Memory extends Vault {
   Future<dynamic> read(String k) async => values[k];
   @override
   Future<void> putRow(Json row) async {}
+  @override
+  Future<void> deletePendingRow(String id) async {}
 }
 
 const g = Gateway(
@@ -34,6 +36,10 @@ const g = Gateway(
   models: ['m'],
 );
 Future<Memory> launch(WidgetTester w, {bool broken = false}) async {
+  // These cases exercise the compact drawer. Desktop uses a permanent list.
+  w.view.devicePixelRatio = 1;
+  w.view.physicalSize = const Size(420, 820);
+  addTearDown(w.view.reset);
   final v = Memory(damaged: broken);
   await v.save('gateway', Book([g]).toJson());
   final thread = Thread(g.url)

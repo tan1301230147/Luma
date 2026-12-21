@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../data.dart';
 import '../../style.dart';
 import 'assistant_store.dart';
 
@@ -9,7 +10,7 @@ Future<AssistantProfile?> showAssistantPicker(
   BuildContext context,
   AssistantStore store, {
   String? selectedId,
-  bool reviewing = false,
+  Book? book,
 }) => panel<AssistantProfile>(
   context,
   Builder(
@@ -19,23 +20,24 @@ Future<AssistantProfile?> showAssistantPicker(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          child: Text(
-            reviewing ? '查看助手权限' : '切换助手',
-            style: context.strong.copyWith(fontSize: 18),
-          ),
+          child: Text('切换助手', style: context.strong.copyWith(fontSize: 18)),
         ),
         for (final p in store.profiles)
           AssistantTile(
             profile: p,
+            book: book,
             selected: p.id == (selectedId ?? store.active.id),
-            onTap: () => Navigator.pop(ctx, p),
+            onTap: () {
+              if (book != null && p.unavailable(book)) {
+                toast(ctx, '默认模型已失效，请编辑助手并重新选择');
+                return;
+              }
+              Navigator.pop(ctx, p);
+            },
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-          child: Text(
-            reviewing ? '查看权限不会更改默认助手。' : '在「设置 → 助手」中新增助手、调整权限。',
-            style: context.small,
-          ),
+          child: Text('在「设置 → 助手」中新增助手或编辑角色。', style: context.small),
         ),
       ],
     ),
@@ -47,31 +49,35 @@ class AssistantTile extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final Widget? trailing;
+  final Book? book;
   const AssistantTile({
     super.key,
     required this.profile,
     required this.selected,
     required this.onTap,
     this.trailing,
+    this.book,
   });
   @override
   Widget build(BuildContext context) {
-    final summary = [
-      profile.language,
-      profile.style,
-      profile.model,
-    ].where((s) => s.isNotEmpty).join(' · ');
+    final source = book;
+    final summary = source != null && profile.unavailable(source)
+        ? '模型已失效，请重新选择'
+        : profile.model.isEmpty
+        ? '跟随当前模型'
+        : source == null
+        ? profile.model
+        : '${profile.model} · ${source.items.firstWhere((g) => g.id == profile.providerId).name}';
     return ListTile(
       selected: selected,
       selectedTileColor: context.mist,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      leading: Icon(selected ? Icons.check_circle_rounded : Icons.face_rounded),
-      title: Text(profile.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        summary.isEmpty ? '跟随当前模型' : summary,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
+      leading: Icon(
+        selected ? Icons.check_circle_rounded : Icons.face_rounded,
+        semanticLabel: selected ? (trailing == null ? '当前助手' : '默认助手') : null,
       ),
+      title: Text(profile.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: trailing,
       onTap: onTap,
     );

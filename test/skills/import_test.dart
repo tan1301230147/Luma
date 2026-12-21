@@ -131,27 +131,38 @@ void main() {
     },
   );
 
-  test('GitHub archive restricts subtree and never imports scripts', () {
-    final files = zip({
-      'repo-main/skills/agenda/SKILL.md': md,
-      'repo-main/skills/agenda/references/text.md': '步骤',
-      'repo-main/skills/agenda/scripts/test.sh': '不应导入',
-      'repo-main/skills/agenda/scripts/other/SKILL.md': '不可作为技能导入',
-      'repo-main/skills/agenda/references/.private/note.md': '不应导入',
-      'repo-main/skills/agenda/references/other/SKILL.md': '不可作为技能导入',
-      'repo-main/skills/agenda/references/binary.exe': '不应导入',
-      'repo-main/skills/agenda-two/SKILL.md': '无效',
-    });
-    final item = SkillPackage(
-      '测试',
-      subdirectory: 'skills/agenda',
-    ).fromBytes(files, github: true).single;
-    expect(item.name, 'agenda');
-    expect(item.description, '编写会议议程');
-    expect(item.body, '核实时间。');
-    expect(item.enabled, isFalse);
-    expect(item.references, {'references/text.md': '步骤'});
-  });
+  test(
+    'GitHub archive keeps only skill Python source, separate from references',
+    () {
+      final files = zip({
+        'repo-main/skills/agenda/SKILL.md': md,
+        'repo-main/skills/agenda/references/text.md': '步骤',
+        'repo-main/skills/agenda/scripts/main.py': 'print("hello")',
+        'repo-main/skills/agenda/scripts/lib/helper.py': 'value = 1',
+        'repo-main/skills/agenda/scripts/.private/test.py': 'skip',
+        'repo-main/skills/agenda/other.py': 'skip',
+        'repo-main/skills/agenda/scripts/test.sh': '不应导入',
+        'repo-main/skills/agenda/scripts/other/SKILL.md': '不可作为技能导入',
+        'repo-main/skills/agenda/references/.private/note.md': '不应导入',
+        'repo-main/skills/agenda/references/other/SKILL.md': '不可作为技能导入',
+        'repo-main/skills/agenda/references/binary.exe': '不应导入',
+        'repo-main/skills/agenda-two/SKILL.md': '无效',
+      });
+      final item = SkillPackage(
+        '测试',
+        subdirectory: 'skills/agenda',
+      ).fromBytes(files, github: true).single;
+      expect(item.name, 'agenda');
+      expect(item.description, '编写会议议程');
+      expect(item.body, '核实时间。');
+      expect(item.enabled, isFalse);
+      expect(item.references, {'references/text.md': '步骤'});
+      expect(item.toJson()['scripts'], {
+        'scripts/main.py': 'print("hello")',
+        'scripts/lib/helper.py': 'value = 1',
+      });
+    },
+  );
 
   test(
     'ZIP rejects unsafe paths, exclusions, oversized files and bad metadata',

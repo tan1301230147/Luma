@@ -5,6 +5,7 @@ import 'package:luma_agent/meter.dart';
 import 'package:luma_agent/models.dart';
 import 'package:luma_agent/settings.dart';
 import 'package:luma_agent/features/providers/catalog_page.dart';
+import 'package:luma_agent/features/settings/effort_panel.dart';
 import 'package:luma_agent/style.dart';
 import 'package:material_ui/material_ui.dart';
 import 'dart:io';
@@ -37,6 +38,16 @@ Future<void> settings(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets('Chat cannot enable search disabled in the model', (t) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: EffortPanel(_value.withTools(['function']), search: true),
+        ),
+      ),
+    );
+    expect(find.text('联网搜索'), findsNothing);
+  });
   testWidgets(
     'On a narrow screen a visible key is concealed after app switch',
     (t) async {
@@ -75,7 +86,12 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tap(t, find.text('能力测试'));
-      await tap(t, find.text('代码解释器'));
+      await t.scrollUntilVisible(
+        find.text('函数调用'),
+        160,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tap(t, find.text('函数调用'));
       await tap(t, find.text('取消'));
       expect(t.takeException(), isNull);
     },
@@ -87,8 +103,8 @@ void main() {
       await settings(t);
       var previous = 'OpenAI';
       for (final (label, protocol, model) in [
-        ('Claude · Anthropic', 'Claude Messages', 'claude-sonnet-5-5'),
-        ('Gemini · Google', 'Gemini API', 'gemini-4-carbon'),
+        ('Claude', 'Claude Messages', 'claude-sonnet-5-5'),
+        ('Gemini', 'Gemini API', 'gemini-4-carbon'),
       ]) {
         await tap(t, find.text(previous));
         await tap(t, find.text(label));
@@ -130,6 +146,51 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Large text on narrow screens keeps suspended selections and draft guard',
+    (t) async {
+      t.view.physicalSize = const Size(320, 700);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: design(dark: true),
+          builder: (c, child) => MediaQuery(
+            data: MediaQuery.of(c).copyWith(
+              textScaler: const TextScaler.linear(2),
+              disableAnimations: true,
+            ),
+            child: child!,
+          ),
+          home: const ModelEditor(_value, defaultModel),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('基础配置'), findsOneWidget);
+      await tap(t, find.text('本地工具'));
+      await tap(t, find.text('Python 沙箱'));
+      await tap(t, find.text('API 工具'));
+      await tap(t, find.text('函数调用'));
+      expect(find.text('请先在 API 工具中开启函数调用'), findsOneWidget);
+      await tap(t, find.text('本地工具'));
+      SwitchListTile toggle(String name) =>
+          t.widget(find.widgetWithText(SwitchListTile, name));
+      expect(toggle('获取本地时间').value, isTrue);
+      expect(toggle('获取本地时间').onChanged, isNull);
+      expect(toggle('Python 沙箱').value, isFalse);
+      await tap(t, find.text('API 工具'));
+      await tap(t, find.text('函数调用'));
+      await tap(t, find.text('本地工具'));
+      expect(toggle('获取本地时间').onChanged, isNotNull);
+      expect(toggle('Python 沙箱').value, isFalse);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('放弃修改？'), findsOneWidget);
+      await tap(t, find.text('取消'));
+      expect(toggle('Python 沙箱').value, isFalse);
+      expect(t.takeException(), isNull);
+    },
+  );
   testWidgets('Edited supplier drafts require discard confirmation', (t) async {
     await settings(t);
     await t.enterText(
@@ -144,33 +205,65 @@ void main() {
     expect(find.text('https://test.invalid'), findsOneWidget);
   });
 
-  testWidgets('Budget editor enforces combined token cap on a small screen', (
-    t,
-  ) async {
-    t.view.physicalSize = const Size(375, 750);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
-    await t.pumpWidget(
-      MaterialApp(
-        theme: design(dark: true),
-        home: const Scaffold(body: ModelDialog(_value, defaultModel)),
-      ),
-    );
-    await t.pumpAndSettle();
-    await tap(t, find.text('上下文与预算'));
-    await t.enterText(find.byType(TextFormField).at(0), '5000');
-    await t.enterText(find.byType(TextFormField).at(1), '4900');
-    await t.enterText(find.byType(TextFormField).at(2), '200');
-    await t.pumpAndSettle();
-    expect(find.textContaining('不能超过上下文窗口'), findsOneWidget);
-    await tap(t, find.text('应用'));
-    expect(find.byType(TextFormField), findsNWidgets(3));
-    await t.enterText(find.byType(TextFormField).at(2), '100');
-    await t.pumpAndSettle();
-    await tap(t, find.text('应用'));
-    expect(find.textContaining('输入 4900 · 输出 100'), findsOneWidget);
-  });
+  testWidgets(
+    'Model editor keeps custom budgets and tools across tabs and save',
+    (t) async {
+      await settings(t);
+      await tap(t, find.byTooltip('编辑模型 $defaultModel'));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('输入预算'), findsNothing);
+      expect(find.text('256K'), findsOneWidget);
+      expect(find.text('64K'), findsOneWidget);
+      expect(
+        t
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '128K'))
+            .onSelected,
+        isNotNull,
+      );
+      expect(find.text('可用上限 128K'), findsOneWidget);
+      expect(find.textContaining('1K = 1000 Tokens'), findsOneWidget);
+      expect(find.text('1M'), findsOneWidget);
+      expect(find.byType(TextFormField), findsOneWidget);
+      await tap(t, find.text('自定义').first);
+      await tap(t, find.text('自定义').last);
+      final fields = find.byType(TextFormField);
+      expect(fields, findsNWidgets(3));
+      await t.enterText(fields.at(1), '16');
+      await t.enterText(fields.last, '32');
+      await t.pumpAndSettle();
+      expect(find.textContaining('小于上下文窗口'), findsOneWidget);
+      await tap(t, find.text('API 工具'));
+      await tap(t, find.text('工具搜索'));
+      await tap(t, find.text('保存'));
+      expect(find.textContaining('小于上下文窗口'), findsOneWidget);
+      await t.enterText(fields.at(1), '128');
+      await t.enterText(fields.last, '8.5');
+      await t.pumpAndSettle();
+      await tap(t, find.text('本地工具'));
+      await tap(t, find.text('获取本地时间'));
+      await tap(t, find.text('保存'));
+      await tap(t, find.byTooltip('编辑模型 $defaultModel'));
+      expect(find.text('128'), findsOneWidget);
+      expect(find.text('8.5'), findsOneWidget);
+      await tap(t, find.text('API 工具'));
+      expect(
+        t
+            .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, '工具搜索'))
+            .value,
+        isFalse,
+      );
+      await tap(t, find.text('本地工具'));
+      expect(
+        t
+            .widget<SwitchListTile>(
+              find.widgetWithText(SwitchListTile, '获取本地时间'),
+            )
+            .value,
+        isFalse,
+      );
+      expect(_value.uses('local_time'), isTrue);
+    },
+  );
 
   testWidgets(
     'Large text and keyboard on a short screen preserve batch controls',
@@ -219,6 +312,12 @@ void main() {
       expect(find.textContaining('changed.invalid'), findsWidgets);
       await tap(t, find.text('取消'));
       expect(find.text('拉取模型'), findsOneWidget);
+      final key = find.widgetWithText(TextFormField, 'API Key');
+      await t.enterText(key, 'replacement');
+      await t.enterText(key, ' ${_value.key} ');
+      await tap(t, find.text('能力测试'));
+      expect(find.text('确认更换供应商'), findsOneWidget);
+      await tap(t, find.text('取消'));
     },
   );
 
@@ -226,24 +325,71 @@ void main() {
     await settings(t);
     expect(find.text('能力测试'), findsOneWidget);
     await tap(t, find.text('能力测试'));
-    await tap(t, find.text('代码解释器'));
+    await tap(t, find.text('函数调用'));
     expect(find.textContaining('可能产生'), findsWidgets);
     expect(find.text('开始测试'), findsOneWidget);
     await tap(t, find.text('取消'));
-    expect(find.text('代码解释器'), findsOneWidget);
+    expect(find.text('函数调用'), findsOneWidget);
   });
 
-  testWidgets('Model picker filters by ID and supports marking favorites', (
-    t,
-  ) async {
+  testWidgets('切换模型只展示模型与等宽分类，最近按供应商分组', (t) async {
+    t.view.physicalSize = const Size(375, 730);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
     await t.pumpWidget(
-      MaterialApp(home: Scaffold(body: Chooser(Book([_value])))),
+      MaterialApp(
+        theme: design(),
+        home: Scaffold(
+          body: Chooser(
+            Book([
+              _value,
+              const Gateway(
+                label: '第二家',
+                models: [defaultModel, 'second'],
+                recent: ['second'],
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('添加供应商'), findsNothing);
+    expect(find.byTooltip('编辑供应商'), findsNothing);
+    expect(find.byTooltip('删除供应商'), findsNothing);
+    expect(find.text(defaultModel), findsNWidgets(2));
+    final tabs = [
+      for (final label in ['全部', '收藏', '最近'])
+        t.getRect(find.widgetWithText(TextButton, label)),
+    ];
+    expect(tabs.first.left, t.getTopLeft(find.text('切换模型')).dx);
+    expect(tabs.last.right, 375 - tabs.first.left);
+    expect(tabs[1].width, closeTo(tabs.first.width, 1));
+    expect(tabs.last.width, closeTo(tabs.first.width, 1));
+    await tap(t, find.text('最近'));
+    expect(find.text('第二家'), findsOneWidget);
+    expect(find.text('second'), findsOneWidget);
+    expect(find.text('example.invalid'), findsNothing);
+    expect(find.text(defaultModel), findsNothing);
+    await tap(t, find.text('全部'));
+    expect(find.text('example.invalid'), findsOneWidget);
+    expect(find.byTooltip('收藏 another'), findsOneWidget);
+  });
+
+  testWidgets('Assistant model picker still filters by ID', (t) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Chooser(Book([_value]), assistantDefault: ('', '')),
+        ),
+      ),
     );
     expect(find.byType(TextField), findsOneWidget);
     await t.enterText(find.byType(TextField), 'ANOTH');
     await t.pumpAndSettle();
     expect(find.text(defaultModel), findsNothing);
     expect(find.text('another'), findsOneWidget);
-    expect(find.byTooltip('收藏 another'), findsOneWidget);
+    expect(find.byTooltip('收藏 another'), findsNothing);
+    expect(find.text('跟随当前模型'), findsOneWidget);
   });
 }

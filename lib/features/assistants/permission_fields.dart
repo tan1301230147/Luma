@@ -1,86 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../data.dart';
 import '../../services/skills/skill_store.dart';
 import '../../style.dart';
-import 'assistant_store.dart';
-
-String localToolState(Gateway gateway, bool inherited) {
-  final state = !gateway.tools
-      ? '已关闭'
-      : !gateway.localTools
-      ? '当前模型暂停使用'
-      : '已开启';
-  return '计算器和本地时间 · ${inherited ? '跟随供应商，' : ''}$state';
-}
-
-class AssistantTools extends StatelessWidget {
-  final Gateway? target;
-  final Map<String, bool> overrides;
-  final void Function(String, bool?) onChanged;
-  const AssistantTools({
-    super.key,
-    required this.target,
-    required this.overrides,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    const labels = {'local': '本地工具', ...toolLabels};
-    final available = target?.availableTools ?? const <String>[];
-    final effective = target == null
-        ? null
-        : AssistantProfile(toolOverrides: overrides).apply(target!);
-    return Group([
-      for (final entry in labels.entries)
-        if (entry.key == 'local' ||
-            available.contains(entry.key) ||
-            overrides.containsKey(entry.key))
-          ListTile(
-            title: Text(entry.value),
-            subtitle: Text(
-              entry.key == 'local' && effective != null
-                  ? localToolState(effective, !overrides.containsKey('local'))
-                  : [
-                      switch (overrides[entry.key]) {
-                        null => '跟随设置',
-                        true => '开启',
-                        false => '关闭',
-                      },
-                      if (!available.contains(entry.key))
-                        '当前模型不可用'
-                      else if (!overrides.containsKey(entry.key))
-                        target!.enabledTools.contains(entry.key)
-                            ? '已开启'
-                            : '已关闭',
-                    ].join(' · '),
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () async {
-              const choices = ['跟随设置', '开启', '关闭'];
-              final current = overrides[entry.key];
-              final result = await pickOne(
-                context,
-                entry.value,
-                choices,
-                choices[current == null
-                    ? 0
-                    : current
-                    ? 1
-                    : 2],
-              );
-              if (result == null || !context.mounted) return;
-              onChanged(entry.key, switch (result) {
-                '开启' => true,
-                '关闭' => false,
-                _ => null,
-              });
-            },
-          ),
-    ]);
-  }
-}
 
 class SkillPermissions extends StatelessWidget {
   final SkillStore store;
@@ -100,13 +21,14 @@ class SkillPermissions extends StatelessWidget {
         .where((s) => s.enabled && (selected?.contains(s.id) ?? true))
         .length;
     return ExpansionTile(
-      title: const Text('技能 · Skills'),
-      subtitle: Text(
-        selected == null
-            ? '允许所有已启用技能'
-            : selected!.isEmpty
-            ? '未选择'
-            : '已选 ${selected!.length} 个 · $count 个可用',
+      title: Row(
+        children: [
+          const Expanded(child: Text('Skill')),
+          Text(
+            selected == null ? '全部 · $count' : '${selected!.length}',
+            style: context.small,
+          ),
+        ],
       ),
       children: [
         SwitchListTile(

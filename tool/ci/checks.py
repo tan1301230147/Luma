@@ -21,7 +21,7 @@ def check_docs():
     errors = []
     for name in tracked:
         path = Path(name)
-        if path.name not in ("README.md", "AGENTS.md") and not name.startswith("docs/"):
+        if path.name not in ("README.md", "AGENTS.md", "CHANGELOG.md") and not name.startswith("docs/"):
             continue
         text = path.read_text(encoding="utf-8")
         print(f"Checking {name}")
@@ -36,6 +36,11 @@ def check_docs():
                 errors.append(f"{name} -> {link}")
     if errors:
         raise SystemExit("Broken local links:\n" + "\n".join(errors))
+    if "CHANGELOG.md" in tracked:
+        import changelog
+        import downloads
+        changelog.read()
+        downloads.sync(check=True)
 
 
 def check_gate(needs):

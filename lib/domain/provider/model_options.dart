@@ -1,51 +1,48 @@
 part of 'gateway.dart';
 
+const tokensPerK = 1000;
+const tokensPerM = tokensPerK * tokensPerK;
+
 /// User overrides are optional so changes of model and protocol can still
 /// pick compatible defaults. Catalog limits and user budgets are distinct.
 class ModelOptions {
-  static const defaultInput = 256 * 1024;
-  static const defaultOutput = 32 * 1024;
-  final int? contextWindow, inputBudget, outputBudget;
+  static const defaultWindow = 256 * tokensPerK;
+  static const defaultOutput = 64 * tokensPerK;
+  final int? contextWindow, outputBudget;
   final int? maxInput, maxOutput, maxContext;
   final bool? supportsImages, supportsFiles;
-  final List<String>? availableTools, enabledTools;
+  final List<String>? enabledTools;
 
   const ModelOptions({
     this.contextWindow,
-    this.inputBudget,
     this.outputBudget,
     this.maxInput,
     this.maxOutput,
     this.maxContext,
     this.supportsImages,
     this.supportsFiles,
-    this.availableTools,
     this.enabledTools,
   });
 
   factory ModelOptions.from(Json json) => ModelOptions(
     contextWindow: json['contextWindow'],
-    inputBudget: json['inputBudget'],
     outputBudget: json['outputBudget'],
     maxInput: json['maxInput'],
     maxOutput: json['maxOutput'],
     maxContext: json['maxContext'],
     supportsImages: json['supportsImages'],
     supportsFiles: json['supportsFiles'],
-    availableTools: (json['availableTools'] as List?)?.cast<String>().toList(),
     enabledTools: (json['enabledTools'] as List?)?.cast<String>().toList(),
   );
 
   Json toJson() => {
     if (contextWindow != null) 'contextWindow': contextWindow,
-    if (inputBudget != null) 'inputBudget': inputBudget,
     if (outputBudget != null) 'outputBudget': outputBudget,
     if (maxInput != null) 'maxInput': maxInput,
     if (maxOutput != null) 'maxOutput': maxOutput,
     if (maxContext != null) 'maxContext': maxContext,
     if (supportsImages != null) 'supportsImages': supportsImages,
     if (supportsFiles != null) 'supportsFiles': supportsFiles,
-    if (availableTools != null) 'availableTools': availableTools,
     if (enabledTools != null) 'enabledTools': enabledTools,
   };
 
@@ -63,25 +60,36 @@ class ModelOptions {
     final inputCap = _smaller(maxInput, known?.input);
     final outputCap = _smaller(maxOutput, known?.output);
     final window =
-        contextWindow ??
-        cap ??
-        (inputBudget ?? defaultInput) + (outputBudget ?? defaultOutput);
+        contextWindow ?? math.min(defaultWindow, cap ?? defaultWindow);
     final out =
         outputBudget ??
         math.min(
           math.min(defaultOutput, outputCap ?? defaultOutput),
-          inputBudget == null
-              ? math.max(1, window ~/ 2)
-              : window - inputBudget!,
+          math.max(1, window ~/ 2),
         );
-    final input =
-        inputBudget ??
-        math.min(
-          math.min(defaultInput, inputCap ?? defaultInput),
-          window - out,
-        );
+    // Only older turns are fitted to the remaining context.
+    final input = math.min(window - out, inputCap ?? window);
     return TokenBudget(window, input, out, cap, inputCap, outputCap);
   }
+}
+
+String tokenK(int tokens) =>
+    (tokens / tokensPerK).toString().replaceFirst(RegExp(r'\.0$'), '');
+
+/// One token is 0.001K. Round the fourth decimal without floating-point drift.
+int? parseTokenK(String text) {
+  final match = RegExp(r'^(\d+)(?:\.(\d{1,10}))?$').firstMatch(text.trim());
+  if (match == null) return null;
+  final whole = int.tryParse(match[1]!);
+  const max = 2147483647;
+  if (whole == null || whole > max ~/ tokensPerK) return null;
+  final fraction = (match[2] ?? '').padRight(4, '0');
+  final value = whole * tokensPerK + int.parse(fraction.substring(0, 3));
+  if (value > max || (value == max && int.parse(fraction.substring(3)) > 0)) {
+    return null;
+  }
+  final rounded = value + (int.parse(fraction[3]) >= 5 ? 1 : 0);
+  return rounded > 0 ? rounded : null;
 }
 
 class TokenBudget {
@@ -101,19 +109,13 @@ class TokenBudget {
       return ('contextWindow', '上下文窗口应为 2 到 2147483647 之间的整数');
     }
     if (maxWindow != null && window > maxWindow!) {
-      return ('contextWindow', '上下文窗口不能超过 $maxWindow');
+      return ('contextWindow', '上下文窗口不能超过 ${tokenK(maxWindow!)}K');
     }
-    if (input < 1 || input >= window) {
-      return ('inputBudget', '请为输入和输出各预留至少 1 个 Token');
-    }
-    if (output < 1 || output > window - input) {
-      return ('outputBudget', '输入和输出之和不能超过上下文窗口 $window');
-    }
-    if (maxInput != null && input > maxInput!) {
-      return ('inputBudget', '该模型输入上限为 $maxInput');
+    if (output < 1 || output >= window) {
+      return ('outputBudget', '输出上限应大于 0 且小于上下文窗口');
     }
     if (maxOutput != null && output > maxOutput!) {
-      return ('outputBudget', '该模型输出上限为 $maxOutput');
+      return ('outputBudget', '该模型输出上限为 ${tokenK(maxOutput!)}K');
     }
     return null;
   }
@@ -157,7 +159,6 @@ extension ActiveModel on Gateway {
   ModelOptions get options => optionsFor(model);
   TokenBudget get budget => options.budget(active);
   int get contextWindow => budget.window;
-  int get inputBudget => budget.input;
   int get outputBudget => budget.output;
   bool get supportsImages =>
       options.supportsImages ??
@@ -168,20 +169,43 @@ extension ActiveModel on Gateway {
               active.anthropic && active.id.startsWith('claude-') ||
               active.gemini && active.id.startsWith('gemini-')) &&
           active.limits != null);
-  List<String> get availableTools => active.availableTools
-      .where((t) => options.availableTools?.contains(t) ?? true)
-      .toList();
-  List<String> get enabledTools => availableTools
-      .where((options.enabledTools ?? apiTools).contains)
-      .toList();
+  List<String> get availableTools => active.availableTools;
 
-  Gateway withOptions(ModelOptions value) => Gateway.from({
-    ...toJson(),
-    'modelOptions': {
-      for (final e in modelOptions.entries) e.key: e.value.toJson(),
-      model: value.toJson(),
-    },
-  });
+  /// Raw choices are retained while the protocol temporarily suspends them.
+  List<String> get selectedTools {
+    if (_apiTools != null || _tools != null) {
+      return _legacySelection(active, options.toJson(), _apiTools, _tools);
+    }
+    final selected = options.enabledTools;
+    return selected == null
+        ? availableTools
+        : availableTools.where(selected.contains).toList();
+  }
+
+  List<String> get enabledTools {
+    final selected = selectedTools;
+    final functions =
+        selected.contains('function') &&
+        !(provider == 'DeepSeek' &&
+            active.id == 'deepseek-flash' &&
+            selected.contains('web_search'));
+    return [
+      if (selected.contains('web_search') && (provider != 'Kimi' || functions))
+        'web_search',
+      if (functions) ...selected.where((name) => name != 'web_search'),
+    ];
+  }
+
+  Gateway withOptions(ModelOptions value, {bool probe = false}) {
+    final data = toJson();
+    final previous = data['modelOptions'][model]?['enabledTools'];
+    data['modelOptions'][model] = {
+      'enabledTools': ?previous,
+      ...value.toJson(),
+    };
+    return Gateway.from(data, probe: probe);
+  }
+
   Gateway withTools(List<String> values) => withOptions(
     options.edit({
       'enabledTools': availableTools.where(values.contains).toList(),

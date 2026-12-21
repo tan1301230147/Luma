@@ -1,4 +1,5 @@
 """Publish only a complete, verified build of this commit."""
+from base64 import b64encode
 import hashlib
 import json
 import os
@@ -7,21 +8,16 @@ import re
 import subprocess
 from urllib.parse import quote
 
-PLATFORMS = {
-    "Android": [("APK · ARMv8", "arm64-v8a.apk"), ("APK · ARMv7", "armeabi-v7a.apk"), ("APK · x64", "x86_64.apk")],
-    "Windows": [(f"{label} · {arch}", f"{arch}-{ext}") for arch in ("x64", "arm64")
-                for label, ext in (("Setup", "setup.exe"), ("Portable", "portable.zip"))],
-    "macOS": [("DMG · Apple Silicon", "arm64.dmg"), ("DMG · Intel", "x64.dmg")],
-    "Linux": [(f"{ext} · {arch}", f"{arch}.{ext}") for arch in ("x64", "arm64")
-              for ext in ("AppImage", "deb", "rpm")],
-}
+import changelog
+import downloads
 
 CHECKS = "SHA256SUMS.txt"
 MIN_PACKAGE_SIZE = 1_000_000
 
 
-def api(path, *args):
-    result = subprocess.check_output(["gh", "api", path, *args], encoding="utf-8", timeout=240)
+def api(path, *args, payload=None):
+    result = subprocess.check_output(["gh", "api", path, *args], encoding="utf-8", timeout=240,
+                                     input=json.dumps(payload) if payload else None)
     return json.loads(result) if result.strip() else None
 
 
@@ -41,22 +37,7 @@ def check_tag(repo, tag, commit, required=False):
 
 def release_notes(repo, tag, commit, title, version):
     base = f"https://github.com/{repo}/releases/download/{quote(tag)}/"
-    lines = [f"## {title}", ""]
-    if version == "2.0.0":
-        lines.extend([
-            "- Android 和桌面端统一使用 AIMux。新增 Claude Messages 和 Gemini API，可按模型能力发送图片和文件附件。",
-            "- 重新生成时保留旧回答，可切换版本、从历史问题创建分支或导出 Markdown。",
-            "- 支持临时对话、助手预设、技能和远程 MCP 工具。长文可按目录跳读，选中内容继续追问。",
-            "- 修复缓存命中量分批返回时可能高估费用的问题。统计按新增输入、缓存命中、输出和总额展示，实报总额优先。",
-            "",
-        ])
-    elif version == "1.4.0":
-        lines.extend([
-            "- 在供应商页面管理模型，按模型选择推理档位。Astra 新增持续推理模式。",
-            "- 新增 API 联网工具开关，实际可用性取决于所选供应商和模型。",
-            "- 桌面端采用竖屏窗口布局。侧边栏可前往 GitHub 点 Star，关于页面可查看版本或反馈问题。",
-            "",
-        ])
+    lines = [f"## {title}", "", "### 本次更新", "", changelog.changes(), ""]
     if version.startswith("2."):
         lines.extend([
             "**从 1.x 升级前请先备份重要资料。** Luma 2 使用独立的 `v2` 数据目录，保留旧文件，不迁移历史会话。",
@@ -64,10 +45,7 @@ def release_notes(repo, tag, commit, title, version):
         ])
     else:
         lines.append("**升级提示**　1.3.0 起使用明文 JSON，不迁移 1.2.x 的加密数据。请先备份重要资料，勿分享含 API Key 的配置文件。")
-    lines.extend(["", "| 系统 | 下载 |", "| --- | --- |"])
-    for platform, files in PLATFORMS.items():
-        links = [f"[{label}]({base}Luma-{platform}-{suffix})" for label, suffix in files]
-        lines.append(f"| {platform} | " + " · ".join(links) + " |")
+    lines.extend(["", "### 下载", "", downloads.table(repo, tag, commit)])
     lines.extend(["", f"[SHA-256 校验清单]({base}{CHECKS})", "",
                   "Android 使用项目发布签名。Windows 未做代码签名，macOS 使用临时签名，未做 Apple 公证。",
                   "", f"源代码提交 [{commit[:10]}](https://github.com/{repo}/commit/{commit})"])
@@ -79,7 +57,7 @@ def manifest(packages):
 
 
 def prepare_assets(dist):
-    names = {f"Luma-{platform}-{suffix}" for platform, files in PLATFORMS.items() for _, suffix in files}
+    names = {name for name, *_ in downloads.packages()}
     actual = {path.name for path in dist.iterdir()} - {CHECKS}
     if len(names) != 15 or actual != names:
         raise RuntimeError(f"Unexpected assets: {actual ^ names}")
@@ -151,6 +129,27 @@ def upload_draft(repo, release, expected, dist):
             "-X", "POST", "-H", "Content-Type: application/octet-stream", "--input", str(dist / name))
 
 
+def archive_changes(repo, commit, tag, content):
+    # A retry can finish an interrupted write without touching the public release.
+    if api(f"repos/{repo}/commits/master")["sha"] != commit:
+        print("master 已更新，保留分支上的版本记录。")
+        return
+    data = {
+        "branch": {"repositoryNameWithOwner": repo, "branchName": "master"},
+        "expectedHeadOid": commit,
+        "message": {"headline": f"归档 {tag} 版本记录 [skip ci]"},
+        "fileChanges": {"additions": [{
+            "path": changelog.FILE.name,
+            "contents": b64encode(content.encode("utf-8")).decode("ascii"),
+        }]},
+    }
+    response = api("graphql", "--input", "-", payload={
+        "query": "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+        "variables": {"input": data},
+    })
+    print("版本记录已归档", response["data"]["createCommitOnBranch"]["commit"]["oid"])
+
+
 def main():
     if (os.environ.get("GITHUB_REF") != "refs/heads/master"
             or os.environ.get("GITHUB_EVENT_NAME") not in {"push", "workflow_dispatch"}):
@@ -164,9 +163,10 @@ def main():
     version = versions[0]
     number = 100 + int(os.environ["GITHUB_RUN_NUMBER"])
     tag = f"v{version}+{number}"
-    title = f"Luma {version} · Build {number}"
+    title = f"Luma {version} · 构建 {number}"
     dist = Path("dist")
     expected = prepare_assets(dist)
+    archive = changelog.archive(tag)
     endpoint = f"repos/{repo}/releases"
     pages = api(f"{endpoint}?per_page=100", "--paginate", "--slurp")
     matches = [r for page in pages for r in page if r["tag_name"] == tag]
@@ -179,9 +179,10 @@ def main():
         if not release["draft"]:
             verify_assets(release, expected, already_public=True)
             print(release["html_url"])
+            archive_changes(repo, commit, tag, archive)
             return
-    else:
-        notes = release_notes(repo, tag, commit, title, version)
+    notes = release_notes(repo, tag, commit, title, version)
+    if not matches:
         release = api(endpoint, "-X", "POST", "-F", "draft=true", "-f", f"tag_name={tag}",
                       "-f", f"target_commitish={commit}", "-f", f"name={title}", "-f", f"body={notes}")
     validate_release(release, tag, commit, True)
@@ -192,11 +193,13 @@ def main():
     verify_assets(draft, expected)
     check_tag(repo, tag, commit)
     latest = api(f"repos/{repo}/commits/master")["sha"] == commit
-    result = api(target, "-X", "PATCH", "-F", "draft=false", "-f", f"make_latest={str(latest).lower()}")
+    result = api(target, "-X", "PATCH", "-F", "draft=false", "-f", f"make_latest={str(latest).lower()}",
+                 "-f", f"name={title}", "-f", f"body={notes}")
     validate_release(result, tag, commit, False)
     check_tag(repo, tag, commit, required=True)
     verify_assets(result, expected)
     print(result["html_url"])
+    archive_changes(repo, commit, tag, archive)
 
 
 if __name__ == "__main__":

@@ -43,17 +43,39 @@ class CapabilityProbe {
   CapabilityProbe(this.gateway, this.agent);
 
   Future<String> run(String type) async {
-    final tool = toolLabels.containsKey(type);
+    final combined = type == 'search_and_calculate';
+    final lookup = combined || type == 'tool_search';
+    final calculate = lookup || type == 'function';
+    final web = combined || type == 'web_search';
+    final declared = [
+      if (web) 'web_search',
+      if (lookup) 'tool_search',
+      if (calculate || web && gateway.provider == 'Kimi') 'function',
+    ];
+    if (!const {
+          'connection',
+          'image',
+          'file',
+          'web_search',
+          'tool_search',
+          'function',
+          'search_and_calculate',
+        }.contains(type) ||
+        !declared.every(gateway.availableTools.contains)) {
+      return '当前模型或协议不支持该测试';
+    }
     final code = '${100000 + Random().nextInt(900000)}';
     final image = type == 'image';
     final file = type == 'file';
     final prompt = switch (type) {
+      'search_and_calculate' =>
+        'Use web search once to find the IANA homepage. Then use tool_search to discover calculate, call it for 137 * 29, and reply with the URL and result.',
+      'tool_search' =>
+        'Use tool_search to discover calculate, call it for 137 * 29, and reply only with the result.',
       'web_search' =>
         'Use web search to find the official IANA homepage. Reply with only the URL.',
-      'web_fetch' =>
-        'Use the web fetch tool to read https://example.org/ and reply with its title.',
-      'code_interpreter' =>
-        'Use the code interpreter to execute print(137 * 29) and reply with the result.',
+      'function' =>
+        'Call calculate for 137 * 29. Reply with only the result returned by the function.',
       'image' =>
         'List the colors of the three vertical stripes in order from left to right. Use three English color names only.',
       'file' =>
@@ -77,7 +99,6 @@ class CapabilityProbe {
     };
     final base = Gateway.from({
       ...gateway.toJson(),
-      'tools': false,
       'prompt': 'Follow the test instruction. Be concise.',
       if (gateway.persistent) ...{
         'levels': {},
@@ -86,13 +107,13 @@ class CapabilityProbe {
     });
     final g = base.withOptions(
       base.options.edit({
-        'availableTools': base.active.availableTools,
-        'enabledTools': tool ? [type] : <String>[],
+        'enabledTools': declared,
         'outputBudget': min(base.outputBudget, 1024),
       }),
+      probe: true,
     );
     final output = StringBuffer();
-    var completed = false;
+    final completed = <String>{};
     await agent.run(
       g,
       [message],
@@ -102,17 +123,20 @@ class CapabilityProbe {
       // Keep normal protocol options so SDK defaults cannot raise the cap.
       probe: true,
       onActivity: (event) {
-        if (event['type'] == type && event['status'] == 'completed') {
-          completed = true;
-        }
+        if (event['status'] == 'completed') completed.add(event['type']);
       },
     );
     if (agent.stopped) return '测试已停止';
-    if (tool && !completed) return '未收到工具完成事件，无法确认支持';
+    final missing = [
+      for (final name in declared)
+        if (name != 'function' && !completed.contains(name)) toolLabels[name]!,
+      if (calculate && !completed.contains('calculate')) '函数调用',
+    ];
+    if (missing.isNotEmpty) return '未收到${missing.join('、')}完成事件，无法确认支持';
     final text = output.toString().toLowerCase().trim();
-    if (image && !RegExp(r'green\W+red\W+blue').hasMatch(text) ||
+    if (type == 'image' && !RegExp(r'green\W+red\W+blue').hasMatch(text) ||
         file && text != code ||
-        type == 'code_interpreter' && !text.contains('3973')) {
+        calculate && !RegExp(r'\b3,?973\b').hasMatch(text)) {
       return '结果与测试样本不符，无法确认支持';
     }
     return type == 'connection' ? '已收到模型回复' : '测试通过';
@@ -143,14 +167,19 @@ class _ProbeState extends State<ProbePanel> {
     final detail = switch (type) {
       'image' => '一张合成的三色图片',
       'file' => '一份只含随机数字的 PDF',
-      'code_interpreter' => '一条运行简单乘法的指令',
+      'function' => '一条调用测试函数的乘法指令，计算结果会回传给模型',
+      'tool_search' => '一条搜索并调用测试函数的乘法指令，计算结果会回传给模型',
+      'search_and_calculate' => '一条联网查询 IANA 官网、搜索并调用测试函数的指令，计算结果会回传给模型',
       'web_search' => '一条查找 IANA 官网的搜索指令',
-      'web_fetch' => '一条读取 example.org 的指令',
       _ => '一条简短的连接测试消息',
     };
     if (!await confirm(
           context,
-          type == 'connection' ? '测试连接？' : '测试$name？',
+          switch (type) {
+            'connection' => '测试连接？',
+            'search_and_calculate' => '开始组合测试？',
+            _ => '测试$name？',
+          },
           '将向 ${Uri.parse(g.url).host} 的 ${g.model} 发送$detail。可能产生 API 和工具费用，不会发送对话或个人附件。',
           '开始测试',
         ) ||
@@ -189,7 +218,10 @@ class _ProbeState extends State<ProbePanel> {
   Widget build(BuildContext context) {
     final probes = {
       'connection': '测试连接',
-      for (final type in g.active.availableTools) type: toolLabels[type]!,
+      if (g.active.availableTools.contains('tool_search'))
+        'search_and_calculate': '组合测试 · 联网、工具搜索与计算',
+      for (final type in ['web_search', 'tool_search', 'function'])
+        if (g.availableTools.contains(type)) type: toolLabels[type]!,
       'image': '图片输入',
       'file': '文件输入',
     };

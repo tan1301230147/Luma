@@ -145,7 +145,7 @@ void main() {
         const ThemePage(),
         Preferences(() => b, (_) async {}, (_) async {}, v),
         Settings(b.active, a),
-        AssistantSettings(() => b, (_) async {}),
+        AssistantPage(() => b, AssistantStore(v)),
         PricingPage(() => b, (_) async {}, v),
         const EffortPanel(Gateway()),
       ]) {

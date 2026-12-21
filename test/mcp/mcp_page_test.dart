@@ -106,7 +106,7 @@ void main() {
       ),
       dark: true,
     );
-    await tester.tap(find.text('MCP 工具'));
+    await tester.tap(find.text('MCP'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('calendar.read'));
     await tester.tap(find.text('write'));

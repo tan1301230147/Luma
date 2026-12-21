@@ -1,14 +1,19 @@
-import '../../action_glyph.dart';
-import '../../popover.dart';
-import 'dart:math' as math;
-import 'package:material_ui/material_ui.dart';
-import '../../style.dart';
-import '../../meter.dart';
-import 'details.dart';
-import 'cost_lines.dart';
-import 'period.dart';
 import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../action_glyph.dart';
+import '../../domain/usage/trend.dart';
+import '../../meter.dart';
+import '../../popover.dart';
+import '../../style.dart';
+import 'cost_lines.dart';
+import 'details.dart';
+import 'period.dart';
+
+part 'stats_chart.dart';
 
 class Stats extends StatefulWidget {
   final Ledger ledger;
@@ -20,6 +25,7 @@ class Stats extends StatefulWidget {
 class _StatsState extends State<Stats> {
   Period period = const Period();
   int tab = 0;
+  final chart = ValueNotifier<_ChartView>(_initialChart);
   late final Timer tick;
   @override
   void initState() {
@@ -32,11 +38,20 @@ class _StatsState extends State<Stats> {
   @override
   void dispose() {
     tick.cancel();
+    chart.dispose();
     super.dispose();
   }
 
+  void changeFilters(VoidCallback change) {
+    chart.value = _initialChart;
+    setState(change);
+  }
+
   String? provider, model, state, code;
-  int? selected;
+  static const filterText = TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+  );
   Widget trigger(
     String label,
     String value,
@@ -49,7 +64,7 @@ class _StatsState extends State<Stats> {
     return Builder(
       builder: (anchor) => Semantics(
         button: true,
-        label: iconOnly ? label : null,
+        label: iconOnly || value != label ? label : null,
         child: InkWell(
           key: ValueKey('trigger-$label'),
           borderRadius: BorderRadius.circular(16),
@@ -68,13 +83,9 @@ class _StatsState extends State<Stats> {
                   Flexible(
                     child: Text(
                       value,
-                      maxLines: 1,
+                      maxLines: leading == null ? 1 : 3,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: color,
-                      ),
+                      style: filterText.copyWith(color: color),
                     ),
                   ),
                   if (leading == null)
@@ -83,8 +94,7 @@ class _StatsState extends State<Stats> {
                       size: 16,
                       color: context.secondary,
                     ),
-                ] else if (active)
-                  Icon(Icons.circle, size: 6, color: color),
+                ],
               ],
             ),
           ),
@@ -121,10 +131,7 @@ class _StatsState extends State<Stats> {
         width: label == '模型' ? 244 : 196,
       );
       if (i != null && mounted) {
-        setState(() {
-          selected = null;
-          change(values[i]);
-        });
+        changeFilters(() => change(values[i]));
       }
     }, active: value != null);
   }
@@ -144,10 +151,7 @@ class _StatsState extends State<Stats> {
               )
             : Period(kind);
         if (result != null && mounted) {
-          setState(() {
-            period = result;
-            selected = null;
-          });
+          changeFilters(() => period = result);
         }
       },
       active: true,
@@ -165,9 +169,10 @@ class _StatsState extends State<Stats> {
       all.map((r) => r.model),
       (v) => model = v,
     );
+    final status = [?state, if (code != null) 'HTTP $code'].join(' · ');
     final more = trigger(
       '状态与状态码',
-      '',
+      status,
       (anchor) async {
         final codes =
             all.map((r) => r.data['status']).whereType<int>().toSet().toList()
@@ -177,16 +182,15 @@ class _StatsState extends State<Stats> {
           _StatusMenu(state, code, codes),
         );
         if (result != null && mounted) {
-          setState(() {
-            selected = null;
+          changeFilters(() {
             state = result.$1;
             code = result.$2;
           });
         }
       },
-      active: state != null || code != null,
+      active: status.isNotEmpty,
       leading: ActionGlyph.filters,
-      iconOnly: true,
+      iconOnly: status.isEmpty,
     );
     Widget rule() => Container(color: context.line, width: 1, height: 16);
     return Material(
@@ -194,15 +198,36 @@ class _StatsState extends State<Stats> {
       borderRadius: BorderRadius.circular(20),
       child: LayoutBuilder(
         builder: (ctx, c) {
-          final big = c.maxWidth < MediaQuery.textScalerOf(ctx).scale(275);
-          if (big) {
+          // Include the icon, gap and padding in each control's natural width.
+          double width(String text, double extra) => math.max(
+            48,
+            TextPainter.computeWidth(
+                  text: TextSpan(
+                    text: text,
+                    style: DefaultTextStyle.of(ctx).style.merge(filterText),
+                  ),
+                  textDirection: Directionality.of(ctx),
+                  textScaler: MediaQuery.textScalerOf(ctx),
+                  maxLines: 1,
+                ).ceilToDouble() +
+                extra,
+          );
+          final dateWidth = width(period.label, 32);
+          final vendorWidth = width(provider ?? '供应商', 25);
+          final modelWidth = width(model ?? '模型', 25);
+          final statusWidth = status.isEmpty ? 48.0 : width(status, 32);
+          final total = dateWidth + vendorWidth + modelWidth + statusWidth + 3;
+          if (total > c.maxWidth) {
             return Column(
               children: [
                 Row(
                   children: [
-                    Expanded(child: date),
+                    Expanded(flex: dateWidth.ceil(), child: date),
                     rule(),
-                    SizedBox(width: 56, child: more),
+                    if (status.isEmpty)
+                      SizedBox(width: 48, child: more)
+                    else
+                      Expanded(flex: statusWidth.ceil(), child: more),
                   ],
                 ),
                 Row(
@@ -215,15 +240,16 @@ class _StatsState extends State<Stats> {
               ],
             );
           }
+          final spare = (c.maxWidth - total) / 3;
           return Row(
             children: [
-              Expanded(flex: 12, child: date),
+              SizedBox(width: dateWidth + spare, child: date),
               rule(),
-              Expanded(flex: 10, child: vendors),
+              SizedBox(width: vendorWidth + spare, child: vendors),
               rule(),
-              Expanded(flex: 10, child: models),
+              Expanded(child: models),
               rule(),
-              SizedBox(width: 48, child: more),
+              SizedBox(width: statusWidth, child: more),
             ],
           );
         },
@@ -239,149 +265,6 @@ class _StatsState extends State<Stats> {
     ),
     child: child,
   );
-  Widget metric(String title, String value) => Expanded(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: context.small),
-        const SizedBox(height: 4),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            value,
-            style: context.strong.copyWith(fontSize: 24, letterSpacing: -.5),
-          ),
-        ),
-      ],
-    ),
-  );
-  Widget plot(List<RecordRow> rows, DateTime start, DateTime now) {
-    final hourly =
-        period.kind == 1 ||
-        period.kind == -1 ||
-        DateUtils.isSameDay(start, now);
-    final rolling = period.kind == -1;
-    int offset(DateTime t) => DateTime.utc(
-      t.year,
-      t.month,
-      t.day,
-    ).difference(DateTime.utc(start.year, start.month, start.day)).inDays;
-    final span = hourly ? 24 : offset(now) + 1;
-    final width = (span / 30).ceil().clamp(1, span);
-    final n = (span / width).ceil();
-    final buckets = List<int>.filled(n, 0), counts = List<int>.filled(n, 0);
-    for (final r in rows) {
-      final i =
-          (rolling
-              ? r.time.difference(start).inHours.clamp(0, 23)
-              : hourly
-              ? r.time.hour
-              : offset(r.time)) ~/
-          width;
-      if (i >= 0 && i < n) {
-        buckets[i] += r.total ?? 0;
-        counts[i]++;
-      }
-    }
-    final peak = buckets.fold<int>(0, math.max);
-    String label(int i) {
-      if (rolling) return stamp(start.add(Duration(hours: i))).substring(11);
-      if (hourly) return '${i.toString().padLeft(2, '0')}:00';
-      final d = DateTime(start.year, start.month, start.day + i * width);
-      return '${d.month}/${d.day}';
-    }
-
-    final pick = selected != null && selected! < n ? selected : null;
-    final cyan = context.chart;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          spacing: 10,
-          children: [
-            Text(
-              hourly
-                  ? 'Tokens · 按小时'
-                  : width == 1
-                  ? 'Tokens · 按天'
-                  : 'Tokens · 每 $width 天',
-              style: context.strong,
-            ),
-            Text('峰值 ${compact(peak)}', style: context.small),
-          ],
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 110,
-          child: Stack(
-            children: [
-              for (final y in [0.0, .5, 1.0])
-                Align(
-                  alignment: Alignment(0, 2 * y - 1),
-                  child: Divider(height: 1, color: context.line),
-                ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  for (int i = 0; i < n; i++)
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () =>
-                            setState(() => selected = pick == i ? null : i),
-                        child: Align(
-                          alignment: Alignment.bottomCenter,
-                          child: Container(
-                            margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                            height: buckets[i] == 0
-                                ? 3
-                                : math.max(5, 105 * buckets[i] / peak),
-                            decoration: BoxDecoration(
-                              color: pick == i
-                                  ? context.ink
-                                  : buckets[i] == 0
-                                  ? context.line
-                                  : cyan,
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              if (rows.isEmpty)
-                Center(child: Text('暂无请求', style: context.small)),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            for (final i in {0, n ~/ 3, 2 * n ~/ 3, n - 1})
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label(i),
-                    style: context.small.copyWith(fontSize: 12),
-                  ),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Text(
-          pick == null
-              ? '点击柱形查看时段明细'
-              : '${label(pick)} 起  ·  ${counts[pick]} 次请求  ·  ${digits(buckets[pick])} Tokens',
-          style: context.small,
-        ),
-      ],
-    );
-  }
 
   Future<void> clear() async {
     if (!await confirm(
@@ -395,12 +278,11 @@ class _StatsState extends State<Stats> {
     try {
       await widget.ledger.clear();
       if (mounted) {
-        setState(() {
+        changeFilters(() {
           model = null;
           provider = null;
           state = null;
           code = null;
-          selected = null;
         });
       }
     } catch (_) {
@@ -422,19 +304,33 @@ class _StatsState extends State<Stats> {
       now,
       (date, row) => row.time.isBefore(date) ? row.time : date,
     );
-    final (start, end) = period.bounds(now, first);
-    final rows = all
-        .where(
-          (r) =>
-              !r.time.isBefore(start) &&
-              !r.time.isAfter(end) &&
-              (provider == null || r.provider == provider) &&
-              (model == null || r.model == model) &&
-              (code == null || r.data['status']?.toString() == code) &&
-              (state == null || state == r.state),
-        )
-        .toList();
-    final t = Totals(rows);
+    final scale = PeriodScale(period, now, first);
+    final trend = UsageTrend(
+      scale,
+      all.where(
+        (r) =>
+            (provider == null || r.provider == provider) &&
+            (model == null || r.model == model) &&
+            (code == null || r.data['status']?.toString() == code) &&
+            (state == null || state == r.state),
+      ),
+    );
+    // Selecting an interval narrows the list and export, without recomputing
+    // the filtered trend or changing its scale and totals.
+    return ValueListenableBuilder(
+      valueListenable: chart,
+      builder: (context, view, _) => _results(first, trend, view),
+    );
+  }
+
+  Widget _results(DateTime first, UsageTrend trend, _ChartView view) {
+    final ledger = widget.ledger;
+    final all = ledger.rows;
+    final scale = trend.scale;
+    final range = _ChartRange(scale, view);
+    final rows = range.selected == null
+        ? trend.rows
+        : trend.records(range.selected!);
     final groups = <String, List<RecordRow>>{};
     if (tab != 0) {
       for (final r in rows) {
@@ -465,14 +361,14 @@ class _StatsState extends State<Stats> {
                               await Clipboard.setData(
                                 ClipboardData(text: usageTable(rows)),
                               );
-                              if (context.mounted) {
+                              if (mounted) {
                                 toast(
                                   context,
                                   '已复制 ${rows.length} 条用量明细，可粘贴到表格',
                                 );
                               }
                             } catch (_) {
-                              if (context.mounted) toast(context, '复制失败');
+                              if (mounted) toast(context, '复制失败');
                             }
                           },
                   ),
@@ -502,7 +398,7 @@ class _StatsState extends State<Stats> {
                             ]),
                           ),
                         );
-                        if (!context.mounted) return;
+                        if (!mounted) return;
                         if (action == 'clear') {
                           await clear();
                         } else if (action == 'help') {
@@ -511,7 +407,7 @@ class _StatsState extends State<Stats> {
                             const SingleChildScrollView(
                               padding: EdgeInsets.fromLTRB(24, 0, 24, 24),
                               child: Text(
-                                '统计包含连接测试、手动重试和工具回传。每次请求分别记录。\n\n命中率按已返回缓存数据的请求汇总。缺失数据以「—」标记，不计入对应合计。\n\n成本优先采用供应商实报，缺少费用的旧记录按原单价或补估时的参考单价估算。未报告缓存命中量时，按未命中估算。分项与总额可能因阶梯价、折扣或舍入有差异。',
+                                '统计包含连接测试、手动重试和工具回传。每次请求分别记录。\n\n真实消耗 Tokens 以供应商实报的总量为准。缺少总量时，只在输入和输出均已返回时相加，不按字数估算。\n\n缓存命中率使用有效请求的缓存命中量之和除以这些请求的输入量之和。缺失或冲突的缓存数据不参与计算。\n\n缺失值显示「—」，部分请求缺少用量或成本时标注「部分」。\n\n成本优先采用供应商实报，缺少费用的旧记录按原单价或补估时的参考单价估算。未报告缓存命中量时，按未命中估算。分项与总额可能因阶梯价、折扣或舍入有差异。',
                                 style: TextStyle(height: 1.65),
                               ),
                             ),
@@ -558,62 +454,21 @@ class _StatsState extends State<Stats> {
                           ),
                         ),
                       toolbar(first, all),
-                      if (state != null || code != null)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () => setState(() {
-                              state = null;
-                              code = null;
-                              selected = null;
-                            }),
-                            icon: const Icon(Icons.close_rounded, size: 16),
-                            label: Text(
-                              [
-                                ?state,
-                                if (code != null) 'HTTP $code',
-                              ].join(' · '),
-                            ),
-                          ),
-                        ),
                       if (period.kind == -2)
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: Text(
-                            '${stamp(start)} — ${period.live ? '现在' : stamp(end)}',
+                            '${stamp(scale.start)} — ${period.live ? '现在' : stamp(scale.end)}',
                             style: context.small,
                           ),
                         ),
-                      const SizedBox(height: 14),
-                      block(
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                metric('总请求数', digits(t.count)),
-                                metric(
-                                  '消耗 Tokens',
-                                  t.known == 0 ? '—' : digits(t.tokens),
-                                ),
-                                metric('缓存命中率', t.ratio),
-                              ],
-                            ),
-                            Divider(height: 28, color: context.line),
-                            CostLines(t.breakdown),
-                            const SizedBox(height: 6),
-                            Text(t.costSources, style: context.small),
-                            Divider(height: 28, color: context.line),
-                            plot(rows, start, end),
-                          ],
-                        ),
+                      const SizedBox(height: 12),
+                      _StatsChart(
+                        trend: trend,
+                        range: range,
+                        onChange: (view) => chart.value = view,
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        '用量记录 ${t.known}/${t.count}  ·  已计价 ${t.priced}/${t.count}',
-                        style: context.small,
-                      ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
                           for (final (idx, title) in [
@@ -658,7 +513,7 @@ class _StatsState extends State<Stats> {
                           Text(k, style: context.strong),
                           const SizedBox(height: 6),
                           Text(
-                            '${v.count} 次  ·  ${v.known == 0 ? '—' : digits(v.tokens)} Tokens',
+                            '${v.count} 次  ·  ${_Metric.tokens.format(v)} Tokens',
                             style: context.small,
                           ),
                           Text(
@@ -672,64 +527,7 @@ class _StatsState extends State<Stats> {
                     ),
                   );
                 }
-                final r = rows[index - 1];
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Group([
-                    ListTile(
-                      onTap: () => requestDetails(context, r),
-                      title: LayoutBuilder(
-                        builder: (ctx, c) {
-                          final title = Text(
-                            r.model,
-                            style: ctx.strong,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          );
-                          if (r.cost == null) return title;
-                          final amount = Text(
-                            '${r.data['billed'] == true ? '' : '≈ '}${money(r.cost!)}',
-                            style: ctx.small.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: ctx.ink,
-                            ),
-                          );
-                          if (c.maxWidth <
-                              MediaQuery.textScalerOf(ctx).scale(230)) {
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [title, amount],
-                            );
-                          }
-                          return Row(
-                            children: [
-                              Expanded(child: title),
-                              const SizedBox(width: 6),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: c.maxWidth * .47,
-                                ),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: amount,
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                      subtitle: Text(
-                        '${r.time.toString().substring(5, 19)}  ·  ${r.state}  ·  ${digits(r.total)} Tokens${r.cost == null ? '\n${r.costNote}' : ''}${r.data['rateSource']?.toString().startsWith('历史补估') == true ? ' · 补估' : ''}',
-                        style: context.small,
-                      ),
-                      trailing: ActionIcon(
-                        ActionGlyph.next,
-                        size: 18,
-                        color: context.secondary,
-                      ),
-                    ),
-                  ]),
-                );
+                return _request(context, rows[index - 1]);
               },
             ),
           ),
@@ -738,6 +536,58 @@ class _StatsState extends State<Stats> {
     );
   }
 }
+
+Widget _request(BuildContext context, RecordRow r) => Padding(
+  padding: const EdgeInsets.only(bottom: 8),
+  child: Group([
+    ListTile(
+      onTap: () => requestDetails(context, r),
+      title: LayoutBuilder(
+        builder: (ctx, c) {
+          final title = Text(
+            r.model,
+            style: ctx.strong,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          );
+          if (r.cost == null) return title;
+          final amount = Text(
+            '${r.data['billed'] == true ? '' : '≈ '}${money(r.cost!)}',
+            style: ctx.small.copyWith(
+              fontWeight: FontWeight.w600,
+              color: ctx.ink,
+            ),
+          );
+          if (c.maxWidth < MediaQuery.textScalerOf(ctx).scale(230)) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [title, amount],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: title),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: c.maxWidth * .47),
+                child: FittedBox(fit: BoxFit.scaleDown, child: amount),
+              ),
+            ],
+          );
+        },
+      ),
+      subtitle: Text(
+        '${r.time.toString().substring(5, 19)}  ·  ${r.state}  ·  ${digits(r.total)} Tokens${r.cost == null ? '\n${r.costNote}' : ''}${r.data['rateSource']?.toString().startsWith('历史补估') == true ? ' · 补估' : ''}',
+        style: context.small,
+      ),
+      trailing: ActionIcon(
+        ActionGlyph.next,
+        size: 18,
+        color: context.secondary,
+      ),
+    ),
+  ]),
+);
 
 /// Keep the common states in one short list. HTTP codes replace it in place.
 class _StatusMenu extends StatefulWidget {
