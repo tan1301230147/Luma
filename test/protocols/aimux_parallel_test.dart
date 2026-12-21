@@ -161,14 +161,16 @@ class _Run {
     );
     _response = await request.future.timeout(_limit);
     addTearDown(_response.destroy);
-    disconnected = _waitForDisconnect();
+    // A reset with an unread delta can reach both sides of the socket.
+    // Only the read side tells us that the peer actually disconnected.
+    disconnected = _allowStoppedReset(_response.drain<void>());
+    unawaited(_allowStoppedReset(_response.done));
   }
 
-  Future<void> _waitForDisconnect() async {
+  Future<void> _allowStoppedReset(Future<void> operation) async {
     try {
-      await _response.drain<void>();
+      await operation;
     } on SocketException {
-      // Closing with an unread delta can reset the socket instead of sending EOF.
       if (!agent.stopped) rethrow;
     }
   }
