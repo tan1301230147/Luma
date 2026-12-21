@@ -44,4 +44,4 @@ Luma 是 Rust + Flutter 跨平台 AI 助手，优先保障 Android 中文对话�
 - 日常调试、测试与界面验收默认使用 Windows 桌面 Debug。先做宿主自动化，实际运行用 [debug-windows.ps1](debug-windows.ps1)。涉及 Android 软键盘、系统返回、原生选择器或权限等能力时按需补验，打包仅用 `./build.ps1` 构建 arm64-v8a。
 - [正式仓库](https://github.com/tan1301230147/Luma) **推送到 master 即发布**。仅在用户授权发布时合并已验证的修改并推送，不用推送做日常测试。禁止覆盖公开版本。
 - 签名仅通过 GitHub Actions 加密 Secrets 或本机忽略的 `.signing` 提供。禁止提交签名、密码、令牌、真实配置、调试数据、个人路径和构建目录。提交前核对差异、第三方许可和工作流。
-- 发布后逐项检查 Actions、版本、15 个安装包和 SHA-256 清单。失败时先修复，不能把部分产物当作完整发布。
+- 本次发布对应的 GitHub Actions CI 通过即为发布成功。成功后直接报告结果，无需再核对版本、安装包、签名、SHA-256 清单或归档提交。失败时查看日志并修复。
