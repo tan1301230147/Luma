@@ -3,10 +3,43 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:luma_agent/reply.dart';
+import 'package:luma_agent/follow_chat.dart';
 import 'package:luma_agent/shared/markdown/view.dart';
 import 'package:luma_agent/style.dart';
 
 void main() {
+  testWidgets('聊天上翻后目录固定在视口并可跳转', (w) async {
+    final text = '# 第一章\n\n${'段落\n\n' * 50}## 第二章\n\n${'结尾\n\n' * 50}';
+    await w.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FollowChat(
+            (c) => ListView(controller: c, children: [Reply(text)]),
+          ),
+        ),
+      ),
+    );
+    final toc = find.byTooltip('章节目录');
+    for (var i = 0; i < 60 && toc.evaluate().isEmpty; i++) {
+      await w.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await w.pump(const Duration(milliseconds: 20));
+    }
+    // Leave the final two-line usage footer unobstructed.
+    expect(w.getBottomRight(toc).dy, lessThanOrEqualTo(600 - 72));
+    await w.drag(find.byType(ListView), const Offset(0, 320));
+    await w.pumpAndSettle();
+    expect(toc.hitTestable(), findsOneWidget);
+    await w.tap(toc);
+    await w.pumpAndSettle();
+    await w.tap(
+      find.descendant(of: find.byType(ListTile), matching: find.text('第二章')),
+    );
+    await w.pumpAndSettle();
+    expect(w.getTopLeft(find.text('第二章')).dy, inInclusiveRange(0, 50));
+  });
+
   test('only non-credentialed HTTPS links can leave the reader', () {
     expect(sourceLink('https://example.org/a?b=c#d')?.host, 'example.org');
     for (final value in [

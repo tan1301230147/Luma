@@ -80,6 +80,47 @@ const _search = {
   },
 };
 
+// Keep display sources separate from the bounded model-facing snippets.
+String _searchContext(List results) {
+  String clip(String text, int limit) {
+    final runes = text.runes.take(limit + 1).toList();
+    return runes.length <= limit
+        ? text
+        : '${String.fromCharCodes(runes.take(limit))}…';
+  }
+
+  final items = <Json>[];
+  final seen = <String>{};
+  for (final row in results.whereType<Map>()) {
+    final url = row['url'] ?? row['link'];
+    if (url is! String || url.length > 4096 || !seen.add(url)) continue;
+    final item = <String, dynamic>{'url': url};
+    for (final key in ['title', 'date', 'publish_time', 'published_date']) {
+      if (row[key] case final String text) {
+        item[key] = clip(text, key == 'title' ? 120 : 40);
+      }
+    }
+    for (final key in [
+      'snippet',
+      'summary',
+      'description',
+      'content',
+      'text',
+      'body',
+    ]) {
+      final value = row[key];
+      if (value is String && value.trim().isNotEmpty) {
+        item[key] = clip(value.trim(), 420);
+        break;
+      }
+    }
+    if (jsonEncode([...items, item]).length > 3600) continue;
+    items.add(item);
+    if (items.length == 5) break;
+  }
+  return jsonEncode(items);
+}
+
 typedef McpCaller = Future<String> Function(String name, Json input);
 typedef SearchProvider = Future<List> Function(String query);
 
@@ -272,7 +313,7 @@ class ToolExecutor {
             }
           case 'web_search':
             sources = await search!(query).timeout(const Duration(seconds: 45));
-            results.add(jsonEncode(sources));
+            results.add(_searchContext(sources));
           case 'local_time':
             final now = DateTime.now();
             results.add(_clock(now));

@@ -993,9 +993,9 @@ class ChatController extends Notifier<ChatState> {
           if (more || !accepting()) return;
           final i = version.tools.indexWhere((item) => item['id'] == a['id']);
           if (i < 0) {
-            version.tools.add(a);
+            version.tools.add({...a, 'offset': version.answer.length});
           } else {
-            version.tools[i] = a;
+            version.tools[i] = {...a, 'offset': version.tools[i]['offset']};
           }
           changed();
         },

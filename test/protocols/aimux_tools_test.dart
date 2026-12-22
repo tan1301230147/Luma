@@ -145,7 +145,7 @@ void main() {
         text: '请联网搜索示例',
       );
       expect(web['tools'], [
-        {'type': 'web_search'},
+        {'type': 'web_search', 'search_context_size': 'low'},
       ]);
       expect(jsonEncode(web['input']), contains('原始可靠资料'));
       final none = await send(

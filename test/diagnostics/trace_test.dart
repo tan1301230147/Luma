@@ -37,6 +37,45 @@ void main() {
     turnId: t.turns.last.id,
     attemptId: t.turns.last.current.id,
   );
+  test('保存每次请求的可读响应，分开保留缓存汇总与归因', () async {
+    final m = meter(a);
+    final trace = store.forThread(a)!.begin(m, 0)!;
+    trace.sent(utf8.encode('{"input":"只回复ok"}'));
+    trace.receive(
+      utf8.encode(
+        'data: {"type":"response.output_text.delta","delta":"o"}\n\n'
+        'data: {"type":"response.output_text.delta","delta":"k"}\n\n'
+        'data: {"type":"response.completed","response":{"output":[{"content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":4146,"input_tokens_details":{"cached_tokens":3731},"attribution":{"items":{"a":{"cached_tokens":0}},"request_fields":{"instructions":{"cached_tokens":3968}}}}}}\n\n',
+      ),
+    );
+    trace.end();
+    final row = m.finish('成功');
+    trace.finish(row.data);
+    final saved = (await store.read(a.id)).single;
+    expect(saved['providerResponse'], isA<Map>());
+    final result = saved['providerResponse'];
+    expect(result['text'], 'ok');
+    expect(result['cache']['difference'], 237);
+    expect(result['cache']['reported'], 3731);
+    expect(result['body']['usage']['input_tokens'], 4146);
+    final pack = await store.preview(a, [row]);
+    final exported = jsonDecode(pack.files['requests/${m.id}/response.json']!);
+    expect(exported.remove('events'), saved['events']);
+    expect(exported.remove('incomplete'), false);
+    expect(exported.remove('truncated'), false);
+    expect(exported, result);
+    final file = dir
+        .listSync(recursive: true)
+        .whereType<File>()
+        .singleWhere((f) => f.path.endsWith('-${m.id}.json'));
+    saved.remove('providerResponse');
+    await file.writeAsString(jsonEncode(saved));
+    final legacy = await store.preview(a, [row]);
+    expect(
+      legacy.files['requests/${m.id}/response.json'],
+      pack.files['requests/${m.id}/response.json'],
+    );
+  });
   test(
     'Disabling capture prevents a later tool continuation of the same answer',
     () async {

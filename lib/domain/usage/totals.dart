@@ -147,6 +147,8 @@ String usageTable(List<RecordRow> rows) {
     'turnId': '轮次 ID',
     'attemptId': '回答版本 ID',
     'contextWindow': '上下文窗口',
+    'toolInput': '输入中的工具定义',
+    'reasoningTokens': '输出中的推理',
   };
   String cell(Object? v) {
     if (v == null) return '';
@@ -171,6 +173,8 @@ String usageTable(List<RecordRow> rows) {
             'total' => row.total,
             'speed' => row.speed,
             'fresh' => row.measuredFresh,
+            'toolInput' => row.toolInput,
+            'reasoningTokens' => row.reasoningTokens,
             _ => row.data[key],
           }),
         )

@@ -28,14 +28,14 @@ Luma 是 Rust + Flutter 跨平台 AI 助手，优先保障 Android 中文对话�
 - Flutter 负责界面、交互与平台适配。新增跨平台核心逻辑优先 Rust。现有 Dart 业务按模块渐进迁移，保留已验证行为，避免借局部改动重写无关模块。
 - 模型调用统一通过 AIMux，平台层负责原生库加载与系统交互。Flutter 使用 Riverpod 管理会话状态与应用依赖。跨语言接口明确输入输出、错误和内存所有权。未经确认不增加应用运行时或常驻服务。
 - 所有客户端统一明文 JSON，模板见 [config.example.json](config.example.json)。Android 通过系统文件选择器导入导出，桌面可直接编辑。无需运行时密码，2.0 开始使用独立 v2 数据目录，保留原文件，不迁移旧数据。
-- 新增、调整或评审 UI 先读项目内的 [UI UX Pro Max](.agents/skills/ui-ux-pro-max/SKILL.md)，再看 [主题](lib/style.dart) 和相邻页面。复用 `material_ui` 与共享组件。纯视觉改动只动 Flutter 界面层。
+- 新增、调整或评审 UI 先读项目内的 [Apple Design Skill](.agents/skills/apple-design/SKILL.md)，再看 [主题](lib/style.dart) 和相邻页面。复用 `material_ui` 与共享组件。纯视觉改动只动 Flutter 界面层。
 - 用户主动上翻即暂停追底，分片、排版和生成结束都应保持阅读位置。详见流式滚动 `docs/前端规范/聊天对话/流式滚动.md`。
 
 ## 按风险开发
 
 1. 简单修改直接做相关验证。普通功能先确认影响范围。跨模块重构、存储或接口迁移才按需建立可追踪的计划。
 2. 修改关键业务行为或修复关键缺陷，执行轻量化 TDD `docs/测试规范/轻量化TDD.md`。先用最小用例确认预期失败，再修复并回归。已有用例能复现就复用。普通展示、样式、文案和文档不强制新增测试。
-3. Dart UI 改动运行 `dart analyze` 和相关 Flutter 测试，按界面验收 `docs/前端规范/界面验收/AGENTS.md`在 Windows 桌面 Debug 使用隔离的合成数据对照。分列自动化结果、Windows 实际操作和 Android 专属未验证项。
+3. Dart UI 改动运行 `dart analyze` 和相关 Flutter 测试，按[界面验收](docs/前端规范/界面验收/AGENTS.md)在 Windows 桌面 Debug 对照。**除非用户明确要求隔离测试，打开 Luma 一律复用 `docs/测试规范/Terra/profile/Luma/v2/` 的配置、聊天记录和用量。** 包括非聊天页面、版本核对和发布验收。优先沿用已开的 `terra-live` 窗口，没有时运行 `./debug-windows.ps1`。不得自行指定 `-Session`、改用空白配置或另建测试窗口。聊天功能使用真实 `gpt-6.1-terra` 验证，详见 [Terra 测试](docs/测试规范/Terra/README.md)。不启动应用窗口的自动化回归继续使用合成数据。分列自动化结果、Windows 实际操作和 Android 专属未验证项。
 4. 行为、契约或代码入口变化时，同步维护对应功能文档和导航 `docs/工程规范/文档维护.md`。以用户确认的需求为准，记录与当前代码的差异。
 5. 每完成一项调整，运行 `python tool/ci/changelog.py add "一句中文说明"`，将实际变化自动记入 [版本记录](CHANGELOG.md) 的「未发布」区。已有条目就地修订，避免重复。随对应改动一起提交，勿写入私有信息。发布成功后由 Actions 按实际标签归档。
 

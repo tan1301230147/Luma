@@ -147,6 +147,9 @@ TracePreview _prepare(
     final request = meta.remove('request');
     final response = meta.remove('response');
     final events = meta.remove('events');
+    final result =
+        meta.remove('providerResponse') ??
+        providerResponse(response, events, trace['billing']);
     final prompts = _prompts(meta.remove('assembledInstructions'), request);
     final tools = meta.remove('tools');
     if (tools is List &&
@@ -177,6 +180,15 @@ TracePreview _prepare(
     if (request != null) files['$path/request.json'] = pretty(request);
     if (prompts.isNotEmpty) files['$path/prompts.json'] = pretty(prompts);
     if (tools is List) files['$path/tools.json'] = pretty(tools);
+    if (response is String && response.isNotEmpty ||
+        events is List && events.isNotEmpty) {
+      files['$path/response.json'] = pretty({
+        'incomplete': meta['incomplete'] != false,
+        'truncated': meta['truncated'] == true,
+        if (result is Map) ...result,
+        if (events is List && events.isNotEmpty) 'events': events,
+      });
+    }
     if (response is String) files['$path/response.txt'] = scrub.text(response);
     if (events is List) {
       files['$path/events.jsonl'] = events
@@ -193,7 +205,7 @@ index.json 按本机流水号关联轮次、回答版本和每次请求。外部
 conversation.json 保存所选范围的问答和版本。billing.json 保留账单快照。每笔请求在 requests/<流水号>/ 下分别保存。
 meta.json 含请求地址、协议、时间、状态和结算。request.json 是最终发出的请求参数，包含历史、工具定义与续调时回传的结果。
 prompts.json 的 assembledInstructions 是本机组装的指令，wire 是协议中独立的系统或开发者指令。以 request.json 为准。
-response.txt 是脱敏后的供应商响应。流式响应另有 events.jsonl，每行一个事件。tools.json 记录本机工具调用、参数、状态与结果，供应商执行的工具见其返回事件。
+response.json 汇总回复正文、供应商终帧或用量、流式事件。cache.difference 为分项命中之和减去汇总命中，不参与计费。response.txt 是脱敏后的供应商响应。流式响应另有 events.jsonl，每行一个事件。tools.json 记录本机工具调用、参数、状态与结果，供应商执行的工具见其返回事件。
 单次请求只保留问题及本次可核对的字段，对应回复请查 requests 下的响应文件。
 SSE 在脱敏后按到达顺序重建，排除鉴权、Cookie、签名、非公开推理、加密回放及附件正文。元数据记录原始分块结束字节和到达时刻（微秒）。超过 8 MiB 或 65536 个分块、断流及异常退出可能缺失。未开启或超过七天的记录无法还原。
 明文内容可能包含个人信息，分享前请核对。''';

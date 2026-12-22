@@ -40,7 +40,7 @@ void main() {
             body['tools'],
             protocol
                 ? [
-                    {'type': 'web_search'},
+                    {'type': 'web_search', 'search_context_size': 'low'},
                   ]
                 : isNull,
           );

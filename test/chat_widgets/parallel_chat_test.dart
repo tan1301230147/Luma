@@ -88,12 +88,12 @@ class _Page {
     });
   }
 
-  Future<void> start() async {
+  Future<void> start({Gateway gateway = g}) async {
     w.view.devicePixelRatio = 1;
     w.view.physicalSize = const Size(375, 812);
     addTearDown(w.view.resetDevicePixelRatio);
     addTearDown(w.view.resetPhysicalSize);
-    await vault.save('gateway', Book([g]).toJson());
+    await vault.save('gateway', Book([gateway]).toJson());
     await w.pumpWidget(
       ProviderScope(
         overrides: [
@@ -133,6 +133,42 @@ class _Page {
 }
 
 void main() {
+  testWidgets('生成中可用对话选项，预选模型和强度只改变下一轮', (w) async {
+    final page = _Page(w);
+    await page.start(gateway: const Gateway(url: 'https://example.invalid/v1'));
+    await page.send('第一轮');
+    await w.enterText(page.field, '下一轮草稿');
+    await page.tap(find.byTooltip('对话选项'));
+    expect(find.text('保留早期摘录'), findsOneWidget);
+    await page.tap(find.text('保留早期摘录'));
+    expect(page.vault.values['summarize'], isA<bool>());
+    await page.tap(find.byTooltip('切换模型 · OpenAI · $defaultModel'));
+    await page.tap(find.text('gpt-6.2-sol'));
+    await page.tap(find.text('中'));
+    await page.tap(find.text('高'));
+    await page.tap(find.text('联网搜索'));
+    await page.tap(find.text('应用 · 高'));
+    expect(find.text('高'), findsOneWidget);
+    expect(page.input.text, '下一轮草稿');
+    expect(find.byTooltip('停止生成'), findsOneWidget);
+    final original = page.requests.single;
+    expect(original.stopped, isFalse);
+    expect(original.gateway.model, defaultModel);
+    expect(original.gateway.effort, 'medium');
+    expect(original.gateway.uses('web_search'), isTrue);
+    original.result.complete('第一轮回答');
+    await w.pumpAndSettle();
+    await page.tap(find.byTooltip('发送'));
+    expect(page.requests, hasLength(2));
+    final next = page.requests.last;
+    expect(next.gateway.model, 'gpt-6.2-sol');
+    expect(next.gateway.effort, 'high');
+    expect(next.gateway.uses('web_search'), isFalse);
+    await page.tap(find.byTooltip('停止生成'));
+    expect(next.stopped, isTrue);
+    await w.pumpAndSettle();
+  });
+
   for (final drawer in [true, false]) {
     testWidgets(drawer ? '打开抽屉后拉宽窗口可恢复审批和系统返回' : '全屏预览时挂起审批，关闭后再确认', (w) async {
       final page = _Page(w);

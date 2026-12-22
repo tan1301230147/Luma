@@ -79,7 +79,7 @@ void main() {
       final g = configured({'tools': false});
       final body = await capture(g);
       expect(body['tools'], [
-        {'type': 'web_search'},
+        {'type': 'web_search', 'search_context_size': 'low'},
       ]);
       expect(body['reasoning'], {'effort': 'medium', 'summary': 'auto'});
       expect((await capture(g, test: true)).containsKey('tools'), isFalse);

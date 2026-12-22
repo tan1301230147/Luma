@@ -1,7 +1,7 @@
 name: luma_agent
 description: Luma mobile agent
 publish_to: none
-version: 2.0.0+105
+version: 2.1.0+108
 environment:
   sdk: ^3.10.0
 dependencies:

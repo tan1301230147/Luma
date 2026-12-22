@@ -7,6 +7,9 @@ import '../../style.dart';
 
 class AboutLuma extends StatelessWidget {
   const AboutLuma({super.key});
+
+  static const version = '2.1.0';
+
   @override
   Widget build(BuildContext context) => ReadingPage('关于 Luma', [
     const SizedBox(height: 24),
@@ -23,7 +26,7 @@ class AboutLuma extends StatelessWidget {
     ),
     Center(
       child: Text(
-        '2.0.0  ·  ${Platform.operatingSystem}',
+        '$version  ·  ${Platform.operatingSystem}',
         style: context.small,
       ),
     ),
@@ -36,7 +39,7 @@ class AboutLuma extends StatelessWidget {
         onTap: () => showLicensePage(
           context: context,
           applicationName: 'Luma',
-          applicationVersion: '2.0.0',
+          applicationVersion: version,
         ),
       ),
       for (final link in ProjectLink.values)

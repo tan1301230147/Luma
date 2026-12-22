@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart'
-    show BoxHitTestEntry, BoxHitTestResult, RenderParagraph;
+    show ScrollDirection, BoxHitTestEntry, BoxHitTestResult, RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/conversation/conversation.dart';
@@ -34,6 +34,48 @@ class FollowChatState extends State<FollowChat> {
   late final ScrollController scroll = _TurnScrollController(
     () => widget.thread != null && _following,
   );
+  final _chapters = <BuildContext, VoidCallback>{};
+  final _contents = ValueNotifier<VoidCallback?>(null);
+  bool _chaptersQueued = false;
+
+  void registerChapters(BuildContext owner, VoidCallback? open) {
+    if (open == null) {
+      _chapters.remove(owner);
+    } else {
+      _chapters[owner] = open;
+    }
+    _updateChapters();
+  }
+
+  void _updateChapters() {
+    if (_chaptersQueued || (_chapters.isEmpty && _contents.value == null)) {
+      return;
+    }
+    _chaptersQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _chaptersQueued = false;
+      if (!mounted) return;
+      final view = context.findRenderObject() as RenderBox;
+      if (!view.attached || !view.hasSize) return;
+      double largest = 0;
+      VoidCallback? visible;
+      for (final e in _chapters.entries) {
+        if (!e.key.mounted) continue;
+        final box = e.key.findRenderObject() as RenderBox?;
+        if (box == null || !box.attached || !box.hasSize) continue;
+        final top = box.localToGlobal(Offset.zero, ancestor: view).dy;
+        final overlap =
+            math.min(view.size.height, top + box.size.height) -
+            math.max(0.0, top);
+        if (overlap > largest) {
+          largest = overlap;
+          visible = e.value;
+        }
+      }
+      _contents.value = visible;
+    });
+  }
+
   final _showJump = ValueNotifier(false);
   final _items = <String, GlobalKey>{};
   bool _following = true, _dragging = false, _queued = false;
@@ -133,6 +175,7 @@ class FollowChatState extends State<FollowChat> {
   }
 
   void _schedule() {
+    _updateChapters();
     if (_dragging || _queued) return;
     _queued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -272,6 +315,7 @@ class FollowChatState extends State<FollowChat> {
   }
 
   bool _movement(ScrollNotification n) {
+    _updateChapters();
     if (n.depth != 0 || n.metrics.axis != Axis.vertical || _moving) {
       return false;
     }
@@ -285,8 +329,14 @@ class FollowChatState extends State<FollowChat> {
     if (n is ScrollUpdateNotification) {
       if (n.dragDetails != null) _dragging = true;
       final delta = n.scrollDelta ?? 0;
-      if (delta != 0) _towardEnd = delta > 0;
-      if (delta < 0 && n.metrics.extentAfter > 1) _following = false;
+      // Ballistic rebounds and programmatic corrections have no new user intent.
+      if (delta < 0) _towardEnd = false;
+      if (delta > 0 &&
+          (n.dragDetails != null ||
+              scroll.position.userScrollDirection == ScrollDirection.reverse)) {
+        _towardEnd = true;
+      }
+      if (delta < 0 && n.metrics.extentAfter > 0) _following = false;
       if (!_following) _showJump.value = n.metrics.extentAfter > 1;
     }
     if (n is ScrollEndNotification) {
@@ -343,6 +393,7 @@ class FollowChatState extends State<FollowChat> {
   @override
   void dispose() {
     scroll.dispose();
+    _contents.dispose();
     _showJump.dispose();
     super.dispose();
   }
@@ -359,6 +410,32 @@ class FollowChatState extends State<FollowChat> {
         child: NotificationListener<ScrollNotification>(
           onNotification: _movement,
           child: widget.buildList?.call(scroll) ?? _turnList(widget.thread!),
+        ),
+      ),
+      // Keep the chapter control stable above both the jump button and
+      // the two-line reply footer, including at larger system font sizes.
+      Positioned(
+        bottom: math.min(
+          MediaQuery.sizeOf(context).height * .25,
+          72.0 +
+              math.max(0.0, MediaQuery.textScalerOf(context).scale(14) - 14) *
+                  3,
+        ),
+        right: 14,
+        child: ValueListenableBuilder<VoidCallback?>(
+          valueListenable: _contents,
+          builder: (ctx, open, _) => open == null
+              ? const SizedBox.shrink()
+              : Material(
+                  elevation: 3,
+                  color: ctx.card,
+                  shape: CircleBorder(side: BorderSide(color: ctx.line)),
+                  child: IconButton(
+                    tooltip: '章节目录',
+                    onPressed: open,
+                    icon: Icon(Icons.toc_rounded, color: ctx.accent, size: 22),
+                  ),
+                ),
         ),
       ),
       Positioned(

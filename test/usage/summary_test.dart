@@ -10,6 +10,19 @@ import 'package:luma_agent/meter.dart';
 import 'package:luma_agent/stats.dart';
 import 'package:luma_agent/style.dart';
 
+Future<void> _expand(WidgetTester tester) async {
+  final button = find.text('展开计价与耗时明细');
+  await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
+  await tester.tap(button);
+  await tester.pumpAndSettle();
+}
+
+Finder _inRow(String label, String value) => find.descendant(
+  of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first,
+  matching: find.text(value),
+);
+
 class _Storage extends Vault {
   final reading = Completer<List>();
   Object? saved;
@@ -54,6 +67,75 @@ Widget _reply(Ledger ledger, {String attempt = 'attempt'}) => MaterialApp(
 );
 
 void main() {
+  testWidgets('回答面板展开列出单价算式和已含用量，分项不弹气泡', (tester) async {
+    final meter = Meter(
+      const Gateway(
+        rates: {
+          defaultModel: [2, 10, .1, 2.5],
+        },
+      ),
+      false,
+      sessionId: 'session',
+      turnId: 'turn',
+      attemptId: 'attempt',
+    );
+    const usage = {
+      'input_tokens': 4986,
+      'input_tokens_details': {'cached_tokens': 3840, 'cache_write_tokens': 0},
+      'output_tokens': 710,
+      'output_tokens_details': {'reasoning_tokens': 23},
+      'total_tokens': 5696,
+      'attribution': {
+        'request_fields': {
+          'tools': {'input_tokens': 4475, 'cached_tokens': 3840},
+        },
+      },
+    };
+    meter
+      ..raw(usage)
+      ..raw(usage)
+      ..raw({'total_tokens': 5696});
+    final row = RecordRow.restore(meter.finish('成功').data)!;
+    expect((row.total, row.measuredFresh, row.cache), (5696, 1146, 3840));
+    expect(row.cost, closeTo(.009776, 1e-12));
+    expect((row.toolInput, row.reasoningTokens), (4475, 23));
+    final [header, values] = usageTable([row]).split('\r\n');
+    final table = Map.fromIterables(header.split('\t'), values.split('\t'));
+    expect(table['输入中的工具定义'], '4475');
+    expect(table['输出中的推理'], '23');
+    final ledger = Ledger(_Storage())..rows = [row];
+    await tester.pumpWidget(_reply(ledger));
+    await tester.tap(find.text(r'$0.00978'));
+    await tester.pumpAndSettle();
+    expect(find.text('其中缓存命中 3,840 Tokens'), findsOneWidget);
+    expect(find.text('推理 23 Tokens · 其他输出 687 Tokens'), findsOneWidget);
+    expect(find.text('工具定义 4,475 Tokens · 其他输入 511 Tokens'), findsOneWidget);
+    expect(find.text('710 Tokens'), findsOneWidget);
+    expect(find.textContaining('÷'), findsNothing);
+    await _expand(tester);
+    for (final label in [
+      '本次回答用量',
+      '5,696 Tokens',
+      r'$0.009776',
+      '工具定义 4,475 Tokens · 其他输入 511 Tokens',
+      '推理 23 Tokens · 其他输出 687 Tokens',
+      r'1,146 Tokens × $2 ÷ 1,000,000 Tokens',
+      r'3,840 Tokens × $0.1 ÷ 1,000,000 Tokens',
+      r'710 Tokens × $10 ÷ 1,000,000 Tokens',
+      r'$0.002676',
+      r'$0.007100',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.ensureVisible(find.text('3,840 Tokens'));
+    await tester.tap(find.text('3,840 Tokens'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('usage-popup')), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('本次回答用量'), findsNothing);
+  });
+
   test('用量缩写从 1000 起使用十进制 K 和 M', () {
     expect(compact(999), '999');
     expect(compact(1000), '1K');
@@ -91,12 +173,13 @@ void main() {
     });
     final ledger = Ledger(_Storage())..rows = [row];
     await tester.pumpWidget(_reply(ledger));
-    await tester.tap(find.text('502 Tokens'));
+    await tester.tap(find.text('502 tokens'));
     await tester.pumpAndSettle();
-    expect(find.text(r'= $0.0000217'), findsOneWidget);
-    expect(find.text(r'= $0.0006437'), findsOneWidget);
+    await _expand(tester);
+    expect(find.text(r'$0.0000217'), findsOneWidget);
+    expect(find.text(r'$0.0006437'), findsOneWidget);
   });
-  testWidgets('回答分项各占一行，输入合计含读写，点数量或价格只看对应算式', (tester) async {
+  testWidgets('回答分项对齐，输入合计含读写，展开后所有算式可见', (tester) async {
     final row = RecordRow({
       ..._request('1', cost: .1),
       'cache': 60,
@@ -106,27 +189,27 @@ void main() {
     });
     final ledger = Ledger(_Storage())..rows = [row];
     await tester.pumpWidget(_reply(ledger));
-    await tester.tap(find.text('150 Tokens'));
+    await tester.tap(find.text('150 tokens'));
     await tester.pumpAndSettle();
+    await _expand(tester);
     double y = 0;
     for (final (name, price, formula) in [
-      ('输入 100', r'= $0.000364', r'$0.00024 + $0.000024 + $0.0001 = $0.000364'),
-      ('新增输入 30', r'= $0.000240', r'30 × $8 ÷ 1,000,000 = $0.00024'),
-      ('缓存命中 60', r'= $0.000024', r'60 × $0.4 ÷ 1,000,000 = $0.000024'),
-      ('缓存写入 10', r'= $0.000100', r'10 × $10 ÷ 1,000,000 = $0.0001'),
-      ('输出 50', r'= $0.002000', r'50 × $40 ÷ 1,000,000 = $0.0020'),
+      ('100 Tokens', r'$0.000364', null),
+      ('30 Tokens', r'$0.000240', r'30 Tokens × $8 ÷ 1,000,000 Tokens'),
+      ('60 Tokens', r'$0.000024', r'60 Tokens × $0.4 ÷ 1,000,000 Tokens'),
+      ('10 Tokens', r'$0.000100', r'10 Tokens × $10 ÷ 1,000,000 Tokens'),
+      ('50 Tokens', r'$0.002000', r'50 Tokens × $40 ÷ 1,000,000 Tokens'),
     ]) {
       final next = tester.getCenter(find.text(name)).dy;
-      expect(next - y, greaterThanOrEqualTo(44));
+      expect(next, greaterThan(y));
       expect(tester.getCenter(find.text(price)).dy, closeTo(next, 1));
       y = next;
-      await tester.tap(find.text(name == '输出 50' ? price : name));
-      await tester.pumpAndSettle();
-      expect(find.textContaining(formula), findsOneWidget);
-      if (name != '输出 50') expect(find.textContaining('× \$40'), findsNothing);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      if (formula != null) {
+        y = tester.getCenter(find.text(formula)).dy;
+        expect(y, greaterThan(next));
+      }
     }
+    expect(find.text(r'估算合计  $0.000364 + $0.0020 = $0.002364'), findsOneWidget);
     expect(find.text(r'$0.1000'), findsNWidgets(2));
     expect(find.text('总金额优先采用供应商实报，分项按单价估算。'), findsOneWidget);
   });
@@ -143,14 +226,20 @@ void main() {
           }),
       ];
     await tester.pumpWidget(_reply(ledger));
-    await tester.tap(find.text('450 Tokens'));
+    await tester.tap(find.text('450 tokens'));
     await tester.pumpAndSettle();
-    expect(find.text(r'= $0.001700（部分）'), findsNWidgets(2));
-    await tester.tap(find.text('新增输入 300'));
-    await tester.pumpAndSettle();
-    expect(find.text(r'100 × $8 ÷ 1,000,000 = $0.0008'), findsOneWidget);
-    expect(find.text(r'100 × $9 ÷ 1,000,000 = $0.0009'), findsOneWidget);
-    expect(find.textContaining(r'$0.0008 + $0.0009 = $0.0017'), findsOneWidget);
+    await _expand(tester);
+    expect(find.text(r'$0.001700（部分）'), findsNWidgets(2));
+    expect(find.text('300 Tokens'), findsNWidgets(2));
+    expect(
+      find.text(r'100 Tokens × $8 ÷ 1,000,000 Tokens = $0.000800'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(r'100 Tokens × $9 ÷ 1,000,000 Tokens = $0.000900'),
+      findsOneWidget,
+    );
+    expect(find.text(r'100 Tokens × $40 ÷ 1,000,000 Tokens'), findsOneWidget);
     expect(find.textContaining(r'第 1 次 · 供应商实报'), findsNothing);
   });
 
@@ -166,7 +255,7 @@ void main() {
     expect(sample([8, 40, .4], conflict: true).inputAmounts.write, isNull);
     expect(sample(null).inputAmounts.write, isNull);
   });
-  testWidgets('本次回答按流水汇总，金额与按次详情独立可点', (tester) async {
+  testWidgets('本次回答按流水汇总，点金额与点名称均可进入请求详情', (tester) async {
     final storage = _Storage();
     final ledger = Ledger(storage);
     storage.reading.complete([
@@ -181,29 +270,27 @@ void main() {
     ]);
     await ledger.load();
     await tester.pumpWidget(_reply(ledger));
-    expect(find.text('9.5K Tokens'), findsOneWidget);
-    expect(find.text('≈'), findsOneWidget);
+    expect(find.text('9.5k tokens'), findsOneWidget);
+    expect(find.text('≈'), findsNothing);
     expect(find.text(r'$0.0141'), findsOneWidget);
     expect(find.text('3.3 s'), findsOneWidget);
-    expect(find.text('≈ 50.0 tok/s'), findsOneWidget);
-    await tester.tap(find.text('9.5K Tokens'));
+    expect(find.text('50.0 tok/s'), findsOneWidget);
+    await tester.tap(find.text('9.5k tokens'));
     await tester.pumpAndSettle();
+    await _expand(tester);
     expect(find.text('9,507 Tokens'), findsOneWidget);
     expect(find.text('本次回答用量'), findsOneWidget);
     expect(find.text('最近一次请求'), findsNothing);
     expect(find.text('新增输入金额'), findsNothing);
     expect(find.textContaining('sample'), findsNothing);
-    await tester.tap(find.text(r'$0.0141').last);
-    await tester.pumpAndSettle();
-    expect(find.text(r'总金额 · $0.0141'), findsOneWidget);
-    expect(find.textContaining('笔 · 金额'), findsNothing);
+    expect(find.text('实报 3 · 估算 0 · 未知 0'), findsOneWidget);
     expect(
       find.textContaining(r'$0.0030 + $0.0040 + $0.0071 = $0.0141'),
       findsOneWidget,
     );
-    await tester.tapAt(const Offset(4, 4));
+    await tester.ensureVisible(find.text('请求明细'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('查看请求明细（3 次）'));
+    await tester.tap(find.text('请求明细'));
     await tester.pumpAndSettle();
     for (final text in [
       '1 · sample · 成功',
@@ -220,9 +307,8 @@ void main() {
     }
     await tester.tap(find.text(r'$0.0030'));
     await tester.pumpAndSettle();
-    expect(find.text('请求详情'), findsNothing);
-    expect(find.text(r'总金额 · $0.0030（供应商实报）'), findsOneWidget);
-    expect(find.textContaining('×'), findsNothing);
+    expect(find.text('请求详情'), findsOneWidget);
+    expect(find.byKey(const ValueKey('usage-popup')), findsNothing);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tester.tap(find.text('2 · 工具续调 · 成功'));
@@ -259,31 +345,45 @@ void main() {
       _Storage(),
     )..rows = [next.finish('失败'), original.finish('已停止'), resumed.finish('成功')];
     await tester.pumpWidget(_reply(ledger));
-    expect(find.text('19K Tokens'), findsOneWidget);
+    expect(find.text('19k tokens'), findsOneWidget);
     // The unrounded costs are .014110 and .024846.
-    await tester.tap(find.text(r'$0.0390'));
+    await tester.tap(find.text(r'$0.03896'));
     await tester.pumpAndSettle();
+    await _expand(tester);
     expect(
       find.textContaining(r'$0.01411 + $0.024846 = $0.038956'),
       findsOneWidget,
     );
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('19K Tokens'));
+    await tester.tap(find.text('19k tokens'));
     await tester.pumpAndSettle();
+    await _expand(tester);
     expect(find.text('19,014 Tokens'), findsOneWidget);
-    expect(find.text('输入 18,416'), findsOneWidget);
-    expect(find.text('缓存命中 7,680'), findsOneWidget);
-    expect(find.text('新增输入 10,736'), findsOneWidget);
-    expect(find.text('输出 598'), findsOneWidget);
-    await tester.tap(find.text('查看请求明细（2 次）'));
+    expect(find.text('18,416 Tokens'), findsOneWidget);
+    expect(find.text('7,680 Tokens'), findsOneWidget);
+    expect(find.text('10,736 Tokens'), findsOneWidget);
+    expect(find.text('598 Tokens'), findsOneWidget);
+    await tester.ensureVisible(find.text('请求明细'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('请求明细'));
     await tester.pumpAndSettle();
     for (final (amount, formula) in [
-      (r'$0.0141', r'5,368 × $2 ÷ 1,000,000 = $0.010736'),
-      (r'$0.0248', r'5,368 × $4 ÷ 1,000,000 = $0.021472'),
+      (r'$0.01411', r'5,368 Tokens × $2 ÷ 1,000,000 Tokens'),
+      (r'$0.024846', r'5,368 Tokens × $4 ÷ 1,000,000 Tokens'),
     ]) {
       await tester.tap(find.text(amount));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('新增输入金额'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(RequestPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(find.text(formula), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -293,11 +393,11 @@ void main() {
       await tester.pumpAndSettle();
     }
     await tester.pumpWidget(_reply(ledger, attempt: 'next'));
-    expect(find.text('— Tokens'), findsOneWidget);
+    expect(find.text('— tokens'), findsOneWidget);
     expect(find.text(r'$0.0000'), findsOneWidget);
-    await tester.tap(find.text('— Tokens'));
+    await tester.tap(find.text('— tokens'));
     await tester.pumpAndSettle();
-    expect(find.text('查看请求明细（1 次）'), findsOneWidget);
+    expect(find.text('请求明细'), findsOneWidget);
   });
 
   testWidgets('旧流水缺总量时回答、详情和复制表格都用完整输入输出之和', (tester) async {
@@ -309,14 +409,22 @@ void main() {
     })!;
     final ledger = Ledger(_Storage())..rows = [row];
     await tester.pumpWidget(_reply(ledger));
-    expect(find.text('310 Tokens'), findsOneWidget);
-    await tester.tap(find.text('310 Tokens'));
+    expect(find.text('310 tokens'), findsOneWidget);
+    await tester.tap(find.text('310 tokens'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('查看请求明细（1 次）'));
+    await tester.ensureVisible(find.text('请求明细'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('请求明细'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('1 · sample · 成功'));
     await tester.pumpAndSettle();
-    expect(find.text('310'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(RequestPage),
+        matching: find.text('310 Tokens'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('31.0%'), findsOneWidget);
     final [header, values] = usageTable([row]).split('\r\n');
     expect(values.split('\t')[header.split('\t').indexOf('总Tokens')], '310');
@@ -334,11 +442,14 @@ void main() {
       final saved = RecordRow.restore(row.data)!;
       final ledger = Ledger(_Storage())..rows = [saved];
       await tester.pumpWidget(_reply(ledger));
-      await tester.tap(find.text('150 Tokens'));
+      await tester.tap(find.text('150 tokens'));
       await tester.pumpAndSettle();
-      final expected = measured ? '0' : '—';
-      expect(find.text('新增输入 $expected'), findsOneWidget);
-      await tester.tap(find.text('查看请求明细（1 次）'));
+      await _expand(tester);
+      final expected = measured ? '0 Tokens' : '—';
+      expect(_inRow('新增输入', expected), findsOneWidget);
+      await tester.ensureVisible(find.text('请求明细'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('请求明细'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('1 · sample · 成功'));
       await tester.pumpAndSettle();
@@ -371,24 +482,29 @@ void main() {
         RecordRow(_request('1', cost: 0)),
       ];
     await tester.pumpWidget(_reply(ledger));
-    expect(find.text('150 Tokens（部分）'), findsOneWidget);
+    expect(find.text('150 tokens（部分）'), findsOneWidget);
     await tester.tap(find.text(r'$0.0000（部分）'));
     await tester.pumpAndSettle();
-    expect(find.text(r'总金额 · $0.0000（部分）'), findsOneWidget);
-    expect(find.text(r'第 1 次 · 供应商实报  $0.0000'), findsOneWidget);
-    expect(find.text('第 2 次 · 未计价  —'), findsOneWidget);
-    await tester.binding.handlePopRoute();
+    expect(find.text(r'$0.0000（部分）'), findsNWidgets(2));
+    expect(find.text('实报 1 · 估算 0 · 未知 1'), findsOneWidget);
+    await tester.ensureVisible(find.text('请求明细'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('150 Tokens（部分）'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('查看请求明细（2 次）'));
+    await tester.tap(find.text('请求明细'));
     await tester.pumpAndSettle();
     expect(find.text('— Tokens'), findsOneWidget);
-    expect(find.text('—'), findsOneWidget);
-    expect(find.text('2 · sample · 失败'), findsOneWidget);
+    final failed = find
+        .ancestor(
+          of: find.text('2 · sample · 失败'),
+          matching: find.byType(InkWell),
+        )
+        .first;
+    expect(
+      find.descendant(of: failed, matching: find.text('—')),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('金额气泡中未知命中仅显示横线，实报零次仍列完整算式', (tester) async {
+  testWidgets('未知命中仅显示横线，实报零次仍列完整算式', (tester) async {
     for (final cache in [null, 0]) {
       final row = RecordRow({
         ..._request('1'),
@@ -401,16 +517,26 @@ void main() {
       await tester.pumpWidget(_reply(ledger));
       await tester.tap(find.text(r'$0.0028'));
       await tester.pumpAndSettle();
-      expect(find.text('缓存命中'), findsOneWidget);
-      expect(find.text('—'), cache == null ? findsOneWidget : findsNothing);
+      await _expand(tester);
       expect(
-        find.text(r'0 × $0.4 ÷ 1,000,000 = $0.0000'),
+        _inRow('缓存命中', cache == null ? '—' : '0 Tokens'),
+        cache == null ? findsNWidgets(2) : findsOneWidget,
+      );
+      expect(
+        find.text(r'0 Tokens × $0.4 ÷ 1,000,000 Tokens'),
         cache == null ? findsNothing : findsOneWidget,
       );
       expect(find.textContaining('— ×'), findsNothing);
-      expect(find.text(r'100 × $8 ÷ 1,000,000 = $0.0008'), findsOneWidget);
-      expect(find.text(r'50 × $40 ÷ 1,000,000 = $0.0020'), findsOneWidget);
-      expect(find.text(r'总金额 · $0.0028'), findsOneWidget);
+      expect(
+        find.textContaining(r'100 Tokens × $8 ÷ 1,000,000 Tokens'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('按未命中估算'),
+        cache == null ? findsOneWidget : findsNothing,
+      );
+      expect(find.text(r'50 Tokens × $40 ÷ 1,000,000 Tokens'), findsOneWidget);
+      expect(find.text(r'$0.0028'), findsNWidgets(2));
       expect(find.textContaining('笔 · 金额'), findsNothing);
       expect(find.textContaining('美元 / 百万 Tokens'), findsNothing);
       expect(find.textContaining('CC Switch'), findsNothing);
@@ -433,15 +559,15 @@ void main() {
     await tester.pumpWidget(_reply(ledger));
     await tester.tap(find.text(r'$0.0000'));
     await tester.pumpAndSettle();
-    expect(find.text(r'总金额 · $0.0000（供应商实报）'), findsOneWidget);
-    expect(find.textContaining('按新增输入反推命中量'), findsNothing);
-    expect(find.textContaining('缓存写入按输入单价'), findsNothing);
-    expect(find.text(r'10 × $8 ÷ 1,000,000 = $0.00008'), findsOneWidget);
-    expect(find.text(r'60 × $0.4 ÷ 1,000,000 = $0.000024'), findsOneWidget);
+    await _expand(tester);
+    expect(find.text(r'$0.0000'), findsNWidgets(2));
+    expect(find.text('总金额优先采用供应商实报，分项按单价估算。'), findsOneWidget);
+    expect(find.text(r'10 Tokens × $8 ÷ 1,000,000 Tokens'), findsOneWidget);
     expect(
-      find.text(r'估算  $0.00024 + $0.000024 + $0.00008 + $0.0020 = $0.002344'),
+      find.text(r'按新增输入反推 60 Tokens × $0.4 ÷ 1,000,000 Tokens'),
       findsOneWidget,
     );
+    expect(find.text(r'估算合计  $0.000344 + $0.0020 = $0.002344'), findsOneWidget);
   });
 
   testWidgets('独立写入价只在有写入量时列算式，实报零次也有效', (tester) async {
@@ -455,10 +581,11 @@ void main() {
       expect(row.estimate(), isTrue);
       final ledger = Ledger(_Storage())..rows = [row];
       await tester.pumpWidget(_reply(ledger));
-      await tester.tap(find.text(r'$0.0023'));
+      await tester.tap(find.text(r'$0.00234'));
       await tester.pumpAndSettle();
+      await _expand(tester);
       expect(
-        find.text(r'0 × $10 ÷ 1,000,000 = $0.0000'),
+        find.text(r'0 Tokens × $10 ÷ 1,000,000 Tokens'),
         write == null ? findsNothing : findsOneWidget,
       );
       await tester.binding.handlePopRoute();
@@ -499,8 +626,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('150 Tokens'), findsOneWidget);
-    expect(find.textContaining('350 Tokens'), findsNothing);
+    expect(find.textContaining('150 tokens'), findsOneWidget);
+    expect(find.textContaining('350 tokens'), findsNothing);
   });
 
   testWidgets('逐层返回时保留请求明细和原回答的阅读位置', (tester) async {
@@ -523,9 +650,11 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('3.8K Tokens'));
+    await tester.tap(find.text('3.8k tokens'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('查看请求明细（25 次）'));
+    await tester.ensureVisible(find.text('请求明细'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('请求明细'));
     await tester.pumpAndSettle();
     final entry = find.text('20 · sample · 成功');
     await tester.scrollUntilVisible(
@@ -565,10 +694,12 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      final label = write == null
-          ? '缓存写入金额 —，查看计算过程'
-          : r'缓存写入金额 ≈ $0.0000，查看计算过程';
-      expect(find.bySemanticsLabel(label), findsOneWidget);
+      expect(find.text('缓存写入金额'), findsOneWidget);
+      expect(
+        find.text(r'0 Tokens × $10 ÷ 1,000,000 Tokens'),
+        write == null ? findsNothing : findsOneWidget,
+      );
+      expect(find.bySemanticsLabel(RegExp('查看计算过程')), findsNothing);
     }
   });
 
@@ -626,18 +757,12 @@ void main() {
         expect(find.textContaining(amount), findsNWidgets(inOverview ? 2 : 1));
       }
       if (screen is RequestPage) {
-        await tester.ensureVisible(find.text('新增输入金额'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('新增输入金额'));
-        await tester.pumpAndSettle();
-        expect(find.text(r'30 × $8 ÷ 1,000,000 = $0.00024'), findsOneWidget);
-        expect(find.textContaining(r'10 × $10'), findsNothing);
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('缓存写入金额'));
-        await tester.pumpAndSettle();
-        expect(find.text(r'10 × $10 ÷ 1,000,000 = $0.0001'), findsOneWidget);
-        expect(find.textContaining(r'30 × $8'), findsNothing);
+        expect(find.text(r'30 Tokens × $8 ÷ 1,000,000 Tokens'), findsOneWidget);
+        expect(
+          find.text(r'10 Tokens × $10 ÷ 1,000,000 Tokens'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('usage-popup')), findsNothing);
       }
     }
   });
@@ -692,33 +817,41 @@ void main() {
       await loading;
       await tester.pumpAndSettle();
       expect(find.text('会话 350 Tokens'), findsOneWidget);
-      expect(find.text('350 Tokens'), findsOneWidget);
-      await tester.tap(find.text('350 Tokens'));
+      expect(find.text('350 tokens'), findsOneWidget);
+      await tester.tap(find.text('350 tokens'));
       await tester.pumpAndSettle();
       expect(find.text('最近一次请求'), findsNothing);
-      expect(find.text('输入 250'), findsOneWidget);
-      final total = find.bySemanticsLabel(RegExp('总金额.*查看计算过程')).last;
-      expect(tester.getSize(total).shortestSide, greaterThanOrEqualTo(48));
-      await tester.tap(total);
+      expect(find.text('250 Tokens'), findsOneWidget);
+      await _expand(tester);
+      expect(find.text('新增输入'), findsOneWidget);
+      final collapse = find.text('收起计价与耗时明细');
+      await tester.ensureVisible(collapse);
       await tester.pumpAndSettle();
-      expect(find.text(r'总金额 · $0.0000（部分）'), findsOneWidget);
-      await tester.binding.handlePopRoute();
+      await tester.tap(collapse);
       await tester.pumpAndSettle();
+      expect(find.text('新增输入'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('查看计算过程')), findsNothing);
+      expect(find.text(r'$0.0000（部分）'), findsNWidgets(2));
       await tester.scrollUntilVisible(
-        find.text('查看请求明细（2 次）'),
+        find.text('请求明细'),
         90,
         scrollable: find.byType(Scrollable).last,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('查看请求明细（2 次）'));
+      await tester.ensureVisible(find.text('请求明细'));
       await tester.pumpAndSettle();
-      final unpriced = find.bySemanticsLabel('第 1 次请求金额 —，查看计算过程');
-      expect(tester.getSize(unpriced).shortestSide, greaterThanOrEqualTo(48));
+      await tester.tap(find.text('请求明细'));
+      await tester.pumpAndSettle();
+      final unpriced = find.text('1 · sample · 成功');
+      await tester.ensureVisible(unpriced);
+      await tester.pumpAndSettle();
+      final target = find
+          .ancestor(of: unpriced, matching: find.byType(InkWell))
+          .first;
+      expect(tester.getSize(target).shortestSide, greaterThanOrEqualTo(48));
       await tester.tap(unpriced);
       await tester.pumpAndSettle();
-      expect(find.text('总金额 · —'), findsOneWidget);
-      expect(find.textContaining('×'), findsNothing);
-      expect(find.text('请求详情'), findsNothing);
+      expect(find.text('请求详情'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();

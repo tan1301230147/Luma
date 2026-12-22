@@ -9,6 +9,7 @@ import '../../data.dart';
 import '../../file_vault.dart';
 import '../../infrastructure/storage/native_storage.dart';
 import '../../meter.dart';
+import 'provider_response.dart';
 
 part 'trace_capture.dart';
 part 'trace_privacy.dart';

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../meter.dart';
 import '../../style.dart';
-import 'cost_popup.dart';
+import 'cost_formula.dart';
 
 String usd(double? v) => v == null
     ? '—'
@@ -50,17 +50,17 @@ class CostLines extends StatelessWidget {
         runSpacing: 3,
         children: [label, number],
       );
-      if (request case final row?) {
-        return CostButton(
-          rows: [row],
-          part: part,
-          label: '${part.title} $value',
-          child: SizedBox(width: double.infinity, child: content),
-        );
-      }
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        child: content,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            content,
+            if (request case final row?)
+              for (final formula in part.formulas([row]))
+                Text(formula, style: context.small),
+          ],
+        ),
       );
     }
 

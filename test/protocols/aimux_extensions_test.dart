@@ -153,7 +153,7 @@ void main() {
       }
       await run(g, stream.toString());
       expect(bodies.first['tools'], [
-        {'type': 'web_search'},
+        {'type': 'web_search', 'search_context_size': 'low'},
       ]);
       expect(events.map((e) => e['id']).toSet(), hasLength(1));
       expect(

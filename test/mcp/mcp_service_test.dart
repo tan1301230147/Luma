@@ -50,6 +50,37 @@ void main() {
     await service.put(server);
   });
 
+  test('精简模型工具说明，保留字段约束与本地完整定义', () async {
+    final long = '具体说明' * 1200;
+    tool = McpTool(
+      name: 'search',
+      description: long,
+      inputSchema: {
+        'type': 'object',
+        'required': ['description'],
+        'properties': {
+          'description': {
+            'type': 'string',
+            'description': long,
+            'enum': ['完整值'],
+          },
+        },
+      },
+    );
+    server = McpServer(
+      name: '资料',
+      url: 'http://127.0.0.1:1/mcp',
+      enabled: true,
+      tools: [tool],
+    );
+    await service.put(server);
+    final spec = session((_) async => true).mcpTools.single;
+    expect(jsonEncode(spec).length, lessThan(800));
+    expect(spec['inputSchema']['required'], ['description']);
+    expect(spec['inputSchema']['properties']['description']['enum'], ['完整值']);
+    expect(tool.inputSchema['properties']['description']['description'], long);
+  });
+
   test(
     'Requires server, tool, global permission and per-call approval',
     () async {

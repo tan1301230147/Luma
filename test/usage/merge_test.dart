@@ -5,6 +5,27 @@ import 'package:luma_agent/meter.dart';
 Meter _meter() => Meter(const Gateway(), false);
 
 void main() {
+  test('归因计数超出总量或缺失时仍保留原账，实报零不丢失', () {
+    for (final value in [null, -1, 21, '10', 0]) {
+      final meter = _meter()
+        ..raw({
+          'input_tokens': 20,
+          'output_tokens': 10,
+          'cost_usd': 0,
+          'output_tokens_details': {'reasoning_tokens': value},
+          'attribution': {
+            'request_fields': {
+              'tools': {'input_tokens': value},
+            },
+          },
+        });
+      final row = meter.finish('成功');
+      expect(row.data['toolInput'], value == 0 ? 0 : null);
+      expect(row.data['reasoningTokens'], value == 0 ? 0 : null);
+      expect((row.total, row.cost, row.billed), (30, 0, true));
+    }
+  });
+
   test('SDK snapshots retain missing counters and respect explicit zero', () {
     final meter = _meter()
       ..usage({

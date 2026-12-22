@@ -201,7 +201,7 @@ void main() {
         body['tools'],
         unorderedEquals([
           {...function, 'defer_loading': true},
-          {'type': 'web_search'},
+          {'type': 'web_search', 'search_context_size': 'low'},
           {'type': 'tool_search'},
         ]),
       );
@@ -215,7 +215,7 @@ void main() {
       final empty = <String, dynamic>{};
       g.applyOptions(empty, test: false);
       expect(empty['tools'], [
-        {'type': 'web_search'},
+        {'type': 'web_search', 'search_context_size': 'low'},
       ]);
       final off = <String, dynamic>{
         'tools': [function],

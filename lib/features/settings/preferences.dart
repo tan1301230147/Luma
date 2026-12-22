@@ -212,7 +212,7 @@ class _PreferencesState extends State<Preferences> {
                   entry(
                     Icons.info_rounded,
                     '关于 Luma',
-                    '版本 2.0.0',
+                    '版本 ${AboutLuma.version}',
                     () => open(const AboutLuma()),
                   ),
                 ]),

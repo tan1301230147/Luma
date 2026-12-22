@@ -97,7 +97,7 @@ void main() {
       const g = Gateway(
         model: 'm',
         prompt: 'x',
-        modelOptions: {'m': ModelOptions(contextWindow: 110, outputBudget: 10)},
+        modelOptions: {'m': ModelOptions(contextWindow: 118, outputBudget: 10)},
       );
       final plan = planRequest(t, 'new', [], g);
       expect(plan.messages, hasLength(3));

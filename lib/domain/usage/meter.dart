@@ -12,6 +12,7 @@ class Meter {
   String? responseId, requestId, returnedModel;
 
   NativeUsage? _usage;
+  int? _toolInput, _reasoning;
   int? get input => count(_usage?.input);
   int? get output => count(_usage?.output);
   int? get cache => count(_usage?.cache);
@@ -57,6 +58,15 @@ class Meter {
   }
 
   void raw(Map u) {
+    // Attribution is a subset of the cumulative counters, never a charge.
+    if (u['attribution'] case {
+      'request_fields': {'tools': {'input_tokens': final n}},
+    }) {
+      _toolInput = count(n);
+    }
+    if (u['output_tokens_details'] case {'reasoning_tokens': final n}) {
+      _reasoning = count(n);
+    }
     final price =
         u['cost_usd'] ?? (g.provider == 'OpenRouter' ? u['cost'] : null);
     if (price is num && price.isFinite && price >= 0) billed = price.toDouble();
@@ -177,6 +187,10 @@ class Meter {
       'ms': clock.elapsedMilliseconds,
       'in': input,
       'out': output,
+      if (_toolInput != null && _toolInput! <= (input ?? -1))
+        'toolInput': _toolInput,
+      if (_reasoning != null && _reasoning! <= (output ?? -1))
+        'reasoningTokens': _reasoning,
       'cache': cache,
       'total': total,
       'cost': billed,

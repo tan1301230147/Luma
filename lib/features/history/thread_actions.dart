@@ -9,7 +9,7 @@ typedef SaveThread = Future<bool> Function(Thread);
 
 typedef ExportThread = Future<void> Function(BuildContext, Thread);
 
-enum _Action { title, tags, pin, archive, search, export, delete }
+enum ThreadAction { title, tags, pin, archive, search, export, delete }
 
 Future<void> threadActions(
   BuildContext context,
@@ -19,51 +19,87 @@ Future<void> threadActions(
   VoidCallback? onDelete,
   VoidCallback? onSearch,
 }) async {
-  final action = await popover<_Action>(
+  final action = await popover<ThreadAction>(
     context,
-    Builder(
-      builder: (ctx) {
-        MenuRow option(_Action key, String label, Widget icon) => MenuRow(
-          label,
-          () => Navigator.pop(ctx, key),
-          icon: icon,
-          tint: key == _Action.delete ? Theme.of(ctx).colorScheme.error : null,
-        );
-        return MenuList([
-          option(_Action.title, '重命名', const ActionIcon(ActionGlyph.compose)),
-          option(
-            _Action.pin,
-            thread.pinned ? '取消置顶' : '置顶',
-            const Icon(Icons.push_pin_outlined),
-          ),
-          option(
-            _Action.archive,
-            thread.archived ? '取消归档' : '归档',
-            const Icon(Icons.archive_outlined),
-          ),
-          option(_Action.tags, '编辑标签', const Icon(Icons.sell_outlined)),
-          if (thread.turns.isNotEmpty) ...[
-            if (onSearch != null)
-              option(
-                _Action.search,
-                '在对话中查找',
-                const Icon(Icons.search_rounded),
-              ),
-            if (onExport != null)
-              option(
-                _Action.export,
-                '导出对话记录',
-                const Icon(Icons.file_download_outlined),
-              ),
-          ],
-          if (onDelete != null)
-            option(_Action.delete, '删除对话', const ActionIcon(ActionGlyph.trash)),
-        ]);
-      },
+    threadActionMenu(
+      thread,
+      search: onSearch != null,
+      export: onExport != null,
+      delete: onDelete != null,
     ),
     width: 208,
   );
   if (action == null || !context.mounted) return;
+  await runThreadAction(
+    context,
+    thread,
+    action,
+    save: save,
+    onExport: onExport,
+    onDelete: onDelete,
+    onSearch: onSearch,
+  );
+}
+
+Widget threadActionMenu(
+  Thread thread, {
+  bool search = false,
+  bool export = false,
+  bool delete = false,
+}) => Builder(
+  builder: (ctx) {
+    MenuRow option(ThreadAction key, String label, Widget icon) => MenuRow(
+      label,
+      () => Navigator.pop(ctx, key),
+      icon: icon,
+      tint: key == ThreadAction.delete ? Theme.of(ctx).colorScheme.error : null,
+    );
+    return MenuList([
+      option(ThreadAction.title, '重命名', const ActionIcon(ActionGlyph.compose)),
+      option(
+        ThreadAction.pin,
+        thread.pinned ? '取消置顶' : '置顶',
+        const Icon(Icons.push_pin_outlined),
+      ),
+      option(
+        ThreadAction.archive,
+        thread.archived ? '取消归档' : '归档',
+        const Icon(Icons.archive_outlined),
+      ),
+      option(ThreadAction.tags, '编辑标签', const Icon(Icons.sell_outlined)),
+      if (thread.turns.isNotEmpty) ...[
+        if (search)
+          option(
+            ThreadAction.search,
+            '在对话中查找',
+            const Icon(Icons.search_rounded),
+          ),
+        if (export)
+          option(
+            ThreadAction.export,
+            '导出对话记录',
+            const Icon(Icons.file_download_outlined),
+          ),
+      ],
+      if (delete)
+        option(
+          ThreadAction.delete,
+          '删除对话',
+          const ActionIcon(ActionGlyph.trash),
+        ),
+    ]);
+  },
+);
+
+Future<void> runThreadAction(
+  BuildContext context,
+  Thread thread,
+  ThreadAction action, {
+  required SaveThread save,
+  ExportThread? onExport,
+  VoidCallback? onDelete,
+  VoidCallback? onSearch,
+}) async {
   final before = (
     thread.customTitle,
     thread.pinned,
@@ -71,22 +107,22 @@ Future<void> threadActions(
     thread.tags,
   );
   switch (action) {
-    case _Action.search:
+    case ThreadAction.search:
       onSearch?.call();
       return;
-    case _Action.delete:
+    case ThreadAction.delete:
       onDelete?.call();
       return;
-    case _Action.export:
+    case ThreadAction.export:
       await onExport?.call(context, thread);
       return;
-    case _Action.pin:
+    case ThreadAction.pin:
       thread.pinned = !thread.pinned;
-    case _Action.archive:
+    case ThreadAction.archive:
       thread.archived = !thread.archived;
-    case _Action.title:
-    case _Action.tags:
-      final rename = action == _Action.title;
+    case ThreadAction.title:
+    case ThreadAction.tags:
+      final rename = action == ThreadAction.title;
       var value = rename ? thread.title : thread.tags.join('，');
       final edited = await showDialog<String>(
         context: context,

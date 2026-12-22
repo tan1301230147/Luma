@@ -162,6 +162,52 @@ class McpSession {
             toolIds.contains(entry.$2.id),
       );
 
+  // Only shorten descriptions in schema positions. Property names and
+  // literal data (including enum, default and const) must remain opaque.
+  static String _brief(String value, int limit) {
+    if (value.length <= limit) return value;
+    final prefix = value.runes.take(limit + 1).toList();
+    return prefix.length <= limit
+        ? value
+        : '${String.fromCharCodes(prefix.take(limit))}…';
+  }
+
+  static Json _schema(Json schema) {
+    final result = Json.of(schema);
+    for (final entry in schema.entries) {
+      final value = entry.value;
+      switch (entry.key) {
+        case 'description' when value is String:
+          result[entry.key] = _brief(value, 120);
+        case 'properties' ||
+                'patternProperties' ||
+                r'$defs' ||
+                'definitions' ||
+                'dependentSchemas'
+            when value is Json:
+          result[entry.key] = value.map(
+            (name, child) =>
+                MapEntry(name, child is Json ? _schema(child) : child),
+          );
+        case 'items' ||
+                'additionalProperties' ||
+                'not' ||
+                'if' ||
+                'then' ||
+                'else' ||
+                'contains'
+            when value is Json:
+          result[entry.key] = _schema(value);
+        case 'allOf' || 'anyOf' || 'oneOf' || 'prefixItems' || 'items'
+            when value is List:
+          result[entry.key] = [
+            for (final child in value) child is Json ? _schema(child) : child,
+          ];
+      }
+    }
+    return result;
+  }
+
   List<Json> get mcpTools => [
     if (!_stopped.isCompleted)
       for (final (server, tool) in _allowed.values)
@@ -172,9 +218,9 @@ class McpSession {
             'description': [
               _serviceLabel(server),
               tool.name,
-              if (tool.description.isNotEmpty) tool.description,
+              if (tool.description.isNotEmpty) _brief(tool.description, 240),
             ].join(' · '),
-            'inputSchema': tool.inputSchema,
+            'inputSchema': _schema(tool.inputSchema),
           },
   ];
 

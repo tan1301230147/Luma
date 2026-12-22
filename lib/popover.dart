@@ -8,6 +8,7 @@ Future<T?> popover<T>(
   BuildContext anchor,
   Widget content, {
   double width = 174,
+  bool hasSubmenu = false,
 }) {
   final overlay =
       Navigator.of(anchor).overlay!.context.findRenderObject() as RenderBox;
@@ -24,30 +25,37 @@ Future<T?> popover<T>(
     ),
     pageBuilder: (c, _, _) {
       final m = MediaQuery.of(c);
-      final inset = EdgeInsets.fromLTRB(
-        m.padding.left + 16,
-        m.padding.top + 8,
-        m.padding.right + 16,
-        math.max(m.padding.bottom, m.viewInsets.bottom) + 8,
-      );
-      return CustomSingleChildLayout(
+      final inset = _menuInsets(m);
+      final scaled = width < 320 ? width + _extraWidth(m) : width;
+      // Reserve space before opening so the parent stays under the pointer.
+      final available = math.max(0.0, m.size.width - inset.horizontal - _gap);
+      final parentWidth = hasSubmenu
+          ? math.min(scaled, available * .53)
+          : scaled;
+      final reserve = hasSubmenu
+          ? math.min(available - parentWidth, _submenuWidth + _extraWidth(m)) +
+                _gap
+          : 0.0;
+      final panel = CustomSingleChildLayout(
         delegate: _Placement(
           target,
-          width < 320
-              ? width + (m.textScaler.scale(15) - 15).clamp(0, 24) * 5
-              : width,
-          inset,
+          parentWidth,
+          inset.copyWith(left: inset.left + reserve),
         ),
-        child: Material(
-          key: const ValueKey('usage-popup'),
-          elevation: 12,
-          shadowColor: Color(c.dark ? 0x99000000 : 0x440e2130),
-          color: c.menuSurface,
-          surfaceTintColor: Colors.transparent,
-          borderRadius: BorderRadius.circular(24),
-          clipBehavior: Clip.antiAlias,
-          child: content,
-        ),
+        child: _panel(c, content),
+      );
+      if (!hasSubmenu) return panel;
+      // Outside taps dismiss the entire menu. Back dismisses one level.
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: () => Navigator.pop(c),
+          ),
+          panel,
+        ],
       );
     },
     transitionBuilder: (c, a, _, child) {
@@ -67,11 +75,95 @@ Future<T?> popover<T>(
   );
 }
 
+const _gap = 6.0;
+const _submenuWidth = 208.0;
+const _menuPadding = 6.0;
+
+double _extraWidth(MediaQueryData m) =>
+    (m.textScaler.scale(15) - 15).clamp(0, 24) * 5.0;
+
+EdgeInsets _menuInsets(MediaQueryData m) => EdgeInsets.fromLTRB(
+  m.padding.left + 16,
+  m.padding.top + 8,
+  m.padding.right + 16,
+  math.max(m.padding.bottom, m.viewInsets.bottom) + 8,
+);
+Widget _panel(BuildContext c, Widget content, {bool submenu = false}) =>
+    Material(
+      key: ValueKey(submenu ? 'submenu-popup' : 'usage-popup'),
+      elevation: 12,
+      shadowColor: Color(c.dark ? 0x99000000 : 0x440e2130),
+      color: c.menuSurface,
+      surfaceTintColor: Colors.transparent,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: content,
+    );
+
+class SubmenuRow extends StatefulWidget {
+  const SubmenuRow(
+    this.label, {
+    required this.icon,
+    required this.menu,
+    super.key,
+  });
+  final String label;
+  final Widget icon;
+  final Widget menu;
+
+  @override
+  State<SubmenuRow> createState() => _SubmenuRowState();
+}
+
+class _SubmenuRowState extends State<SubmenuRow> {
+  final portal = OverlayPortalController();
+
+  void toggle() => setState(portal.toggle);
+
+  @override
+  Widget build(BuildContext context) => PopScope<Object>(
+    canPop: !portal.isShowing,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && portal.isShowing) toggle();
+    },
+    child: OverlayPortal.overlayChildLayoutBuilder(
+      controller: portal,
+      overlayChildBuilder: (c, info) {
+        final m = MediaQuery.of(c);
+        final row = MatrixUtils.transformRect(
+          info.childPaintTransform,
+          Offset.zero & info.childSize,
+        );
+        final inset = _menuInsets(m);
+        final right = row.left - _menuPadding - _gap;
+        return CustomSingleChildLayout(
+          delegate: _Placement(
+            row,
+            _submenuWidth + _extraWidth(m),
+            inset.copyWith(right: info.overlaySize.width - right),
+            side: true,
+          ),
+          child: _panel(c, widget.menu, submenu: true),
+        );
+      },
+      child: MenuRow(
+        widget.label,
+        toggle,
+        icon: widget.icon,
+        branch: true,
+        opensLeft: true,
+        checked: portal.isShowing,
+      ),
+    ),
+  );
+}
+
 class _Placement extends SingleChildLayoutDelegate {
   final Rect target;
   final double width;
   final EdgeInsets inset;
-  _Placement(this.target, this.width, this.inset);
+  final bool side;
+  _Placement(this.target, this.width, this.inset, {this.side = false});
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints parent) {
     final w = math.min(
@@ -92,6 +184,15 @@ class _Placement extends SingleChildLayoutDelegate {
       math.max(inset.left, size.width - inset.right - child.width),
     );
     final bottom = size.height - inset.bottom;
+    if (side) {
+      return Offset(
+        left.toDouble(),
+        (target.center.dy - _menuPadding - 24).clamp(
+          inset.top,
+          math.max(inset.top, bottom - child.height),
+        ),
+      );
+    }
     final below = target.bottom + 6;
     final above = target.top - 6 - child.height;
     final top = below + child.height <= bottom
@@ -104,7 +205,10 @@ class _Placement extends SingleChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_Placement old) =>
-      old.target != target || old.width != width || old.inset != inset;
+      old.side != side ||
+      old.target != target ||
+      old.width != width ||
+      old.inset != inset;
 }
 
 class MenuRow extends StatelessWidget {
@@ -112,6 +216,7 @@ class MenuRow extends StatelessWidget {
   final Widget? icon;
   final bool checked;
   final bool branch;
+  final bool opensLeft;
   final VoidCallback? onTap;
   final Color? tint;
   const MenuRow(
@@ -120,60 +225,78 @@ class MenuRow extends StatelessWidget {
     this.icon,
     this.checked = false,
     this.branch = false,
+    this.opensLeft = false,
     this.tint,
     super.key,
   });
   @override
   Widget build(BuildContext context) {
-    final color = onTap == null
-        ? Theme.of(context).disabledColor
-        : tint ?? (checked ? context.accent : context.menuInk);
-    return Semantics(
-      selected: checked,
-      button: true,
-      child: Material(
-        borderRadius: BorderRadius.circular(17),
-        color: checked
-            ? context.accent.withValues(alpha: context.dark ? .12 : .08)
-            : Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(17),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
-            child: IconTheme(
-              data: IconThemeData(size: 20, color: color),
-              child: Row(
-                children: [
-                  if (icon != null) ...[
-                    SizedBox.square(dimension: 20, child: Center(child: icon)),
-                    const SizedBox(width: 14),
-                  ],
-                  Expanded(
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        color: color,
-                        fontSize: 15,
-                        height: 1.35,
-                        fontWeight: FontWeight.w400,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 158;
+        final color = onTap == null
+            ? Theme.of(context).disabledColor
+            : tint ?? (checked ? context.accent : context.menuInk);
+        return Semantics(
+          selected: checked && !opensLeft,
+          expanded: opensLeft ? checked : null,
+          button: true,
+          child: Material(
+            borderRadius: BorderRadius.circular(17),
+            color: opensLeft && checked
+                ? context.menuInk.withValues(alpha: .07)
+                : checked
+                ? context.accent.withValues(alpha: context.dark ? .12 : .08)
+                : Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(17),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                padding: compact
+                    ? const EdgeInsets.symmetric(horizontal: 6, vertical: 8)
+                    : const EdgeInsets.fromLTRB(14, 8, 12, 8),
+                child: IconTheme(
+                  data: IconThemeData(size: 20, color: color),
+                  child: Row(
+                    children: [
+                      if (icon != null) ...[
+                        SizedBox.square(
+                          dimension: 20,
+                          child: Center(child: icon),
+                        ),
+                        SizedBox(width: compact ? 6 : 14),
+                      ],
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            color: color,
+                            fontSize: 15,
+                            height: 1.35,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
                       ),
-                    ),
+                      if (branch || checked) ...[
+                        const SizedBox(width: 4),
+                        ActionIcon(
+                          opensLeft
+                              ? ActionGlyph.previous
+                              : branch
+                              ? ActionGlyph.next
+                              : ActionGlyph.done,
+                          size: 17,
+                        ),
+                      ],
+                    ],
                   ),
-                  if (branch || checked) ...[
-                    const SizedBox(width: 4),
-                    ActionIcon(
-                      branch ? ActionGlyph.next : ActionGlyph.done,
-                      size: 17,
-                    ),
-                  ],
-                ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -184,7 +307,7 @@ class MenuList extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView(
     shrinkWrap: true,
-    padding: const EdgeInsets.all(6),
+    padding: const EdgeInsets.all(_menuPadding),
     children: items,
   );
 }

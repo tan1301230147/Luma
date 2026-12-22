@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// A 20-unit frame with a consistent 16-unit drawing area for compact actions.
 enum ActionGlyph {
+  menu,
+  sidebar,
   compose,
   success,
   failure,
@@ -70,6 +72,15 @@ class _ActionPainter extends CustomPainter {
         canvas.drawCircle(Offset(x, y), r, Paint()..color = color);
     void ring() => canvas.drawCircle(const Offset(10, 10), 7.55, pen);
     switch (glyph) {
+      case ActionGlyph.sidebar:
+        rect(1.5, 2.75, 17, 14.5, 3);
+        line(7, 3, 7, 17);
+        line(4, 6, 4.5, 6);
+        line(4, 9, 4.5, 9);
+      case ActionGlyph.menu:
+        line(2.5, 5, 17.5, 5);
+        line(2.5, 10, 17.5, 10);
+        line(2.5, 15, 13, 15);
       case ActionGlyph.compose:
         path(
           Path()

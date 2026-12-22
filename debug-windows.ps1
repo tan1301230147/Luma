@@ -3,8 +3,9 @@
 param(
     [Parameter(ParameterSetName='Run')]
     [ValidatePattern('\A[a-zA-Z0-9_-]{1,48}\z')]
-    [string]$Session = [guid]::NewGuid().ToString('N'),
+    [string]$Session = 'terra-live',
     [Parameter(ParameterSetName='Run')][switch]$NoBuild,
+    [Parameter(ParameterSetName='Run')][switch]$Terra,
     [Parameter(ParameterSetName='Build')][switch]$BuildOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -17,6 +18,7 @@ Push-Location -LiteralPath $PSScriptRoot
 $linux = $env:FLUTTER_LINUX
 $windows = $env:FLUTTER_WINDOWS
 $lock = $null
+$profileLock = $null
 try {
     $sessions = Join-Path $PSScriptRoot 'build/windows-debug'
     [IO.Directory]::CreateDirectory($sessions) | Out-Null
@@ -29,6 +31,20 @@ try {
     $ready = Join-Path $bundle '.luma-debug-ready'
     $root = Join-Path $sessions "session-$Session"
     $data = Join-Path $root 'profile'
+    if ($Terra -and $PSBoundParameters.ContainsKey('Session')) {
+        throw 'Terra owns a fixed session.'
+    }
+    if (!$BuildOnly -and $Session -eq 'terra-live') {
+        $terraDir = Join-Path $PSScriptRoot 'docs/测试规范/Terra'
+        $data = Join-Path $terraDir 'profile'
+        if (!(Test-Path -LiteralPath "$terraDir/start.ps1" -PathType Leaf)) {
+            throw 'Restore docs/测试规范/Terra for persistent Debug or use -Session synthetic for isolated data.'
+        }
+        if (!(Test-Path -LiteralPath "$data/Luma/v2/config.json" -PathType Leaf)) {
+            & "$terraDir/start.ps1" -Mode Prepare | Out-Host
+        }
+        $profileLock = [IO.File]::Open("$data/.check.lock",'OpenOrCreate','ReadWrite','None')
+    }
     if (!$BuildOnly -and (Get-Process -Name Luma -ErrorAction SilentlyContinue | Where-Object {
         $_.Path -and $_.Path.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase)
     })) {
@@ -47,29 +63,7 @@ try {
     }
     if (!$NoBuild) {
         if (Test-Path -LiteralPath $ready) { Remove-Item -LiteralPath $ready }
-        # Keep Flutter's Linux plugin links out of this Windows-only build.
-        $env:FLUTTER_LINUX = 'false'
-        $env:FLUTTER_WINDOWS = 'false'
-        if (!(Test-Path '.dart_tool/package_config.json') -or !(Test-Path '.flutter-plugins-dependencies')) {
-            flutter pub get --enforce-lockfile
-        }
-        $env:FLUTTER_WINDOWS = 'true'
-        # NTFS junctions work without Developer Mode, including a Pub cache on another drive.
-        $links = 'windows/flutter/ephemeral/.plugin_symlinks'
-        [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot $links)) | Out-Null
-        $plugins = (Get-Content -LiteralPath '.flutter-plugins-dependencies' -Raw | ConvertFrom-Json).plugins.windows
-        foreach ($plugin in $plugins) {
-            if ($plugin.name -notmatch '\A[a-zA-Z0-9_]+\z') { throw 'Invalid plugin name.' }
-            $link = Join-Path $links $plugin.name
-            $target = (Resolve-Path -LiteralPath $plugin.path).Path
-            $old = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue
-            if ($old) {
-                if ($old.LinkType -notin 'Junction','SymbolicLink') { throw "Expected a plugin link at $link." }
-                if ($old.Target.TrimEnd('\') -eq $target.TrimEnd('\')) { continue }
-                Remove-Item -LiteralPath $link -Force
-            }
-            New-Item -ItemType Junction -Path $link -Target $target | Out-Null
-        }
+        . ./tool/windows-plugins.ps1
         cargo build --locked --manifest-path core/Cargo.toml
         flutter build windows --debug --no-pub | Out-Host
         Copy-Item -LiteralPath 'core/target/debug/luma_core.dll',"$aimux/aimux_ffi.dll","$aimux/aimux_dart.dll" -Destination $bundle
@@ -101,6 +95,7 @@ try {
     } until ($process.MainWindowHandle -ne 0)
     [pscustomobject]@{Session = $Session; ProcessId = $process.Id; Data = (Join-Path $data 'Luma/v2')}
 } finally {
+    if ($profileLock) { $profileLock.Dispose() }
     if ($lock) { $lock.Dispose() }
     $env:FLUTTER_LINUX = $linux
     $env:FLUTTER_WINDOWS = $windows

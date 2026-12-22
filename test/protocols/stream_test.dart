@@ -394,7 +394,7 @@ void main() {
       await run([text('ok') + done], probe: true);
       expect(
         requests.single['tools'],
-        contains(equals({'type': 'web_search'})),
+        contains(equals({'type': 'web_search', 'search_context_size': 'low'})),
       );
       expect(ledger.rows.single.data['test'], isTrue);
     },

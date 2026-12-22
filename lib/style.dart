@@ -441,23 +441,26 @@ class Brand extends StatelessWidget {
   }
 }
 
-Future<T?> panel<T>(BuildContext context, Widget child) =>
-    showModalBottomSheet<T>(
-      context: context,
-      backgroundColor: context.card,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: 680),
-      builder: (ctx) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * .78,
-          ),
-          child: child,
-        ),
+Future<T?> panel<T>(
+  BuildContext context,
+  Widget child, {
+  double maxHeightFactor = .78,
+}) => showModalBottomSheet<T>(
+  context: context,
+  backgroundColor: context.card,
+  showDragHandle: true,
+  isScrollControlled: true,
+  useSafeArea: true,
+  constraints: const BoxConstraints(maxWidth: 680),
+  builder: (ctx) => SafeArea(
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(ctx).height * maxHeightFactor,
       ),
-    );
+      child: child,
+    ),
+  ),
+);
 Future<String?> pickOne(
   BuildContext context,
   String title,

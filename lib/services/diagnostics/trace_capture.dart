@@ -264,7 +264,7 @@ Future<String> _encodeTools(
   trace['redacted'] =
       (trace['redacted'] ?? 0) - (trace['toolsRedacted'] ?? 0) + scrub.count;
   trace['toolsRedacted'] = scrub.count;
-  return jsonEncode(trace);
+  return const JsonEncoder.withIndent('  ').convert(trace);
 });
 
 class _TraceInput {
@@ -375,9 +375,15 @@ String _encode(_TraceInput input) {
       }
     }
   }
-  return jsonEncode({
+  final response = body.toString();
+  final requestBody = trace.remove('request');
+  return const JsonEncoder.withIndent('  ').convert({
+    'request': ?requestBody,
+    'providerResponse': scrub.clean(
+      providerResponse(response, events, trace['billing']),
+    ),
     ...trace,
-    'response': body.toString(),
+    'response': response,
     'events': events,
     'chunks': input.chunks.map((c) => [c.$1, c.$2]).toList(),
     'redacted': scrub.count,

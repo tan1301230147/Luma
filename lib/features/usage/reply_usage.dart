@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../action_glyph.dart';
 import '../../meter.dart';
 import '../../style.dart';
-import 'cost_popup.dart';
+import 'cost_formula.dart';
 import 'details.dart';
 
 class ReplyUsage extends StatelessWidget {
@@ -42,22 +42,18 @@ class ReplyUsage extends StatelessWidget {
         });
       return Align(
         alignment: Alignment.centerLeft,
-        child: Semantics(
-          button: true,
-          label: '本次回答用量',
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => panel<void>(context, _ReplyPanel(rows, onTrace)),
-            child: _Equation(
-              rows,
-              footer: true,
-              style: context.small.copyWith(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                letterSpacing: 0,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
+        child: _Equation(
+          rows,
+          onDetails: () => panel<void>(
+            context,
+            _ReplyPanel(rows, onTrace),
+            maxHeightFactor: .9,
+          ),
+          style: context.small.copyWith(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            letterSpacing: 0,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       );
@@ -65,106 +61,405 @@ class ReplyUsage extends StatelessWidget {
   );
 }
 
-class _ReplyPanel extends StatelessWidget {
+class _ReplyPanel extends StatefulWidget {
   final List<RecordRow> rows;
   final ValueChanged<String>? onTrace;
   const _ReplyPanel(this.rows, this.onTrace);
 
   @override
-  Widget build(BuildContext context) => ListView(
-    shrinkWrap: true,
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-    children: [
-      Text('本次回答用量', style: context.strong.copyWith(fontSize: 18)),
-      const SizedBox(height: 8),
-      _Equation(rows, style: context.strong.copyWith(fontSize: 20)),
-      const SizedBox(height: 4),
-      _TokenBreakdown(rows),
-      Divider(height: 16, color: context.line),
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text('查看请求明细（${rows.length} 次）'),
-        trailing: ActionIcon(
-          ActionGlyph.next,
-          size: 18,
-          color: context.secondary,
+  State<_ReplyPanel> createState() => _ReplyPanelState();
+}
+
+class _ReplyPanelState extends State<_ReplyPanel> {
+  bool expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = widget.rows;
+    final totals = Totals(rows);
+    Widget arrow(ActionGlyph glyph) =>
+        ActionIcon(glyph, size: 18, color: context.secondary);
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '本次回答用量',
+          textAlign: TextAlign.center,
+          style: context.strong.copyWith(fontSize: 17),
         ),
-        onTap: () => panel<void>(context, _Requests(rows, onTrace)),
-      ),
-    ],
-  );
+        const SizedBox(height: 14),
+        _Overview(rows, totals),
+        const SizedBox(height: 12),
+        _TokenBreakdown(rows, totals, expanded),
+        Divider(height: 14, color: context.line),
+        Semantics(
+          expanded: expanded,
+          child: ListTile(
+            minTileHeight: 48,
+            contentPadding: EdgeInsets.zero,
+            title: Text(expanded ? '收起计价与耗时明细' : '展开计价与耗时明细'),
+            trailing: RotatedBox(
+              quarterTurns: expanded ? 2 : 0,
+              child: arrow(ActionGlyph.down),
+            ),
+            onTap: () => setState(() => expanded = !expanded),
+          ),
+        ),
+        Divider(height: 1, color: context.line),
+        ListTile(
+          minTileHeight: 48,
+          contentPadding: EdgeInsets.zero,
+          title: const Text('请求明细'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${rows.length} 次',
+                style: context.small.copyWith(fontSize: 15),
+              ),
+              const SizedBox(width: 8),
+              arrow(ActionGlyph.next),
+            ],
+          ),
+          onTap: () => panel<void>(context, _Requests(rows, widget.onTrace)),
+        ),
+      ],
+    );
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: MediaQuery.disableAnimationsOf(context)
+          ? content
+          : AnimatedSize(
+              alignment: Alignment.topCenter,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: content,
+            ),
+    );
+  }
+}
+
+String _duration(int? value) => switch (value) {
+  null => '— s',
+  > 0 && < 100 => '<0.1 s',
+  final ms => '${(ms / 1000).toStringAsFixed(1)} s',
+};
+
+const _figures = [FontFeature.tabularFigures()];
+
+class _Overview extends StatelessWidget {
+  final List<RecordRow> rows;
+  final Totals totals;
+  const _Overview(this.rows, this.totals);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = totals;
+    String partial(int count) => count > 0 && count < t.count ? '（部分）' : '';
+    final fee = t.priced == 0
+        ? '费用'
+        : t.reported == t.priced
+        ? '实报费用'
+        : t.reported == 0
+        ? '预估费用'
+        : '合计费用（含估算）';
+    final first = rows.singleOrNull?.firstToken;
+    final metrics = [
+      ('总用时', _duration(t.duration)),
+      if (rows.length == 1)
+        ('首字等待', first == null ? '— s' : '${first / 1000} s'),
+      ('输出速度', "${replySpeed(rows)?.toStringAsFixed(1) ?? '—'} Tokens/s"),
+    ];
+    final number = context.strong.copyWith(fontFeatures: _figures);
+    Widget headline(String label, String value, {bool cost = false}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: context.small.copyWith(fontSize: 14)),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          style: number.copyWith(
+            fontSize: cost ? 27 : 23,
+            color: cost ? context.accent : context.ink,
+          ),
+        ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 10,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            headline(
+              '总用量${partial(t.known)}',
+              tokenCount(t.known == 0 ? null : t.tokens),
+            ),
+            headline(
+              '$fee · USD',
+              '${exactAmount(t.breakdown.total)}${partial(t.priced)}',
+              cost: true,
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+          decoration: BoxDecoration(
+            color: context.paper,
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final style = number.copyWith(
+                fontSize: constraints.maxWidth < 310 ? 14 : 16,
+              );
+              final vertical =
+                  constraints.maxWidth <
+                      MediaQuery.textScalerOf(context).scale(16) * 16 ||
+                  metrics.any((m) => m.$2.length > 14);
+              if (vertical) {
+                return Column(
+                  children: [
+                    for (final (name, value) in metrics)
+                      Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text(name, style: context.small)),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                value,
+                                style: style,
+                                textAlign: TextAlign.end,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  for (final (name, value) in metrics) ...[
+                    if (name != '总用时')
+                      Container(width: 1, height: 32, color: context.line),
+                    Expanded(
+                      flex: name == '输出速度' ? 14 : 10,
+                      child: Column(
+                        children: [
+                          Text(name, style: context.small),
+                          const SizedBox(height: 4),
+                          Text(
+                            value,
+                            style: style,
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _TokenBreakdown extends StatelessWidget {
   final List<RecordRow> rows;
-  const _TokenBreakdown(this.rows);
+  final Totals totals;
+  final bool expanded;
+  const _TokenBreakdown(this.rows, this.totals, this.expanded);
 
   @override
   Widget build(BuildContext context) {
+    final small = context.small.copyWith(fontFeatures: _figures);
+    String partial(int n) => n < rows.length ? '（部分）' : '';
+
     Widget line(CostPart part, {bool nested = false}) {
       final counts = rows.map(part.tokens).whereType<int>().toList();
-      final amounts = rows
-          .map(part.measuredAmount)
-          .whereType<double>()
-          .toList();
-      String partial(int n) => n < rows.length ? '（部分）' : '';
+      final amounts = rows.map(part.amount).whereType<double>().toList();
       final count = counts.isEmpty
           ? '—'
-          : '${digits(counts.reduce((a, b) => a + b))}${partial(counts.length)}';
-      final name = '${part.title.replaceFirst('金额', '')} $count';
-      final amount = amounts.isEmpty ? null : amounts.reduce((a, b) => a + b);
-      final money = componentAmount(amount);
-      final price = amounts.isEmpty
-          ? money
-          : '$money${partial(amounts.length)}';
-      final style = (nested ? context.small : context.strong).copyWith(
-        fontFeatures: const [FontFeature.tabularFigures()],
+          : '${tokenCount(counts.reduce((a, b) => a + b))}${partial(counts.length)}';
+      final name = part.title.replaceFirst('金额', '');
+      final style = context.strong.copyWith(
+        fontSize: nested ? 15 : 16,
+        fontWeight: nested ? FontWeight.w400 : FontWeight.w600,
+        fontFeatures: _figures,
       );
-      return CostButton(
-        rows: rows,
-        part: part,
-        measured: true,
-        label: '$name，金额 $price',
-        child: Padding(
-          padding: EdgeInsets.only(left: nested ? 16 : 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+      final price = amounts.isEmpty
+          ? '—'
+          : "${counts.length < amounts.length ? '≈ ' : ''}${componentAmount(amounts.reduce((a, b) => a + b))}${partial(amounts.length)}";
+      return Padding(
+        padding: EdgeInsets.only(top: nested ? 9 : 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final label = Padding(
+                  padding: EdgeInsets.only(left: nested ? 12 : 0),
+                  child: Text(name, style: style),
+                );
+                final quantity = Text(
+                  count,
+                  style: style,
+                  textAlign: TextAlign.end,
+                );
+                final money = Text(
+                  price,
+                  style: style,
+                  textAlign: TextAlign.end,
+                );
+                final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+                if (constraints.maxWidth < scale * 330 ||
+                    count.length > 14 ||
+                    price.length > 13) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        spacing: 8,
+                        children: [label, quantity],
+                      ),
+                      money,
+                    ],
+                  );
+                }
+                return Row(
                   children: [
-                    Text(name, style: style),
-                    if (counts.isNotEmpty) Text('= $price', style: style),
+                    label,
+                    const SizedBox(width: 4),
+                    Expanded(child: quantity),
+                    SizedBox(width: constraints.maxWidth * .38, child: money),
                   ],
+                );
+              },
+            ),
+            if (expanded)
+              for (final formula in part.formulas(rows))
+                Padding(
+                  padding: EdgeInsets.only(top: 3, left: nested ? 12 : 0),
+                  child: Text(formula, style: small),
                 ),
-              ),
-              ActionIcon(ActionGlyph.next, size: 16, color: context.secondary),
-            ],
-          ),
+          ],
         ),
       );
     }
 
+    int? completeSum(int? Function(RecordRow) value) {
+      var sum = 0;
+      for (final row in rows) {
+        final n = value(row);
+        if (n == null) return null;
+        sum += n;
+      }
+      return sum;
+    }
+
+    final tools = completeSum((r) => r.toolInput);
+    final reasoning = completeSum((r) => r.reasoningTokens);
+    final hasRates = rows.any((r) => r.data['rates'] != null);
+    final request = rows.singleOrNull;
+    final estimate = request?.reference.estimate;
+    Widget note(String value) => Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(value, style: small),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final stacked =
+                constraints.maxWidth <
+                MediaQuery.textScalerOf(context).scale(16) * 330 / 16;
+            return Row(
+              children: [
+                Text('计费项', style: small),
+                if (!stacked) ...[
+                  Expanded(
+                    child: Text('用量', textAlign: TextAlign.end, style: small),
+                  ),
+                  SizedBox(
+                    width: constraints.maxWidth * .38,
+                    child: Text('费用', textAlign: TextAlign.end, style: small),
+                  ),
+                ] else
+                  Expanded(
+                    child: Text(
+                      '用量与费用',
+                      textAlign: TextAlign.end,
+                      style: small,
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        Divider(height: 12, color: context.line),
         line(CostPart.allInput),
-        line(CostPart.input, nested: true),
-        line(CostPart.cache, nested: true),
-        if (rows.any((r) => r.data['write'] != null))
-          line(CostPart.write, nested: true),
+        if (tools != null)
+          note(
+            '工具定义 ${tokenCount(tools)} · 其他输入 ${tokenCount(totals.input - tools)}',
+          ),
+        if (!expanded) ...[
+          if (completeSum(CostPart.cache.tokens) case final hits?)
+            note('其中缓存命中 ${tokenCount(hits)}'),
+        ] else ...[
+          line(CostPart.input, nested: true),
+          line(CostPart.cache, nested: true),
+          if (rows.any((r) => r.data['write'] != null))
+            line(CostPart.write, nested: true),
+        ],
+        Divider(height: 14, color: context.line),
         line(CostPart.output),
-        if (rows.any((r) => r.billed && r.cost != null) &&
-            rows.any(
-              (r) =>
-                  r.reference.input != null ||
-                  r.reference.output != null ||
-                  r.reference.cache != null ||
-                  r.inputAmounts.write != null,
-            ))
-          Text('总金额优先采用供应商实报，分项按单价估算。', style: context.small),
+        if (reasoning != null)
+          note(
+            '推理 ${tokenCount(reasoning)} · 其他输出 ${tokenCount(totals.output - reasoning)}',
+          ),
+        if (expanded && request?.generationMs != null)
+          note('首字后用时 ${request!.generationMs! / 1000} s')
+        else if (expanded && rows.length > 1 && replySpeed(rows) != null)
+          note('速度按可计时请求的输出量和首字后的用时合计计算'),
+        if (expanded && request != null && estimate != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              '估算合计  ${exactAmount(CostPart.allInput.amount(request))} + '
+              '${exactAmount(request.reference.output)} = ${exactAmount(estimate)}',
+              style: small,
+            ),
+          ),
+        if (totals.reported > 0 && hasRates)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('总金额优先采用供应商实报，分项按单价估算。', style: context.small),
+          ),
+        if (rows.length > 1) ...[
+          if (expanded && rows.length <= 4 && totals.priced == rows.length)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '${rows.map((r) => exactAmount(r.cost)).join(' + ')} = ${exactAmount(totals.amount)}',
+                style: small,
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(totals.costSources, style: small),
+          ),
+        ],
       ],
     );
   }
@@ -194,8 +489,9 @@ class _Requests extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: () => requestDetails(context, row, onTrace: onTrace),
-          child: Padding(
-            padding: const EdgeInsets.only(top: 8),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: [
                 Expanded(
@@ -206,7 +502,7 @@ class _Requests extends StatelessWidget {
                         '$index · ${row.model} · ${row.state}',
                         style: context.strong,
                       ),
-                      _Equation([row], style: context.small, request: index),
+                      _Equation([row], style: context.small),
                     ],
                   ),
                 ),
@@ -228,17 +524,12 @@ class _Requests extends StatelessWidget {
 class _Equation extends StatelessWidget {
   final List<RecordRow> rows;
   final TextStyle style;
-  final int? request;
-  final bool footer;
-  const _Equation(
-    this.rows, {
-    required this.style,
-    this.request,
-    this.footer = false,
-  });
+  final VoidCallback? onDetails;
+  const _Equation(this.rows, {required this.style, this.onDetails});
 
   @override
   Widget build(BuildContext context) {
+    final footer = onDetails != null;
     final t = Totals(rows);
     String partial(int count) => count > 0 && count < t.count ? '（部分）' : '';
     final count = t.known == 0
@@ -247,82 +538,95 @@ class _Equation extends StatelessWidget {
         ? compact(t.tokens)
         : digits(t.tokens);
     final tokens = '$count Tokens${partial(t.known)}';
-    final amount = '${replyAmount(t.breakdown.total)}${partial(t.priced)}';
-    final duration = switch (t.duration) {
-      null => '— s',
-      > 0 && < 100 => '<0.1 s',
-      final ms => '${(ms / 1000).toStringAsFixed(1)} s',
-    };
+    final money = footer
+        ? replyAmount(t.breakdown.total)
+        : exactAmount(t.breakdown.total);
+    final amount = '$money${partial(t.priced)}';
+    final duration = _duration(t.duration);
     final speed = replySpeed(rows)?.toStringAsFixed(1);
-    final timingStyle = footer ? style : context.small;
+    if (footer) {
+      final dark = context.dark;
+      Widget tag(String text, String hint, int lightInk, int darkInk) {
+        final ink = Color(dark ? darkInk : lightInk);
+        return Tooltip(
+          message: hint,
+          child: TextButton(
+            onPressed: onDetails,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 26),
+              tapTargetSize: context.compactDesktopControls
+                  ? MaterialTapTargetSize.shrinkWrap
+                  : MaterialTapTargetSize.padded,
+              visualDensity: VisualDensity.standard,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(7),
+              ),
+              foregroundColor: ink,
+              backgroundColor: ink.withValues(alpha: dark ? .13 : .085),
+              textStyle: style.copyWith(height: 1.25),
+            ),
+            child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        );
+      }
+
+      final usage = tag(
+        tokens.toLowerCase(),
+        '本次回答的总用量',
+        0xff255b9d,
+        0xff99caff,
+      );
+      final cost = tag(amount, '回答费用，点按查看精确金额与估算依据', 0xff006957, 0xff76dfbf);
+      final time = tag(duration, '请求总用时，包含等待首字的时间', 0xff905109, 0xffffc982);
+      final rate = tag(
+        '${speed ?? '—'} tok/s',
+        '每秒输出的 Tokens 数，按可计时请求的首字至结束时间估算',
+        0xff6946a3,
+        0xffcbb1ff,
+      );
+      Widget group(Widget first, Widget second) => Wrap(
+        spacing: 6,
+        runSpacing: context.compactDesktopControls ? 5 : 0,
+        children: [first, second],
+      );
+      return group(group(usage, cost), group(time, rate));
+    }
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: footer ? 10 : 8,
+      spacing: 8,
       children: [
         Text(tokens, style: style),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (t.priced > 0) ...[
-              Text(footer ? '≈' : '=', style: style),
+              Text(t.breakdown.hasEstimates ? '≈' : '=', style: style),
               const SizedBox(width: 6),
             ],
             Flexible(
-              child: CostButton(
-                compact: footer && context.compactDesktopControls,
-                rows: rows,
-                label:
-                    '${request == null ? '总金额' : '第 $request 次请求金额'} $amount',
-                child: Text(
-                  amount,
-                  style: footer
-                      ? style
-                      : style.copyWith(
-                          color: context.accent,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+              child: Text(
+                amount,
+                style: style.copyWith(
+                  color: context.accent,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
           ],
         ),
-        // Keep the timing pair together when the footer wraps. The disclosure
-        // icon follows the speed even at large text scales.
         Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 10,
           children: [
             Tooltip(
               message: '请求总用时，包含等待首字的时间',
-              child: Text(
-                footer ? duration : '用时 $duration',
-                style: timingStyle,
-              ),
+              child: Text('用时 $duration', style: context.small),
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Tooltip(
-                    message: '每秒输出的 Tokens 数，按可计时请求的首字至结束时间估算',
-                    child: Text(
-                      footer
-                          ? (speed == null ? '— tok/s' : '≈ $speed tok/s')
-                          : '输出 ${speed ?? '—'} Tokens/s',
-                      style: timingStyle,
-                    ),
-                  ),
-                ),
-                if (footer) ...[
-                  const SizedBox(width: 4),
-                  ActionIcon(
-                    ActionGlyph.down,
-                    size: 16,
-                    color: context.secondary,
-                  ),
-                ],
-              ],
+            Tooltip(
+              message: '每秒输出的 Tokens 数，按可计时请求的首字至结束时间估算',
+              child: Text('输出 ${speed ?? '—'} Tokens/s', style: context.small),
             ),
           ],
         ),

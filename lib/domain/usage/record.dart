@@ -172,6 +172,13 @@ class RecordRow {
   String get state => data['state'];
   int? get input => data['in'];
   int? get output => data['out'];
+  int? _subset(String key, int? total) {
+    final n = data[key];
+    return n is int && n >= 0 && total != null && n <= total ? n : null;
+  }
+
+  int? get toolInput => _subset('toolInput', input);
+  int? get reasoningTokens => _subset('reasoningTokens', output);
   int? get cache => data['cache'];
   int? get measuredFresh =>
       _assumedFresh || !cacheConsistent ? null : data['fresh'];

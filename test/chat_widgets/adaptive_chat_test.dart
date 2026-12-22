@@ -9,7 +9,7 @@ import 'package:luma_agent/features/chat/widgets/exchange.dart';
 import '../chat/session_test.dart' show Memory, g;
 
 void main() {
-  testWidgets('管理与导出二级菜单跟随顶栏锚点，窄屏和桌面不贴到左下角', (w) async {
+  testWidgets('管理与导出在一级菜单左侧展开，返回先收起子菜单', (w) async {
     w.view.devicePixelRatio = 1;
     addTearDown(w.view.reset);
     final vault = Memory();
@@ -23,16 +23,26 @@ void main() {
       w.element(find.byType(TextField)),
     ).read(chatProvider.notifier);
     chat.open(chat.all.single);
-    for (final width in [440.0, 1360.0]) {
+    for (final width in [398.0, 320.0, 440.0, 1360.0]) {
       w.view.physicalSize = Size(width, 880);
       await w.pumpAndSettle();
       final trigger = find.byTooltip('对话选项');
+      final title = find.descendant(
+        of: find.byType(TextButton),
+        matching: find.text('Luma'),
+      );
+      expect(
+        w.getCenter(title).dx,
+        closeTo(w.getCenter(find.byType(Exchange)).dx, 1),
+      );
       final anchor = w.getRect(
         find.ancestor(of: trigger, matching: find.byType(IconButton)).first,
       );
       await w.tap(trigger);
       await w.pumpAndSettle();
-      await w.tap(find.text('管理与导出'));
+      final branch = find.text('管理与导出');
+      final original = w.getRect(branch);
+      await w.tap(branch);
       await w.pumpAndSettle();
       final menu = w.getRect(find.byKey(const ValueKey('usage-popup')));
       expect(menu.top, closeTo(anchor.bottom + 6, 2));
@@ -40,8 +50,47 @@ void main() {
       expect(menu.right, greaterThanOrEqualTo(anchor.center.dx));
       expect(find.text('导出 Markdown'), findsNothing);
       expect(find.text('导出对话记录'), findsOneWidget);
+      expect(w.getRect(branch), original);
+      final child = w.getRect(find.byKey(const ValueKey('submenu-popup')));
+      expect(child.left, greaterThanOrEqualTo(15.9));
+      expect(child.right, closeTo(menu.left - 6, 1));
+      expect(w.getCenter(find.text('重命名')).dy, closeTo(original.center.dy, 2));
       await w.binding.handlePopRoute();
       await w.pumpAndSettle();
+      expect(find.text('导出对话记录'), findsNothing);
+      expect(branch, findsOneWidget);
+      await w.tap(branch);
+      await w.pumpAndSettle();
+      await w.tap(find.text('重命名'));
+      await w.pumpAndSettle();
+      expect(branch, findsNothing);
+      expect(find.text('重命名对话'), findsOneWidget);
+      await w.binding.handlePopRoute();
+      await w.pumpAndSettle();
+      await w.tap(trigger);
+      await w.pumpAndSettle();
+      await w.tap(branch);
+      await w.pumpAndSettle();
+      await w.tapAt(const Offset(2, 2));
+      await w.pumpAndSettle();
+      expect(branch, findsNothing);
+      expect(find.text('重命名'), findsNothing);
+      if (width == 398) {
+        await w.tap(trigger);
+        await w.pumpAndSettle();
+        for (final open in [true, false, true]) {
+          await w.tap(branch);
+          await w.pumpAndSettle();
+          expect(find.text('重命名'), open ? findsOneWidget : findsNothing);
+        }
+        await w.tap(find.text('在对话中查找'));
+        await w.pumpAndSettle();
+        expect(branch, findsNothing);
+        expect(find.text('重命名'), findsNothing);
+        expect(find.text('在对话中查找'), findsOneWidget);
+        await w.binding.handlePopRoute();
+        await w.pumpAndSettle();
+      }
     }
   });
   testWidgets(

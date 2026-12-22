@@ -217,7 +217,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       useSafeArea: true,
       builder: (_) => Chooser(book, onFavorite: c.favorite),
     );
-    if (v == null || !mounted || view != _view || c.busy) return;
+    if (v == null || !mounted || view != _view || (compare && c.busy)) return;
     final (i, op) = v;
     if (!op.startsWith('model:')) return;
     final next = book.items[i].remember(op.substring(6));
@@ -432,7 +432,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   Future<void> options(BuildContext anchor, Thread t, bool compress) async {
     final hasUsage = chat.ledger.forSession(t.id).isNotEmpty;
-    final op = await popover<String>(
+    final op = await popover<Object>(
       anchor,
       Builder(
         builder: (c) {
@@ -450,11 +450,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 icon: const Icon(Icons.bar_chart_rounded),
               ),
             if (!t.temporary)
-              MenuRow(
+              SubmenuRow(
                 '管理与导出',
-                () => select('more'),
                 icon: const Icon(Icons.folder_open_rounded),
-                branch: true,
+                menu: threadActionMenu(t, export: true),
               ),
             if (!t.temporary && TraceStore.from(chat.vault) != null)
               MenuRow(
@@ -474,8 +473,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
         },
       ),
       width: 216,
+      hasSubmenu: !t.temporary,
     );
-    if (!mounted || t != chat.current || chat.busy) return;
+    if (!mounted || t != chat.current) return;
     switch (op) {
       case 'trace':
         await exportRecords(context, t);
@@ -483,14 +483,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
         findInChat(t);
       case 'usage':
         showSessionUsage(context, chat.ledger, t.id);
-      case 'more':
-        if (!anchor.mounted) return;
-        await threadActions(
-          anchor,
+      case ThreadAction action:
+        await runThreadAction(
+          context,
           t,
+          action,
           save: chat.save,
           onExport: exportRecords,
-          onSearch: () => findInChat(t),
         );
       case 'summary':
         chat.toggleSummary();
@@ -743,13 +742,28 @@ class _ChatPageState extends ConsumerState<ChatPage>
     required bool returnToList,
   }) {
     final active = state.busy, t = state.thread;
-    final empty = t == null || t.turns.isEmpty;
+    final hasOptions =
+        t != null &&
+        (t.turns.isNotEmpty ||
+            !t.temporary && TraceStore.from(chat.vault) != null);
     final assistant = chat.assistant;
+    ButtonStyle toolbarStyle({bool primary = false}) => IconButton.styleFrom(
+      fixedSize: const Size.square(36),
+      minimumSize: const Size.square(36),
+      tapTargetSize: MaterialTapTargetSize.padded,
+      visualDensity: VisualDensity.standard,
+      padding: EdgeInsets.zero,
+      foregroundColor: primary ? context.accent : context.ink,
+      backgroundColor: primary ? context.mist : context.card,
+      side: primary ? BorderSide.none : BorderSide(color: context.line),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         children: [
           IconButton(
+            style: toolbarStyle(),
             tooltip: !wide
                 ? '菜单'
                 : sidebar
@@ -772,55 +786,49 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 }
               });
             },
-            icon: Icon(
-              wide ? Icons.view_sidebar_outlined : Icons.menu_rounded,
-              size: 26,
+            icon: ActionIcon(
+              wide ? ActionGlyph.sidebar : ActionGlyph.menu,
+              size: 22,
             ),
           ),
+          // Mirror the optional action so the text itself
+          // stays on the chat column's center line.
+          if (hasOptions) const SizedBox(width: 48),
           Expanded(
             child: Center(
               child: TextButton(
                 onPressed: active ? null : selectAssistant,
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        t?.temporary == true ? '临时对话' : assistant.name,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.strong.copyWith(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -.6,
-                        ),
-                      ),
-                    ),
-                    Icon(
-                      Icons.expand_more_rounded,
-                      color: context.secondary,
-                      size: 18,
-                    ),
-                  ],
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                ),
+                child: Text(
+                  t?.temporary == true ? '临时对话' : assistant.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.strong.copyWith(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -.4,
+                  ),
                 ),
               ),
             ),
           ),
-          if (t != null &&
-              (!empty || !t.temporary && TraceStore.from(chat.vault) != null))
+          if (hasOptions)
             Builder(
               builder: (anchor) => IconButton(
                 tooltip: '对话选项',
-                icon: const ActionIcon(ActionGlyph.more, size: 24),
-                onPressed: active
-                    ? null
-                    : () => options(anchor, t, state.compress),
+                style: toolbarStyle(),
+                icon: const ActionIcon(ActionGlyph.more, size: 21),
+                onPressed: () => options(anchor, t, state.compress),
               ),
             ),
           IconButton(
             tooltip: '新对话',
+            style: toolbarStyle(primary: true),
             onPressed: newChat,
-            icon: const ActionIcon(ActionGlyph.compose, size: 24),
+            icon: const ActionIcon(ActionGlyph.compose, size: 22),
           ),
         ],
       ),

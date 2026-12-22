@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../meter.dart';
 import '../../style.dart';
 
+import 'cost_formula.dart' show tokenCount;
 import 'cost_lines.dart';
 export 'cost_lines.dart' show usd;
 
@@ -163,14 +164,17 @@ class RequestPage extends StatelessWidget {
               '请求 ID': d['requestId'] ?? '—',
             }),
             section('Tokens 用量', {
-              '输入': digits(r.input),
-              '新增输入': digits(r.measuredFresh),
-              '缓存命中': digits(r.cache),
-              '缓存写入': digits(d['write']),
+              '输入': tokenCount(r.input),
+              if (r.toolInput != null) '其中工具定义': tokenCount(r.toolInput),
+              '新增输入': tokenCount(r.measuredFresh),
+              '缓存命中': tokenCount(r.cache),
+              '缓存写入': tokenCount(d['write']),
               '命中率': Totals([r]).ratio,
-              '输出': digits(r.output),
-              '总计': digits(used),
-              '上下文窗口': digits(window),
+              '输出': tokenCount(r.output),
+              if (r.reasoningTokens != null)
+                '其中推理': tokenCount(r.reasoningTokens),
+              '总计': tokenCount(used),
+              '上下文窗口': tokenCount(window),
               '上下文占用': fraction == null
                   ? '—'
                   : fraction > 0 && fraction < .001

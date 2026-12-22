@@ -62,10 +62,10 @@ Map<int, Map<Uri, String>> _searchTitles(List<ConversationData> items) {
     cards[index] = {};
     for (final (uri, name) in _sources(item)) {
       final title = searchSourceTitle(name, uri);
-      if (title == null) continue;
+
       // Keep the first position, even when a later search gets the citation.
       final owner = first[uri] ??= index;
-      cards[owner]![uri] = title;
+      cards[owner]![uri] = title ?? cards[owner]![uri] ?? '';
     }
   }
   return cards;
@@ -77,18 +77,20 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    if (_completedSearch(item)) {
-      final titles = widget._titles ?? _searchTitles([item])[0]!;
-      return titles.isEmpty ? const SizedBox.shrink() : _SearchTitles(titles);
-    }
     String? text(String key) => item[key] is String ? item[key] : null;
-    final title = text('label') ?? '工具调用';
+    final web = item['type'] == 'web_search';
+    final title = text('label') ?? (web ? '联网搜索' : '工具调用');
     final query = text('query');
     final error = text('error');
-    final sources = <Uri, String>{
-      for (final (uri, name) in _sources(item))
-        uri: name is String && name.trim().isNotEmpty ? name : uri.host,
-    };
+    final sources =
+        widget._titles ??
+        <Uri, String>{
+          for (final (uri, name) in _sources(item))
+            uri: searchSourceTitle(name, uri) ?? '',
+        };
+    if (_completedSearch(item) && sources.isEmpty && query == null) {
+      return const SizedBox.shrink();
+    }
     final canExpand = sources.isNotEmpty || query != null || error != null;
     final (status, icon, color) = switch (item['status']) {
       'completed' => (
@@ -113,7 +115,10 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
       child: Material(
         color: context.card,
         clipBehavior: Clip.antiAlias,
-        borderRadius: BorderRadius.circular(16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: web ? BorderSide(color: context.line) : BorderSide.none,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -129,30 +134,57 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
                     vertical: 8,
                   ),
                   constraints: const BoxConstraints(minHeight: 48),
-                  child: Row(
-                    spacing: 8,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(icon, size: 18, color: color),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(title, style: context.strong),
-                            Text(
-                              [
-                                status,
-                                if (sources.isNotEmpty) '${sources.length} 个来源',
-                              ].join('  ·  '),
-                              style: context.small,
+                      Row(
+                        spacing: 8,
+                        children: [
+                          Icon(icon, size: 18, color: color),
+                          Expanded(
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              children: [
+                                Text(
+                                  title,
+                                  style: context.strong.copyWith(fontSize: 14),
+                                ),
+                                Text(
+                                  [
+                                    status,
+                                    if (sources.isNotEmpty)
+                                      '${sources.length} 个来源',
+                                  ].join(' · '),
+                                  style: context.small,
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                          if (canExpand)
+                            Icon(
+                              expanded
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                              size: 18,
+                              color: context.secondary,
+                            ),
+                        ],
                       ),
-                      if (canExpand)
-                        Icon(
-                          expanded
-                              ? Icons.expand_less_rounded
-                              : Icons.expand_more_rounded,
+                      if (web &&
+                          !expanded &&
+                          (query != null || sources.isNotEmpty))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5, left: 26),
+                          child: Text(
+                            query ?? sources.keys.first.host,
+                            style: context.small,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                     ],
                   ),
@@ -178,11 +210,19 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
                   minTileHeight: 48,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                   title: Text(
-                    source.value,
-                    maxLines: 2,
+                    source.value.isEmpty ? source.key.toString() : source.value,
+                    style: context.small.copyWith(color: context.accent),
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: Text(source.key.host, style: context.small),
+                  subtitle: source.value.isEmpty
+                      ? null
+                      : Text(
+                          source.key.toString(),
+                          style: context.small,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                   trailing: const Icon(Icons.open_in_new_rounded, size: 18),
                   onTap: () => openExternalLink(context, source.key),
                 ),
@@ -190,68 +230,6 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _SearchTitles extends StatefulWidget {
-  final Map<Uri, String> sources;
-  const _SearchTitles(this.sources);
-
-  @override
-  State<_SearchTitles> createState() => _SearchTitlesState();
-}
-
-class _SearchTitlesState extends State<_SearchTitles> {
-  static const preview = 3;
-  bool expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final sources = widget.sources.entries;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Group([
-        for (final source in expanded ? sources : sources.take(preview))
-          Semantics(
-            link: true,
-            child: InkWell(
-              onTap: () => openExternalLink(context, source.key),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 48),
-                alignment: AlignmentDirectional.centerStart,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                child: Text(
-                  source.value,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.accent,
-                    decoration: TextDecoration.underline,
-                    decorationColor: context.accent,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        if (sources.length > preview)
-          Semantics(
-            expanded: expanded,
-            child: TextButton.icon(
-              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: () => setState(() => expanded = !expanded),
-              icon: Icon(
-                expanded
-                    ? Icons.expand_less_rounded
-                    : Icons.expand_more_rounded,
-              ),
-              label: Text(expanded ? '收起' : '展开全部'),
-            ),
-          ),
-      ]),
     );
   }
 }

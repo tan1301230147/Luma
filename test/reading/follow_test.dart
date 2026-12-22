@@ -5,6 +5,35 @@ import 'package:luma_agent/follow_chat.dart';
 import 'package:luma_agent/domain/conversation/conversation.dart';
 
 void main() {
+  testWidgets('快速上翻后排版定位到底不应重新追底', (w) async {
+    final key = GlobalKey<FollowChatState>();
+    Future<void> frame(double height) async {
+      await w.pumpWidget(
+        MaterialApp(
+          home: FollowChat(
+            (c) => ListView(
+              controller: c,
+              children: [SizedBox(height: height)],
+            ),
+            key: key,
+          ),
+        ),
+      );
+      await w.pumpAndSettle();
+    }
+
+    await frame(18000);
+    await w.fling(find.byType(ListView), const Offset(0, 420), 9000);
+    await w.pumpAndSettle();
+    final c = key.currentState!.scroll;
+    expect(c.position.extentAfter, greaterThan(1000));
+    c.jumpTo(c.position.maxScrollExtent);
+    await w.pumpAndSettle();
+    final paused = c.offset;
+    await frame(22000);
+    expect(c.offset, paused);
+  });
+
   testWidgets('分栏重排后仍能读到原段落，继续上翻后关闭也停在新位置', (w) async {
     final thread = Thread('demo')..turns.add(Turn('计划', 'demo'));
     final state = GlobalKey<FollowChatState>();

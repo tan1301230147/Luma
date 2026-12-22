@@ -26,6 +26,34 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  testWidgets('网页步骤跟随已有正文并显示完整地址', (w) async {
+    final t = Turn('问题', '模型')
+      ..answer = '先核实。已查证。'
+      ..tools.add({
+        'id': 'open',
+        'type': 'web_search',
+        'label': '打开网页',
+        'action': 'open_page',
+        'status': 'completed',
+        'offset': 4,
+        'sources': [
+          {'url': 'https://example.org/news?q=1'},
+        ],
+      })
+      ..finish();
+    await w.pumpWidget(screen(Exchange(Turn.from(t.toJson()), false, null)));
+    expect(
+      w.getTopLeft(find.text('先核实。')).dy,
+      lessThan(w.getTopLeft(find.text('打开网页')).dy),
+    );
+    expect(
+      w.getTopLeft(find.text('已查证。')).dy,
+      greaterThan(w.getTopLeft(find.text('打开网页')).dy),
+    );
+    await tap(w, find.text('打开网页'));
+    expect(find.text('https://example.org/news?q=1'), findsOneWidget);
+  });
+
   testWidgets('从更多操作直接查看较早的回答版本', (tester) async {
     final turn = makeTurn();
     turn.regenerate('第三个模型', endpoint: 'https://example.org');
@@ -171,7 +199,7 @@ void main() {
     expect(find.text('进行中'), findsNothing);
   });
 
-  testWidgets('搜索完成只列有效网页标题，同名链接分别确认，取消不跳转', (tester) async {
+  testWidgets('搜索完成收起有效网页标题，同名链接分别确认，取消不跳转', (tester) async {
     const channel = MethodChannel('plugins.flutter.io/url_launcher');
     final messenger = tester.binding.defaultBinaryMessenger;
     final opened = <String>[];
@@ -205,26 +233,19 @@ void main() {
       screen(Exchange(Turn.from(turn.toJson()), false, null)),
     );
     expect(find.text('回答正文'), findsOneWidget);
+    expect(find.text('来源标题'), findsNothing);
+    await tap(tester, find.text('联网搜索'));
     expect(find.text('来源标题'), findsNWidgets(2));
-    for (final hidden in [
-      '联网搜索',
-      '关键词',
-      '无效来源',
-      'example.org',
-      '已完成',
-      '个来源',
-      '展开',
-    ]) {
-      expect(find.textContaining(hidden), findsNothing);
-    }
+    expect(find.text('无效来源'), findsNothing);
+    expect(find.text('https://example.org/missing'), findsOneWidget);
     await tap(tester, find.text('来源标题').first);
     expect(find.text('打开外部链接？'), findsOneWidget);
-    expect(find.text('https://example.org/docs'), findsOneWidget);
+    expect(find.text('https://example.org/docs'), findsNWidgets(2));
     await tap(tester, find.text('取消'));
     expect(opened, isEmpty);
     expect(find.byType(AlertDialog), findsNothing);
     await tap(tester, find.text('来源标题').last);
-    expect(find.text('https://example.org/news'), findsOneWidget);
+    expect(find.text('https://example.org/news'), findsNWidgets(2));
     await tap(tester, find.text('在浏览器中打开'));
     expect(opened, ['https://example.org/news']);
   });
@@ -262,6 +283,8 @@ void main() {
       ],
     );
     await tester.pumpWidget(screen(Exchange(turn, false, null)));
+    await tap(tester, find.text('联网搜索').first);
+    await tap(tester, find.text('联网搜索').last);
     expect(find.text('旧标题'), findsOneWidget);
     activity.citations([
       {'url': url, 'title': '新标题'},
@@ -279,11 +302,11 @@ void main() {
     expect(turn.tools.first['sources'].first['title'], '旧标题');
     expect(turn.tools.last['sources'].first['title'], '新标题');
     await tap(tester, find.text('新标题'));
-    expect(find.text(url), findsOneWidget);
+    expect(find.text(url), findsNWidgets(2));
     await tap(tester, find.text('取消'));
   });
 
-  testWidgets('无标题的搜索完成不占位，后续引用补齐后立即可见', (tester) async {
+  testWidgets('无标题搜索仅显示网址，后续引用原位补齐', (tester) async {
     const url = 'https://example.org/info';
     final turn = Turn('测试', '模型');
     final search = <String, dynamic>{
@@ -306,9 +329,10 @@ void main() {
     expect(find.textContaining('进行中'), findsOneWidget);
     search['status'] = 'completed';
     await frame();
-    expect(find.text('联网搜索'), findsNothing);
-    expect(find.text('example.org'), findsNothing);
-    expect(tester.getTopLeft(progress), initial);
+    expect(find.text('联网搜索'), findsOneWidget);
+    expect(tester.getTopLeft(progress).dy, greaterThan(initial.dy));
+    await tester.tap(find.text('联网搜索'));
+    await tester.pump();
     search['sources'] = [
       {'url': url, 'title': '补齐标题'},
     ];
@@ -344,7 +368,7 @@ void main() {
     expect(find.text('搜索失败'), findsOneWidget);
     expect(find.textContaining('1 个来源'), findsOneWidget);
     await tap(tester, find.text('打开网页'));
-    expect(find.text('example.org'), findsWidgets);
+    expect(find.text('https://example.org'), findsOneWidget);
   });
 
   testWidgets('18 条搜索标题在窄屏大字下可重复展开和收起，无重复链接', (tester) async {
@@ -367,19 +391,14 @@ void main() {
         ],
       });
     await tester.pumpWidget(screen(Exchange(turn, false, null)));
-    expect(find.text(titles.first), findsOneWidget);
-    expect(find.text('网页 3'), findsOneWidget);
-    expect(find.text('网页 4'), findsNothing);
     for (var i = 0; i < 2; i++) {
-      await tap(tester, find.text('展开全部'));
+      expect(find.text(titles.first), findsNothing);
+      await tap(tester, find.text('联网搜索'));
       for (final title in titles) {
         expect(find.text(title), findsOneWidget);
+        expect(tester.widget<Text>(find.text(title)).maxLines, 1);
       }
-      expect(find.textContaining('个来源'), findsNothing);
-      await tester.ensureVisible(find.text('收起'));
-      await tester.pumpAndSettle();
-      await tap(tester, find.text('收起'));
-      expect(find.text('网页 4'), findsNothing);
+      await tap(tester, find.text('联网搜索'));
       expect(tester.takeException(), isNull);
     }
   });

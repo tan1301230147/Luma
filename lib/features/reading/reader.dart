@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../shared/markdown/document.dart';
 import '../../shared/markdown/view.dart';
 import '../../style.dart';
+import 'follow_chat.dart';
 
 Future<String> plainReply(String markdown) async {
   final cached = _parsed[markdown.hashCode]?.target;
@@ -89,6 +90,34 @@ class _ReplyState extends State<Reply> {
   List<Node> _headings = const [];
   double? _height;
 
+  FollowChatState? _chat;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _chat = widget.fullscreen
+        ? null
+        : context.findAncestorStateOfType<FollowChatState>();
+    _register();
+  }
+
+  void _register() =>
+      _chat?.registerChapters(context, _headings.isEmpty ? null : _contents);
+  @override
+  void deactivate() {
+    _chat?.registerChapters(context, null);
+    _chat = null;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    if (!widget.fullscreen) {
+      _chat = context.findAncestorStateOfType<FollowChatState>();
+    }
+    _register();
+  }
+
   void _use(_Document? document) {
     _document = document;
     _visibleBody = null;
@@ -97,6 +126,7 @@ class _ReplyState extends State<Reply> {
       _anchors.add(GlobalKey());
     }
     _anchors.length = _headings.length;
+    _register();
   }
 
   @override
@@ -334,6 +364,7 @@ class _ReplyState extends State<Reply> {
     if (widget.streaming && widget.text.isEmpty) return const SizedBox.shrink();
     final body = _body();
     if (!widget.fullscreen) {
+      if (_chat != null) return body;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

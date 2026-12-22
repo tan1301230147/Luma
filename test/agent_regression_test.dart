@@ -149,8 +149,13 @@ void main() {
   test(
     'Kimi search_pro runs without local tools and returns only matching results',
     () async {
-      const results = [
-        {'title': '合成结果', 'url': 'https://example.invalid/'},
+      final results = [
+        {
+          'title': '合成结果',
+          'url': 'https://example.invalid/',
+          'content': '详情' * 5000,
+          'raw_html': '页面' * 2000,
+        },
       ];
       await run(
         const Gateway(
@@ -177,7 +182,11 @@ void main() {
       final result = requests.last['messages'].last;
       expect(result['role'], 'tool');
       expect(result['tool_call_id'], 's1');
-      expect(jsonDecode(result['content']), results);
+      final source = jsonDecode(result['content']).single;
+      expect(source['title'], '合成结果');
+      expect(source['url'], 'https://example.invalid/');
+      expect(source['content'], startsWith('详情'));
+      expect((result['content'] as String).length, lessThan(800));
       expect(text, ['完成']);
       expect(ledger.rows, hasLength(2));
     },

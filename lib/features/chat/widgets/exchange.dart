@@ -340,6 +340,42 @@ class _ExchangeState extends State<Exchange> {
     );
   }
 
+  Iterable<Widget> _timeline(bool locked) sync* {
+    final answer = t.current;
+    final text = answer.answer;
+    final steps = ToolActivityCard.forAnswer(
+      answer,
+      waiting: widget.waiting && !t.continuing,
+    );
+    var start = 0;
+    Widget segment(int end, bool streaming) => Padding(
+      key: ValueKey((answer.id, 'text', start)),
+      padding: EdgeInsets.only(top: end == start ? 0 : 10),
+      child: Reply(
+        text.substring(start, end),
+        key: start == 0 ? ValueKey(answer.id) : null,
+        streaming: streaming,
+        lineHeight: widget.thread?.lineHeight,
+        onQuote: locked ? null : widget.onQuote,
+      ),
+    );
+    for (final step in steps) {
+      final raw = step.item['offset'];
+      var end = raw is int ? raw.clamp(start, text.length) : start;
+      if (end > start &&
+          end < text.length &&
+          (text.codeUnitAt(end) & 0xfc00) == 0xdc00) {
+        end--;
+      }
+      if (end > start) yield segment(end, false);
+      start = end;
+      yield step;
+    }
+    if (start < text.length || widget.waiting) {
+      yield segment(text.length, widget.waiting);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(19, 10, 19, 2),
@@ -355,10 +391,6 @@ class _ExchangeState extends State<Exchange> {
             summaries: t.current.reasoningSummaries.values,
             streaming: widget.waiting,
           ),
-        ...ToolActivityCard.forAnswer(
-          t.current,
-          waiting: widget.waiting && !t.continuing,
-        ),
         if (t.tools.isEmpty && t.note.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 10),
@@ -367,17 +399,7 @@ class _ExchangeState extends State<Exchange> {
               style: context.small.copyWith(color: context.accent),
             ),
           ),
-        if (widget.waiting || t.answer.isNotEmpty)
-          Padding(
-            padding: EdgeInsets.only(top: t.answer.isEmpty ? 0 : 10),
-            child: Reply(
-              t.answer,
-              key: ValueKey(t.current.id),
-              streaming: widget.waiting,
-              lineHeight: widget.thread?.lineHeight,
-              onQuote: locked ? null : widget.onQuote,
-            ),
-          ),
+        ..._timeline(locked),
         if (t.current.images.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 10),

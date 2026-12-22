@@ -9,7 +9,7 @@ extension _Composer on _ChatPageState {
       context,
       EffortPanel(defaults, selected: g.effort, search: g.uses('web_search')),
     );
-    if (options != null && mounted && view == _view && !chat.busy) {
+    if (options != null && mounted && view == _view) {
       chat.applyChatOptions(options.effort, options.search);
     }
   }
@@ -95,7 +95,7 @@ extension _Composer on _ChatPageState {
             children: [
               IconButton(
                 tooltip: '切换模型 · ${gateway.provider} · ${gateway.model}',
-                onPressed: active ? null : choose,
+                onPressed: choose,
                 icon: Brand(gateway.provider, size: 25),
               ),
               if (effort.isEmpty && !supportsSearch)
@@ -115,7 +115,7 @@ extension _Composer on _ChatPageState {
                           minimumSize: const Size(48, 48),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                         ),
-                        onPressed: active ? null : showChatOptions,
+                        onPressed: showChatOptions,
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [

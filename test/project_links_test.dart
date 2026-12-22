@@ -1,10 +1,20 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/project_links.dart';
 import 'package:luma_agent/preferences.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yaml/yaml.dart';
 
 void main() {
+  testWidgets('关于 Luma 展示当前发布版本', (w) async {
+    final spec = loadYaml(File('pubspec.yaml').readAsStringSync());
+    final version = (spec['version'] as String).split('+').first;
+    await w.pumpWidget(const MaterialApp(home: AboutLuma()));
+    expect(find.textContaining(version), findsOneWidget);
+  });
+
   testWidgets('Project links are fixed and failed launches offer a copy', (
     w,
   ) async {

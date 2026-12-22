@@ -237,6 +237,7 @@ extension RequestOptions on Gateway {
         body['web_search_options'] = <String, dynamic>{};
       } else {
         hosted.add({
+          if (responses && active.openAI) 'search_context_size': 'low',
           'type': switch (provider) {
             'OpenRouter' => 'openrouter:web_search',
             'DeepSeek' when active.id == 'deepseek-flash' =>
