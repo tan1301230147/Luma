@@ -83,7 +83,8 @@ class ImpactTest(unittest.TestCase):
                 self.assertEqual(set(impact.required_jobs(path)), {"ci", "flutter"})
 
     def test_push_combines_commits_including_rename_and_deletion(self):
-        Path("lib/ui.dart").rename("build.ps1")
+        Path("scripts").mkdir()
+        Path("lib/ui.dart").rename("scripts/build.ps1")
         commit()
         Path("core/src/lib.rs").unlink()
         commit("test/new case.dart")

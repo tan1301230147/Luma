@@ -3,7 +3,21 @@ import 'dart:io';
 import 'data.dart';
 import 'infrastructure/storage/native_storage.dart';
 
+// Only the local Windows build uses dist/<versioned folder>/Luma.exe.
+// Keep credentials and conversations in the workspace, outside the bundle.
+Directory windowsTerraDirectory(File executable) {
+  final repo = executable.parent.parent.parent;
+  final root = Directory('${repo.path}/docs/测试规范/Terra/profile/Luma');
+  if (!File('${root.path}/v2/config.json').existsSync()) {
+    throw const FileSystemException('未找到本地 Terra 配置，请从项目的 dist 版本目录启动。');
+  }
+  return root;
+}
+
 Directory desktopDirectory() {
+  if (Platform.isWindows && const bool.fromEnvironment('LUMA_LOCAL_TERRA')) {
+    return windowsTerraDirectory(File(Platform.resolvedExecutable));
+  }
   final env = Platform.environment;
   final home = env['HOME'] ?? env['USERPROFILE']!;
   final base = Platform.isWindows

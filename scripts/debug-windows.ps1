@@ -14,20 +14,21 @@ if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
     throw 'This local Debug script requires Windows x64.'
 }
 
-Push-Location -LiteralPath $PSScriptRoot
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location -LiteralPath $repoRoot
 $linux = $env:FLUTTER_LINUX
 $windows = $env:FLUTTER_WINDOWS
 $lock = $null
 $profileLock = $null
 try {
-    $sessions = Join-Path $PSScriptRoot 'build/windows-debug'
+    $sessions = Join-Path $repoRoot 'build/windows-debug'
     [IO.Directory]::CreateDirectory($sessions) | Out-Null
     try {
         $lock = [IO.File]::Open("$sessions/.build.lock", 'OpenOrCreate', 'ReadWrite', 'None')
     } catch [IO.IOException] {
         throw 'Another Windows Debug operation holds this workspace lock. Retry after it finishes.'
     }
-    $bundle = Join-Path $PSScriptRoot 'build/windows/x64/runner/Debug'
+    $bundle = Join-Path $repoRoot 'build/windows/x64/runner/Debug'
     $ready = Join-Path $bundle '.luma-debug-ready'
     $root = Join-Path $sessions "session-$Session"
     $data = Join-Path $root 'profile'
@@ -35,7 +36,7 @@ try {
         throw 'Terra owns a fixed session.'
     }
     if (!$BuildOnly -and $Session -eq 'terra-live') {
-        $terraDir = Join-Path $PSScriptRoot 'docs/测试规范/Terra'
+        $terraDir = Join-Path $repoRoot 'docs/测试规范/Terra'
         $data = Join-Path $terraDir 'profile'
         if (!(Test-Path -LiteralPath "$terraDir/start.ps1" -PathType Leaf)) {
             throw 'Restore docs/测试规范/Terra for persistent Debug or use -Session synthetic for isolated data.'
@@ -51,7 +52,7 @@ try {
         throw "Session $Session is already running."
     }
     if ($NoBuild -and !(Test-Path -LiteralPath $ready -PathType Leaf)) {
-        throw 'Run ./debug-windows.ps1 -BuildOnly successfully before using -NoBuild.'
+        throw 'Run ./scripts/debug-windows.ps1 -BuildOnly successfully before using -NoBuild.'
     }
     $aimux = if ($NoBuild) { $bundle } else { '.lab/aimux-host' }
     if (!(Test-Path "$aimux/aimux_ffi.dll") -or !(Test-Path "$aimux/aimux_dart.dll")) {

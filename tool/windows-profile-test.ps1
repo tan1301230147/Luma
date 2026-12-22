@@ -11,13 +11,14 @@ try {
     $data = "$terra/profile/Luma/v2"
     [IO.Directory]::CreateDirectory($old) | Out-Null
     [IO.Directory]::CreateDirectory($terra) | Out-Null
-    Copy-Item "$repo/debug-windows.ps1" $temp
+    [IO.Directory]::CreateDirectory("$temp/scripts") | Out-Null
+    Copy-Item "$repo/scripts/debug-windows.ps1" "$temp/scripts"
     Copy-Item "$repo/docs/测试规范/Terra/start.ps1" $terra
     Set-Content "$old/config.json" '{"index":0,"items":[{"model":"gpt-6.1-terra","protocol":"responses","key":"fake","url":"https://test.invalid"}]}'
     Set-Content "$old/conversation-index.json" 'first'
     function Invoke-UnbuiltDebug {
         param([hashtable]$Options)
-        try { & "$temp/debug-windows.ps1" -NoBuild @Options }
+        try { & "$temp/scripts/debug-windows.ps1" -NoBuild @Options }
         catch {
             if ($_.Exception.Message -like 'Run *-BuildOnly*') { return }
             throw

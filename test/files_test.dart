@@ -8,6 +8,40 @@ import 'package:luma_agent/agent.dart';
 import 'package:luma_agent/meter.dart';
 
 void main() {
+  test('Windows 快速包按程序位置复用 Terra 配置和原会话', () async {
+    final repo = await Directory.systemTemp.createTemp('luma-local-');
+    addTearDown(() => repo.delete(recursive: true));
+    final data = Directory('${repo.path}/docs/测试规范/Terra/profile/Luma/v2');
+    final exe = File('${repo.path}/dist/Luma-Windows-x64-2.1.0+109/Luma.exe');
+    await exe.create(recursive: true);
+    expect(
+      () => windowsTerraDirectory(exe),
+      throwsA(isA<FileSystemException>()),
+    );
+    await data.create(recursive: true);
+    final original = FileVault(data);
+    await original.read('gateway');
+    await original.save('conversation-index', {
+      'version': 2,
+      'items': ['saved'],
+    });
+    for (final version in ['2.1.0+109', '2.1.1+110']) {
+      final app = File('${repo.path}/dist/Luma-Windows-x64-$version/Luma.exe');
+      await app.create(recursive: true);
+      final root = windowsTerraDirectory(app);
+      final vault = FileVault(Directory('${root.path}/v2'));
+      expect(
+        await FileSystemEntity.identical(data.path, vault.root.path),
+        isTrue,
+      );
+      expect(
+        await vault.read('conversation-index'),
+        await original.read('conversation-index'),
+      );
+      expect(await vault.read('gateway'), await original.read('gateway'));
+    }
+  });
+
   test(
     'Editable configuration, history and usage share a portable file format',
     () async {

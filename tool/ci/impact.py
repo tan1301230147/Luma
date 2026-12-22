@@ -16,7 +16,7 @@ RULES = (
     (("docs/*", "screenshots/*.png", "screenshots/*.gif", "screenshots/download/*.svg",
       "README.md", "CHANGELOG.md", "AGENTS.md", "*/AGENTS.md", "*/README.md"), ("docs",)),
     (("tool/ci/aimux.sh", "tool/ci/aimux.lock", "tool/ci/verify_aimux.dart"), ("ci", "flutter")),
-    (("tool/ci/*", ".github/workflows/*", "tool/sign.ps1", "build.ps1"), ("ci",)),
+    (("tool/ci/*", ".github/workflows/*", "tool/*.ps1", "scripts/*.ps1"), ("ci",)),
     (("core/*", "lib/native_core.dart"), ("rust", "flutter")),
     (("android/*", "windows/*", "macos/*", "linux/*"), ("ci", "flutter")),
     (("lib/*", "test/*", "assets/*", "vendor/aimux/*", "analysis_options.yaml",

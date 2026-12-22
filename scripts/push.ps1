@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# ./push.ps1 推送已有提交。./push.ps1 '更新说明' 先提交暂存区。-All 包含全部改动。
+# ./scripts/push.ps1 推送已有提交。./scripts/push.ps1 '更新说明' 先提交暂存区。-All 包含全部改动。
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Position = 0)][ValidateNotNullOrWhiteSpace()][string]$Message,
@@ -9,8 +9,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $repo = 'tan1301230147/Luma'
-$git = @('-C', $PSScriptRoot)
-if (!(Test-Path -LiteralPath "$PSScriptRoot/.git") -or (git @git branch --show-current) -cne 'master') {
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$git = @('-C', $repoRoot)
+if (!(Test-Path -LiteralPath "$repoRoot/.git") -or (git @git branch --show-current) -cne 'master') {
     throw '请在脚本所属仓库的 master 分支运行。'
 }
 $url = (git @git remote get-url --push --all origin) -join "`n"

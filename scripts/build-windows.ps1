@@ -4,7 +4,8 @@ $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
     throw 'Local Windows packaging requires Windows x64.'
 }
-Push-Location -LiteralPath $PSScriptRoot
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location -LiteralPath $repoRoot
 $prior = @{}
 foreach ($name in 'ARCH','BUILD_NO','PLATFORM','RUNNER_TEMP','FLUTTER_WINDOWS','FLUTTER_LINUX') {
     $prior[$name] = [Environment]::GetEnvironmentVariable($name)
@@ -12,7 +13,12 @@ foreach ($name in 'ARCH','BUILD_NO','PLATFORM','RUNNER_TEMP','FLUTTER_WINDOWS','
 try {
     $env:ARCH = 'x64'
     $env:PLATFORM = 'windows'
-    $env:BUILD_NO = ((Select-String -Path pubspec.yaml -Pattern '^version:').Line.Split('+')[-1]).Trim()
+    $version = & ./tool/local-version.ps1
+    $env:BUILD_NO = $version.Split('+')[1]
+    $output = Join-Path $repoRoot "dist/Luma-Windows-x64-$version"
+    if (!(Test-Path -LiteralPath 'docs/测试规范/Terra/profile/Luma/v2/config.json' -PathType Leaf)) {
+        throw '缺少本地 Terra 测试配置，请先按 docs/测试规范/Terra/README.md 准备。'
+    }
     $dest = 'build/aimux'
     New-Item -ItemType Directory -Force -Path $dest,'dist' | Out-Null
     $cache = '.lab/aimux-host'
@@ -31,8 +37,20 @@ try {
     $env:FLUTTER_LINUX = 'false'
     flutter pub get --enforce-lockfile
     . ./tool/windows-plugins.ps1
-    & ./tool/ci/windows.ps1 -PortableOnly
-    Get-Item dist/Luma-Windows-x64-portable.zip
+    & ./tool/ci/windows.ps1 -LocalTerra
+    $release = 'build/windows/x64/runner/Release'
+    if ((Get-Item -LiteralPath "$release/Luma.exe").VersionInfo.ProductVersion -ne $version) {
+        throw 'Windows 程序版本与 pubspec.yaml 不一致。'
+    }
+    if (Get-Process -Name Luma -ErrorAction SilentlyContinue | Where-Object {
+        $_.Path -eq (Join-Path $output 'Luma.exe')
+    }) {
+        $output += '-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+        Write-Host "同版本正在使用，保留原目录，本次输出到 $output"
+    }
+    New-Item -ItemType Directory -Path $output -Force | Out-Null
+    Get-ChildItem -LiteralPath $release | Copy-Item -Destination $output -Recurse -Force
+    Get-Item -LiteralPath $output
 } finally {
     foreach ($name in $prior.Keys) { [Environment]::SetEnvironmentVariable($name,$prior[$name]) }
     Pop-Location

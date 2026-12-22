@@ -35,13 +35,13 @@ Luma 是 Rust + Flutter 跨平台 AI 助手，优先保障 Android 中文对话�
 
 1. 简单修改直接做相关验证。普通功能先确认影响范围。跨模块重构、存储或接口迁移才按需建立可追踪的计划。
 2. 修改关键业务行为或修复关键缺陷，执行轻量化 TDD `docs/测试规范/轻量化TDD.md`。先用最小用例确认预期失败，再修复并回归。已有用例能复现就复用。普通展示、样式、文案和文档不强制新增测试。
-3. Dart UI 改动运行 `dart analyze` 和相关 Flutter 测试，按[界面验收](docs/前端规范/界面验收/AGENTS.md)在 Windows 桌面 Debug 对照。**除非用户明确要求隔离测试，打开 Luma 一律复用 `docs/测试规范/Terra/profile/Luma/v2/` 的配置、聊天记录和用量。** 包括非聊天页面、版本核对和发布验收。优先沿用已开的 `terra-live` 窗口，没有时运行 `./debug-windows.ps1`。不得自行指定 `-Session`、改用空白配置或另建测试窗口。聊天功能使用真实 `gpt-6.1-terra` 验证，详见 [Terra 测试](docs/测试规范/Terra/README.md)。不启动应用窗口的自动化回归继续使用合成数据。分列自动化结果、Windows 实际操作和 Android 专属未验证项。
+3. Dart UI 改动运行 `dart analyze` 和相关 Flutter 测试，按界面验收规范 `docs/前端规范/界面验收/AGENTS.md` 在 Windows 桌面 Debug 对照。**除非用户明确要求隔离测试，打开 Luma 一律复用 `docs/测试规范/Terra/profile/Luma/v2/` 的配置、聊天记录和用量。** 包括非聊天页面、版本核对和发布验收。优先沿用已开的 `terra-live` 窗口，没有时运行 `./scripts/debug-windows.ps1`。不得自行指定 `-Session`、改用空白配置或另建测试窗口。聊天功能使用真实 `gpt-6.1-terra` 验证，详见 `docs/测试规范/Terra/README.md`。不启动应用窗口的自动化回归继续使用合成数据。分列自动化结果、Windows 实际操作和 Android 专属未验证项。
 4. 行为、契约或代码入口变化时，同步维护对应功能文档和导航 `docs/工程规范/文档维护.md`。以用户确认的需求为准，记录与当前代码的差异。
 5. 每完成一项调整，运行 `python tool/ci/changelog.py add "一句中文说明"`，将实际变化自动记入 [版本记录](CHANGELOG.md) 的「未发布」区。已有条目就地修订，避免重复。随对应改动一起提交，勿写入私有信息。发布成功后由 Actions 按实际标签归档。
 
 ## 测试与发布底线
 
-- 日常调试、测试与界面验收默认使用 Windows 桌面 Debug。先做宿主自动化，实际运行用 [debug-windows.ps1](debug-windows.ps1)。涉及 Android 软键盘、系统返回、原生选择器或权限等能力时按需补验，打包仅用 `./build.ps1` 构建 arm64-v8a。
+- 日常调试、测试与界面验收默认使用 Windows 桌面 Debug。先做宿主自动化，实际运行用 [debug-windows.ps1](scripts/debug-windows.ps1)。涉及 Android 软键盘、系统返回、原生选择器或权限等能力时按需补验，打包仅用 `./scripts/build.ps1` 构建 arm64-v8a。
 - [正式仓库](https://github.com/tan1301230147/Luma) **推送到 master 即发布**。仅在用户授权发布时合并已验证的修改并推送，不用推送做日常测试。禁止覆盖公开版本。
 - 签名仅通过 GitHub Actions 加密 Secrets 或本机忽略的 `.signing` 提供。禁止提交签名、密码、令牌、真实配置、调试数据、个人路径和构建目录。提交前核对差异、第三方许可和工作流。
 - 本次发布对应的 GitHub Actions CI 通过即为发布成功。成功后直接报告结果，无需再核对版本、安装包、签名、SHA-256 清单或归档提交。失败时查看日志并修复。
