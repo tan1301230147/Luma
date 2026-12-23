@@ -4,7 +4,6 @@ export LUMA_ABI="$ARCH"
 case "$ARCH" in
   arm64-v8a) target=aarch64-linux-android; clang=$target; platform=android-arm64; sha=5a8291f8bc8ccb7b9b43ca9b26f86f9d255585d3fd47069674af741c7ea1be6c ;;
   armeabi-v7a) target=armv7-linux-androideabi; clang=armv7a-linux-androideabi; platform=android-arm; sha=967c07ff5219cc7d6249d2f31dfa2e579c0ce2167e24f9e2d4df3da7512be793 ;;
-  x86_64) target=x86_64-linux-android; clang=$target; platform=android-x64; sha=93bb7f0d5d0ebbdbbee5e7164dc125e98611b0591b93159779818b5e6040d486 ;;
   *) exit 1 ;;
 esac
 # Hosted runners install Android command-line tools outside the default PATH.

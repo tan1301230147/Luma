@@ -69,7 +69,7 @@ def manifest(packages):
 def prepare_assets(dist, tag):
     names = {downloads.asset_name(name, tag) for name, *_ in downloads.packages()}
     actual = {path.name for path in dist.iterdir()} - {CHECKS}
-    if len(names) != 15 or actual != names:
+    if len(names) != 14 or actual != names:
         raise RuntimeError(f"Unexpected assets: {actual ^ names}")
     packages = {}
     for name in sorted(names):

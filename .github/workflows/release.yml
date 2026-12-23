@@ -118,7 +118,6 @@ jobs:
         include:
           - {platform: android, arch: arm64-v8a, runner: ubuntu-24.04}
           - {platform: android, arch: armeabi-v7a, runner: ubuntu-24.04}
-          - {platform: android, arch: x86_64, runner: ubuntu-24.04}
           - {platform: windows, arch: x64, runner: windows-2025}
           - {platform: windows, arch: arm64, runner: windows-11-arm, timeout: 75}
           - {platform: macos, arch: x64, runner: macos-15-intel, timeout: 75}
@@ -195,7 +194,7 @@ jobs:
         run: echo "$PLATFORM · $ARCH · ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    name: Verify 15 assets and publish
+    name: Verify 14 packages and publish
     needs: [gate, package]
     if: >-
       github.repository == 'tan1301230147/Luma' && github.ref == 'refs/heads/master' &&

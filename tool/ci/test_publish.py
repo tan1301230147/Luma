@@ -23,7 +23,7 @@ CHECKS = "SHA256SUMS.txt"
 APK = "Luma-v1.4.0-build123-Android-arm64-v8a.apk"
 RELEASES = f"repos/{REPO}/releases"
 BASE_NAMES = {
-    "Luma-Android-arm64-v8a.apk", "Luma-Android-armeabi-v7a.apk", "Luma-Android-x86_64.apk",
+    "Luma-Android-arm64-v8a.apk", "Luma-Android-armeabi-v7a.apk",
     "Luma-macOS-arm64.dmg", "Luma-macOS-x64.dmg",
     *(f"Luma-Windows-{arch}-{kind}" for arch in ("arm64", "x64") for kind in ("setup.exe", "portable.zip")),
     *(f"Luma-Linux-{arch}.{ext}" for arch in ("arm64", "x64") for ext in ("AppImage", "deb", "rpm")),
@@ -37,13 +37,23 @@ class ReleaseNotesTest(unittest.TestCase):
         Path("CHANGELOG.md").write_text(
             "# 版本记录\n\n## 未发布\n\n- Claude 和 Gemini 支持附件。\n\n## v2.0.0+121\n\n- 旧版。\n", encoding="utf-8")
 
+    def test_release_matrix(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        jobs = re.findall(r"platform: (\w+), arch: ([\w-]+)", workflow)
+        self.assertCountEqual(jobs, [
+            ("android", "arm64-v8a"), ("android", "armeabi-v7a"),
+            *((system, arch) for system in ("windows", "macos", "linux") for arch in ("x64", "arm64")),
+        ])
+        self.assertEqual({name for name, *_ in downloads.packages()}, BASE_NAMES)
+
     def test_only_release_has_download_guidance(self):
         readme = Path(__file__).resolve().parents[2].joinpath("README.md").read_text(encoding="utf-8")
         self.assertNotRegex(readme, r"(?i)下载|download|/releases|SHA-256")
         notes = publish.release_notes(REPO, TAG, SHA, "Luma 1", "1.4.0")
         self.assertIn("| 平台 | 下载 |", notes)
         self.assertIn("x64 安装版", notes)
-        for system, count in (("Android", 3), ("Windows", 4), ("macOS", 2), ("Linux", 6)):
+        for system, count in (("Android", 2), ("Windows", 4), ("macOS", 2), ("Linux", 6)):
             rows = [line for line in notes.splitlines() if line.startswith(f"| {system} |")]
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0].count("<br>"), count - 1)
@@ -109,7 +119,7 @@ class PublishTest(unittest.TestCase):
         if path == "graphql":
             self.assertFalse(self.release["draft"])
             self.assertEqual(self.tag_sha, SHA)
-            self.assertEqual(len(self.release["assets"]), 16)
+            self.assertEqual(len(self.release["assets"]), 15)
             body = json.loads(options["input"])
             data = body["variables"]["input"]
             self.assertEqual(data["branch"], {"repositoryNameWithOwner": REPO, "branchName": "master"})
@@ -296,7 +306,7 @@ class PublishTest(unittest.TestCase):
         self.interrupt = None
         self.writes.clear()
         publish.main()
-        self.assertEqual([method for method, _ in self.writes], ["POST"] * 13 + ["PATCH", "COMMIT"])
+        self.assertEqual([method for method, _ in self.writes], ["POST"] * (len(PACKAGES) + 1 - 3) + ["PATCH", "COMMIT"])
         self.assertFalse(self.release["draft"])
 
     def test_cancellation_leaves_draft_unpublished(self):

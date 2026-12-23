@@ -12,7 +12,6 @@ PLATFORMS = {
     "Android": [
         ("arm64-v8a.apk", "APK", "ARMv8", "#147749"),
         ("armeabi-v7a.apk", "APK", "ARMv7", "#218550"),
-        ("x86_64.apk", "APK", "x64", "#267963"),
     ],
     "Windows": [(f"{arch}-{ext}", label, cpu, color)
                 for arch, cpu in (("x64", "x64"), ("arm64", "ARM64"))
