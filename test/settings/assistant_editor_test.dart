@@ -8,6 +8,9 @@ import 'package:luma_agent/services/skills/skill_store.dart';
 import 'package:luma_agent/style.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/test_page.dart';
+import '../support/viewports.dart';
+
 class _Vault extends Vault {
   bool fail = false;
   final values = <String, Object>{};
@@ -23,6 +26,7 @@ class _Vault extends Vault {
 }
 
 void main() {
+  setUpMobileViewport();
   testWidgets(
     'Revoke inherited and explicit grants without changing the provider, MCP service or other assistants',
     (w) async {
@@ -67,11 +71,7 @@ void main() {
       await store.select('Alice');
       final book = Book.read(null);
       await w.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: const [PrismChineseDelegate()],
-          theme: design(),
-          home: AssistantPage(() => book, store, skills: skills),
-        ),
+        TestPage(home: AssistantPage(() => book, store, skills: skills)),
       );
       Future<void> tap(Finder finder) async {
         await w.ensureVisible(finder);
@@ -131,9 +131,7 @@ void main() {
         Appearance(
           look: initialLook,
           change: (_) async {},
-          child: MaterialApp(
-            localizationsDelegates: const [PrismChineseDelegate()],
-            theme: design(),
+          child: TestPage(
             home: Preferences(
               () => book,
               (_) async {},
@@ -175,10 +173,6 @@ void main() {
   testWidgets('Create, edit and select a scoped assistant on a small phone', (
     w,
   ) async {
-    w.view.devicePixelRatio = 1;
-    w.view.physicalSize = const Size(320, 680);
-    addTearDown(w.view.resetPhysicalSize);
-    addTearDown(w.view.resetDevicePixelRatio);
     final vault = _Vault();
     final store = AssistantStore(vault);
     final skills = SkillStore(vault);
@@ -194,17 +188,11 @@ void main() {
       enabled: true,
     );
     final book = Book.read(null);
+    w.useAccessibility(scale: 1.8, disableAnimations: true);
     await w.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: const [PrismChineseDelegate()],
-        theme: design(dark: true),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            textScaler: const TextScaler.linear(1.8),
-            disableAnimations: true,
-          ),
-          child: child!,
-        ),
+      TestPage(
+        dark: true,
+
         home: AssistantPage(() => book, store, skills: skills),
       ),
     );
@@ -247,12 +235,7 @@ void main() {
       store,
     );
     await w.pumpAndSettle();
-    await w.tap(
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.text('Luma'),
-      ),
-    );
+    await w.tap(find.text('Luma').hitTestable());
     await w.pumpAndSettle();
     expect((await pending)?.id, 'default');
     expect(store.active.name, '校对');
@@ -276,13 +259,7 @@ void main() {
           key: 'synthetic',
         ),
       ]);
-      await w.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: const [PrismChineseDelegate()],
-          theme: design(),
-          home: AssistantPage(() => book, store),
-        ),
-      );
+      await w.pumpWidget(TestPage(home: AssistantPage(() => book, store)));
       Future<void> tap(Finder f) async {
         await w.ensureVisible(f);
         await w.pumpAndSettle();
@@ -302,13 +279,7 @@ void main() {
       await tap(find.text('默认模型'));
       expect(find.text(defaultModel), findsNWidgets(2));
       expect(find.byTooltip('删除供应商'), findsNothing);
-      await w.enterText(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.byType(EditableText),
-        ),
-        '第二家',
-      );
+      await w.enterText(find.byType(EditableText).hitTestable(), '第二家');
       await w.pumpAndSettle();
       await tap(find.text(defaultModel));
       expect(find.text('自定义角色'), findsOneWidget);
@@ -333,12 +304,8 @@ void main() {
   );
 
   testWidgets(
-    'A removed provider cannot silently select its namesake on a short screen',
+    'A removed provider cannot silently select its namesake on a phone',
     (w) async {
-      w.view.devicePixelRatio = 1;
-      w.view.physicalSize = const Size(680, 375);
-      addTearDown(w.view.resetPhysicalSize);
-      addTearDown(w.view.resetDevicePixelRatio);
       final vault = _Vault();
       final store = AssistantStore(vault);
       await store.load();
@@ -353,13 +320,7 @@ void main() {
       final book = Book([
         const Gateway(id: 'current', models: [defaultModel]),
       ]);
-      await w.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: const [PrismChineseDelegate()],
-          theme: design(),
-          home: AssistantPage(() => book, store),
-        ),
-      );
+      await w.pumpWidget(TestPage(home: AssistantPage(() => book, store)));
       await w.tap(find.byTooltip('编辑助手 旧角色'));
       await w.pumpAndSettle();
       expect(find.text('模型已失效，请重新选择'), findsOneWidget);

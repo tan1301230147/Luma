@@ -230,13 +230,30 @@ class FollowChatState extends State<FollowChat> {
 
   void _align(ReadingAnchor anchor) {
     double furthest = 0;
+    ({String id, double top, double height})? earliest;
     for (final item in _layout()) {
+      if (earliest == null || item.top < earliest.top) earliest = item;
       if (item.id == anchor.turnId) {
         final offset = anchor.offset.isFinite ? anchor.offset : 0.0;
         _move(scroll.offset + item.top + offset.clamp(0, item.height - 1));
         return;
       }
       furthest = math.max(furthest, item.top + item.height);
+    }
+    // A shorter Markdown layout can leave only later turns mounted.
+    // Move back to the first measured turn before locating the target.
+    if (earliest != null &&
+        earliest.top < -1 &&
+        scroll.position.extentBefore > 1) {
+      final firstId = earliest.id;
+      final first = widget.thread!.turns.indexWhere(
+        (turn) => turn.id == anchor.turnId || turn.id == firstId,
+      );
+      if (first >= 0 && widget.thread!.turns[first].id == anchor.turnId) {
+        _move(scroll.offset + earliest.top);
+        _schedule();
+        return;
+      }
     }
     // A large predecessor may have kept the target off-screen. Advance only
     // through measured turns, never estimate an offset from average heights.
@@ -324,10 +341,15 @@ class FollowChatState extends State<FollowChat> {
       _dragging = n.dragDetails != null;
       _towardEnd = false;
       _saveAfterLayout = false;
-      _target = null;
+      // Layout-induced overscroll starts a ballistic correction without a
+      // gesture. Preserve the requested turn until the viewport settles.
+      if (n.dragDetails != null || !n.metrics.outOfRange) _target = null;
     }
     if (n is ScrollUpdateNotification) {
-      if (n.dragDetails != null) _dragging = true;
+      if (n.dragDetails != null) {
+        _dragging = true;
+        _target = null;
+      }
       final delta = n.scrollDelta ?? 0;
       // Ballistic rebounds and programmatic corrections have no new user intent.
       if (delta < 0) _towardEnd = false;
@@ -343,7 +365,7 @@ class FollowChatState extends State<FollowChat> {
       _dragging = false;
       // The last update can precede layout, especially on a quick flick.
       // Measure the visible turn after the new offset has been painted.
-      _saveAfterLayout = !_following;
+      _saveAfterLayout = !_following && _target == null;
       if (_towardEnd && n.metrics.extentAfter <= 1) _following = true;
       _schedule();
     }

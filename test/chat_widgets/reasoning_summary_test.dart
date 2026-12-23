@@ -2,10 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/features/chat/widgets/exchange.dart';
 import 'package:luma_agent/features/reading/follow_chat.dart';
-import 'package:luma_agent/style.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/viewports.dart';
+import '../support/test_page.dart';
+
 void main() {
+  setUpMobileViewport();
   testWidgets('公开摘要随回答版本保存，展开收起时与正文分开', (w) async {
     final turn = Turn('问题', '模型')..answer = '正文';
     turn.versions[0] = AnswerVersion.from({
@@ -13,10 +16,7 @@ void main() {
       'reasoningSummaries': {'1': '先核实条件'},
     });
     await w.pumpWidget(
-      MaterialApp(
-        theme: design(),
-        home: Scaffold(body: Exchange(turn, false, null)),
-      ),
+      TestPage(home: Scaffold(body: Exchange(turn, false, null))),
     );
     expect(find.text('思考摘要'), findsOneWidget);
     expect(find.text('先核实条件'), findsNothing);
@@ -31,23 +31,15 @@ void main() {
 
   testWidgets('无摘要不占位，生成中实时更新，切换版本隔离折叠状态', (w) async {
     final turn = Turn('问题', '模型', status: AnswerStatus.streaming);
+    w.useAccessibility(scale: 1.7);
     Future<void> frame() => w.pumpWidget(
-      MaterialApp(
-        theme: design(dark: true),
-        home: MediaQuery(
-          data: const MediaQueryData(
-            size: Size(320, 640),
-            textScaler: TextScaler.linear(1.7),
-          ),
-          child: Scaffold(
-            body: SizedBox(
-              width: 320,
-              child: ListView(
-                children: [
-                  Exchange(turn, turn.status == AnswerStatus.streaming, null),
-                ],
-              ),
-            ),
+      TestPage(
+        dark: true,
+        home: Scaffold(
+          body: ListView(
+            children: [
+              Exchange(turn, turn.status == AnswerStatus.streaming, null),
+            ],
           ),
         ),
       ),
@@ -85,8 +77,7 @@ void main() {
     late ScrollController scroll;
     Future<void> frame() async {
       await w.pumpWidget(
-        MaterialApp(
-          theme: design(),
+        TestPage(
           home: Scaffold(
             body: FollowChat((s) {
               scroll = s;

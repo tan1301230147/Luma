@@ -48,7 +48,10 @@ void main() {
     'Normal chat has no calculator and returns a dated clock with weekday and offset',
     () async {
       final executor = _executor();
-      expect(executor.definitions.map((t) => t['name']), ['local_time']);
+      expect(executor.definitions.map((t) => t['name']), [
+        'local_time',
+        'show_result',
+      ]);
       final calls = executor.validate(0, [ToolCall('clock', 'local_time', {})]);
       final time = (await executor.execute(calls)).single;
       expect(
@@ -91,14 +94,14 @@ void main() {
 
   test('test and probe never expose unselected client functions', () {
     for (final (gateway, normal, probe) in [
-      (_local, ['local_time'], ['calculate']),
+      (_local, ['local_time', 'show_result'], ['calculate']),
       (
         _local.withTools(['function', 'tool_search']),
         <String>[],
         ['calculate'],
       ),
       (_local.withTools(['tool_search', 'local_time']), <String>[], <String>[]),
-      (_kimi, ['local_time', 'kimi_search'], ['kimi_search']),
+      (_kimi, ['local_time', 'show_result', 'kimi_search'], ['kimi_search']),
       (
         const Gateway(
           provider: 'DeepSeek',

@@ -2,8 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/reply.dart';
 import 'package:luma_agent/shared/markdown/view.dart';
 import 'package:material_ui/material_ui.dart';
+import '../support/viewports.dart';
 
 void main() {
+  setUpMobileViewport();
   testWidgets('流式末尾追加时复用原表格和代码，更新单元格、代码或完成排版时重新渲染', (w) async {
     Future<void> render(
       String suffix, {

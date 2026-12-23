@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:luma_agent/main.dart';
@@ -6,9 +7,11 @@ import 'package:luma_agent/data.dart';
 import 'package:luma_agent/meter.dart';
 import 'package:luma_agent/reply.dart';
 
-import 'widget_test.dart' show Memory;
+import 'support/fixtures.dart' show Memory;
+import 'support/viewports.dart';
 
 void main() {
+  setUpMobileViewport();
   test('Migration, model scopes and credentials', () {
     final old = Book.read({
       'url': 'https://old.invalid/v1',
@@ -79,10 +82,6 @@ void main() {
     'Appearance follows OS, explicit preference persists, drawer and selector',
     (w) async {
       final v = Memory();
-      w.view.physicalSize = const Size(390, 844);
-      w.view.devicePixelRatio = 1;
-      addTearDown(w.view.resetPhysicalSize);
-      addTearDown(w.view.resetDevicePixelRatio);
       w.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       addTearDown(w.platformDispatcher.clearPlatformBrightnessTestValue);
       await w.pumpWidget(Luma(v));

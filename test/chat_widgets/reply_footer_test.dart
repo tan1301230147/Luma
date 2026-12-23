@@ -2,11 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/features/chat/widgets/exchange.dart';
 import 'package:luma_agent/meter.dart';
-import 'package:luma_agent/style.dart';
 import 'package:material_ui/material_ui.dart';
-import '../chat/session_test.dart' show Memory;
+
+import '../support/test_page.dart';
+import '../support/fixtures.dart' show Memory;
+import '../support/viewports.dart';
 
 void main() {
+  setUpMobileViewport();
   late Turn turn;
   late Ledger ledger;
   RecordRow row(String id, {int? output, int? first, int? ms, double? speed}) =>
@@ -36,19 +39,18 @@ void main() {
     addTearDown(ledger.dispose);
   });
 
-  Widget screen({TargetPlatform platform = TargetPlatform.windows}) =>
-      MaterialApp(
-        theme: design().copyWith(platform: platform),
-        home: Scaffold(
-          body: ListView(
-            children: [
-              Exchange(turn, false, () {}, ledger: ledger, onBookmark: () {}),
-            ],
-          ),
-        ),
-      );
+  Widget screen() => TestPage(
+    home: Scaffold(
+      body: ListView(
+        children: [
+          Exchange(turn, false, () {}, ledger: ledger, onBookmark: () {}),
+        ],
+      ),
+    ),
+  );
 
   testWidgets('桌面回答操作水平与纵向紧凑，金额和速度打开同一用量面板', (w) async {
+    w.useViewport(Viewports.desktop);
     ledger.rows = [row('1', output: 170, first: 200, ms: 1200, speed: 170)];
     await w.pumpWidget(screen());
     final copy = find.byTooltip('复制回复');
@@ -89,9 +91,10 @@ void main() {
     await w.pumpAndSettle();
     expect(find.text('新增输入'), findsNothing);
     expect(find.text('170 Tokens'), findsOneWidget);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('回答栏按示例依次显示用量、金额、用时与速度，各标签独立打开同一明细', (w) async {
+    w.useViewport(Viewports.desktop);
     ledger.rows = [
       RecordRow({
         ...row('1', output: 7500, ms: 176600, speed: 42.9).data,
@@ -122,7 +125,7 @@ void main() {
       await w.binding.handlePopRoute();
       await w.pumpAndSettle();
     }
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('用时累计所有请求，生成速度仅合并可计时的输出阶段', (w) async {
     ledger.rows = [
@@ -145,7 +148,7 @@ void main() {
     expect(find.text('输出 — Tokens/s'), findsOneWidget);
     expect(find.text('用时 25.0 s'), findsOneWidget);
     expect(find.text('输出 60.0 Tokens/s'), findsOneWidget);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('缺失速度和零值分开显示，兼容仅有历史速度或时间字段的记录', (w) async {
     for (final (entry, duration, expected) in [
@@ -162,7 +165,7 @@ void main() {
       expect(find.text(duration), findsOneWidget);
       expect(find.text(expected), findsOneWidget);
     }
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('缺少其中一笔计时不能把部分耗时当成总用时', (w) async {
     ledger.rows = [
@@ -172,10 +175,11 @@ void main() {
     await w.pumpWidget(screen());
     expect(find.text('— s'), findsOneWidget);
     expect(find.text('50.0 tok/s'), findsOneWidget);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('桌面窗口内的窄聊天栏按实际宽度分两行', (w) async {
     ledger.rows = [row('1', output: 170, first: 200, ms: 1200)];
+    w.useViewport(Viewports.desktop);
     await w.pumpWidget(Center(child: SizedBox(width: 310, child: screen())));
     expect(
       w.getCenter(find.text('622 tokens')).dy,
@@ -186,14 +190,12 @@ void main() {
       w.getCenter(find.text('1.2 s')).dy,
     );
     expect(w.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('触屏端保留标签热区，空间不足时成对换行', (w) async {
-    w.view.devicePixelRatio = 1;
-    w.view.physicalSize = const Size(290, 720);
-    addTearDown(w.view.reset);
+    w.useAccessibility(scale: 1.3);
     ledger.rows = [row('1', output: 170, first: 200, ms: 1200, speed: 170)];
-    await w.pumpWidget(screen(platform: TargetPlatform.android));
+    await w.pumpWidget(screen());
     expect(
       w.getSize(find.byTooltip('复制回复')).shortestSide,
       greaterThanOrEqualTo(44),
@@ -213,5 +215,5 @@ void main() {
       lessThan(w.getCenter(find.text('1.2 s')).dy),
     );
     expect(w.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

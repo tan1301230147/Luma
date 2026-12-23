@@ -455,8 +455,11 @@ Future<T?> panel<T>(
   BuildContext context,
   Widget child, {
   double maxHeightFactor = .78,
+  bool fitContent = false,
 }) {
-  if (context.getInheritedWidgetOfExactType<prism.ViewScope>() != null) {
+  // Prism detents set a fixed height. Content-sized sheets need a loose cap.
+  if (!fitContent &&
+      context.getInheritedWidgetOfExactType<prism.ViewScope>() != null) {
     return prism.showFormSheet<T>(
       context: context,
       props: prism.SheetProps(
@@ -480,7 +483,7 @@ Future<T?> panel<T>(
   return showModalBottomSheet<T>(
     context: context,
     backgroundColor: context.card,
-    showDragHandle: true,
+    showDragHandle: !fitContent,
     isScrollControlled: true,
     useSafeArea: true,
     constraints: const BoxConstraints(maxWidth: 680),

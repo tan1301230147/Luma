@@ -7,14 +7,15 @@ import 'package:luma_agent/features/preview/preview.dart';
 import 'package:luma_agent/follow_chat.dart';
 import 'package:luma_agent/reply.dart';
 import 'package:luma_agent/shared/markdown/view.dart';
-import 'package:luma_agent/style.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../support/test_page.dart';
+import '../support/viewports.dart';
 
 const _flow = 'flowchart LR\n  A[准备] --> B[完成]\n';
 const _message = '```mermaid\n$_flow```';
 
-Widget _page(Widget child) => MaterialApp(
-  theme: design(),
+Widget _page(Widget child) => TestPage(
   home: Scaffold(body: SingleChildScrollView(child: child)),
 );
 
@@ -22,6 +23,7 @@ Widget _markdown(String message) =>
     MarkdownView(root: Node.tree(parseMessage((message, true))));
 
 void main() {
+  setUpMobileViewport();
   testWidgets('the streaming reply cannot open a premature reader snapshot', (
     w,
   ) async {
@@ -133,24 +135,20 @@ void main() {
       addTearDown(controller.dispose);
       final longFlow = 'graph TD\n  A[${'长中文节点' * 16}] --> B[核对]\n';
       BlockPreview? target;
+      w.useAccessibility(scale: 1.8, disableAnimations: true);
       await w.pumpWidget(
-        MaterialApp(
-          theme: design(dark: true),
+        TestPage(
+          dark: true,
+
           home: Scaffold(
-            body: MediaQuery(
-              data: const MediaQueryData(
-                textScaler: TextScaler.linear(1.8),
-                disableAnimations: true,
-              ),
-              child: SingleChildScrollView(
-                controller: controller,
-                child: SizedBox(
-                  width: 320,
-                  child: PreviewTarget(
-                    open: (block) => target = block,
-                    child: _markdown(
-                      '$_message\n\n${'间隔段落\n\n' * 30}```mermaid\n$longFlow```',
-                    ),
+            body: SingleChildScrollView(
+              controller: controller,
+              child: SizedBox(
+                width: 320,
+                child: PreviewTarget(
+                  open: (block) => target = block,
+                  child: _markdown(
+                    '$_message\n\n${'间隔段落\n\n' * 30}```mermaid\n$longFlow```',
                   ),
                 ),
               ),
@@ -180,10 +178,6 @@ void main() {
   testWidgets(
     'expanded diagram zooms, pans and resets without using the package popup',
     (w) async {
-      w.view.devicePixelRatio = 1;
-      w.view.physicalSize = const Size(375, 680);
-      addTearDown(w.view.resetPhysicalSize);
-      addTearDown(w.view.resetDevicePixelRatio);
       await w.pumpWidget(_page(_markdown(_message)));
       await w.pumpAndSettle();
       await w.tap(find.byTooltip('查看图表'));
@@ -219,7 +213,7 @@ void main() {
     final root = Node.tree(parseMessage((message, true)));
     Future<void> display(bool streaming) async {
       await w.pumpWidget(
-        MaterialApp(
+        TestPage(
           home: Scaffold(
             body: FollowChat.turns(
               key: state,

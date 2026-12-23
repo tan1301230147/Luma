@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/config_page.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/file_vault.dart';
-import 'package:material_ui/material_ui.dart';
+
+import 'support/test_page.dart';
+import 'support/viewports.dart';
 
 class _ConfigVault extends FileVault {
   _ConfigVault() : super(Directory('app-private'));
@@ -21,6 +23,7 @@ class _ConfigVault extends FileVault {
 }
 
 void main() {
+  setUpMobileViewport();
   final vault = _ConfigVault();
   final path = vault.file('gateway').path;
 
@@ -44,7 +47,7 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(Vault.channel, null));
     await tester.pumpWidget(
-      MaterialApp(
+      TestPage(
         home: ConfigPage(
           () => book,
           (next) async {
@@ -77,7 +80,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      MaterialApp(
+      TestPage(
         home: ConfigPage(
           () => Book.read(null),
           (_) async {},

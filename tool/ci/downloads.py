@@ -1,8 +1,10 @@
-"""Keep README and release badges in sync with the package manifest."""
+"""Name build artifacts and render the matching GitHub Release download table."""
+import argparse
+import os
 from pathlib import Path
+import re
 from urllib.parse import quote
 
-from impact import REPOSITORY
 
 DIRECTORY = Path("screenshots/download")
 # Package suffix, format, CPU and background colour. Order is also the download order.
@@ -65,25 +67,46 @@ def badge(system, label, cpu, color):
 """
 
 
-def table(repo=REPOSITORY, tag=None, commit=None):
-    release = "download/" + quote(tag, safe="") if tag else "latest/download"
-    base = f"https://github.com/{repo}/releases/{release}/"
-    images = f"https://raw.githubusercontent.com/{repo}/{commit}/" if commit else ""
+def release_version():
+    pubspec = Path("pubspec.yaml").read_text(encoding="utf-8")
+    versions = re.findall(r"^version: +([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+ *$", pubspec, re.M)
+    if len(versions) != 1:
+        raise RuntimeError("Expected one version: major.minor.patch+build in pubspec.yaml")
+    version = versions[0]
+    number = 100 + int(os.environ["GITHUB_RUN_NUMBER"])
+    return version, number
+
+
+def asset_name(name, tag):
+    # Keep the tag's build number without a literal plus in the download filename.
+    return name.replace("Luma-", f"Luma-{tag.replace('+', '-build')}-", 1)
+
+
+def version_packages(dist):
+    version, number = release_version()
+    tag = f"v{version}+{number}"
+    known = {name for name, *_ in packages()}
+    paths = list(dist.iterdir())
+    if not paths or any(path.name not in known or not path.is_file() for path in paths):
+        raise RuntimeError(f"Unexpected package output: {paths}")
+    for path in paths:
+        path.rename(path.with_name(asset_name(path.name, tag)))
+
+
+def table(repo, tag, commit):
+    base = f"https://github.com/{repo}/releases/download/{quote(tag, safe='')}/"
+    images = f"https://raw.githubusercontent.com/{repo}/{commit}/"
     rows = {system: [] for system in PLATFORMS}
     for name, system, label, cpu, _ in packages():
         image = f"{images}{DIRECTORY.as_posix()}/{name}.svg"
-        rows[system].append(f"[![{system} {label} · {cpu}]({image})]({base}{name})")
+        rows[system].append(f"[![{system} {label} · {cpu}]({image})]({base}{asset_name(name, tag)})")
     lines = ["| 平台 | 下载 |", "| --- | --- |"]
     lines.extend(f"| {system} | {'<br>'.join(links)} |" for system, links in rows.items())
     return "\n".join(lines)
 
 
 def sync(*, check):
-    readme = Path("README.md")
-    text = readme.read_text(encoding="utf-8")
-    start = text.index("| 平台 |", text.index("## 下载\n"))
-    end = text.index("\n\n", start)
-    files = {readme: text[:start] + table() + text[end:]}
+    files = {}
     for name, *detail in packages():
         files[DIRECTORY / f"{name}.svg"] = badge(*detail)
     for path, expected in files.items():
@@ -96,4 +119,10 @@ def sync(*, check):
 
 
 if __name__ == "__main__":
-    sync(check=False)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version-dist", type=Path, help="Add the release version to this job's packages")
+    args = parser.parse_args()
+    if args.version_dist:
+        version_packages(args.version_dist)
+    else:
+        sync(check=False)

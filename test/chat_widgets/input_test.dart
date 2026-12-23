@@ -7,16 +7,14 @@ import 'package:luma_agent/main.dart';
 import 'package:luma_agent/shared/markdown/view.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../chat/session_test.dart' show Memory, g;
+import '../support/viewports.dart';
+import '../support/fixtures.dart' show Memory, g;
 import 'input_replay.dart';
 
 void main() {
+  setUpMobileViewport();
   for (final attached in [false, true]) {
     testWidgets('缩到单行高度后保留引用换行和组字，附件=$attached', (w) async {
-      w.view.devicePixelRatio = 1;
-      w.view.physicalSize = const Size(740, 375);
-      addTearDown(w.view.resetDevicePixelRatio);
-      addTearDown(w.view.resetPhysicalSize);
       addTearDown(w.view.resetViewInsets);
       final vault = Memory();
       await vault.save('gateway', Book([g]).toJson());
@@ -37,7 +35,9 @@ void main() {
       await w.enterText(field, draft);
       await w.pumpAndSettle();
       final editor = w.widget<TextField>(field).controller!;
-      w.view.viewInsets = FakeViewPadding(bottom: attached ? 130 : 75);
+      w.view.viewInsets = FakeViewPadding(
+        bottom: Viewports.mobile.height - (attached ? 245 : 300),
+      );
       await w.pumpAndSettle();
       expect(w.takeException(), isNull);
       expect(editor.text, draft);
@@ -92,8 +92,8 @@ void main() {
     const selected = TextSelection(baseOffset: 1, extentOffset: 3);
     page.field.controller!.selection = selected;
     await w.pump();
-    for (final size in [const Size(960, 640), const Size(390, 800)]) {
-      w.view.physicalSize = size;
+    for (final size in [Viewports.desktop, Viewports.mobile]) {
+      w.useViewport(size);
       await w.pumpAndSettle();
       final field = w.widget<TextField>(input);
       expect(field.focusNode!.hasFocus, isTrue);
@@ -127,7 +127,12 @@ void main() {
     await w.tap(find.byType(TextField));
     await w.pump();
     w.testTextInput.updateEditingValue(InputReplay.composing);
-    for (final inset in [96.0, 240.0, 336.0]) {
+    // Leave the same 464 logical pixels above the keyboard on every phone.
+    for (final inset in [
+      96.0,
+      240.0,
+      w.view.physicalSize.height / w.view.devicePixelRatio - 464,
+    ]) {
       w.view.viewInsets = FakeViewPadding(bottom: inset);
       await w.pump();
       expect(input.value, InputReplay.composing);

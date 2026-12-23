@@ -20,14 +20,14 @@
       "reasoning": {"gpt-6.3-astra": "medium", "gpt-6.2-sol": "medium"},
       "modelOptions": {
         "gpt-6.3-astra": {
-          "enabledTools": ["web_search", "tool_search", "function", "skill_python", "local_time"],
+          "enabledTools": ["web_search", "tool_search", "function", "skill_python", "local_time", "ask_user", "show_result"],
           "supportsImages": true,
           "supportsFiles": true,
           "outputBudget": 64000,
           "contextWindow": 256000
         },
         "gpt-6.2-sol": {
-          "enabledTools": ["web_search", "function", "skill_python", "local_time"]
+          "enabledTools": ["web_search", "function", "skill_python", "local_time", "ask_user", "show_result"]
         }
       },
       "rates": {}
@@ -43,7 +43,7 @@
       "models": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
       "modelOptions": {
         "claude-sonnet-5-5": {
-          "enabledTools": ["web_search", "function", "skill_python", "local_time"],
+          "enabledTools": ["web_search", "function", "skill_python", "local_time", "ask_user", "show_result"],
           "supportsImages": true,
           "supportsFiles": true
         }
@@ -59,7 +59,7 @@
       "models": ["gemini-4-carbon", "gemini-4-neon"],
       "modelOptions": {
         "gemini-4-carbon": {
-          "enabledTools": ["web_search", "function", "skill_python", "local_time"],
+          "enabledTools": ["web_search", "function", "skill_python", "local_time", "ask_user", "show_result"],
           "supportsImages": true,
           "supportsFiles": true
         }

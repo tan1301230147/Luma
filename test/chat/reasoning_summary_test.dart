@@ -9,7 +9,7 @@ import 'package:luma_agent/features/chat/chat_controller.dart';
 import 'package:luma_agent/services/agent/model_api.dart';
 import 'package:luma_agent/services/agent/tool_executor.dart' show ToolCall;
 
-import 'session_test.dart' show Memory;
+import '../support/fixtures.dart' show Memory;
 
 const _gateway = Gateway(url: 'https://summary.invalid/v1');
 const _timeout = Duration(seconds: 5);

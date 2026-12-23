@@ -179,8 +179,6 @@ extension ActiveModel on Gateway {
     final selected = options.enabledTools;
     return selected == null
         ? availableTools
-              .where((name) => !_interactiveTools.contains(name))
-              .toList()
         : availableTools.where(selected.contains).toList();
   }
 

@@ -3,11 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/chat.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/services/agent/activity.dart';
-import 'package:luma_agent/style.dart';
 import 'package:material_ui/material_ui.dart';
 
-Widget screen(Widget body) => MaterialApp(
-  theme: design(),
+import '../support/test_page.dart';
+import '../support/viewports.dart';
+
+Widget screen(Widget body) => TestPage(
   home: Scaffold(body: ListView(children: [body])),
 );
 
@@ -26,6 +27,7 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  setUpMobileViewport();
   testWidgets('网页步骤跟随已有正文并显示完整地址', (w) async {
     final t = Turn('问题', '模型')
       ..answer = '先核实。已查证。'
@@ -129,11 +131,7 @@ void main() {
   });
 
   testWidgets('撤销本次续写需确认，取消保留正文，确认后可重新续写', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 640);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final turn = Turn('测试', '模型')
       ..answer = '原文'
@@ -157,7 +155,7 @@ void main() {
     expect(find.textContaining('用量和费用不变'), findsOneWidget);
     await tap(tester, find.text('取消'));
     expect(turn.answer, '原文续写');
-    tester.view.physicalSize = const Size(812, 375);
+    tester.useViewport(Viewports.desktop);
     await tester.pumpAndSettle();
     await tap(tester, find.byTooltip('更多操作'));
     await tap(tester, find.text('撤销本次续写'));
@@ -372,11 +370,7 @@ void main() {
   });
 
   testWidgets('18 条搜索标题在窄屏大字下可重复展开和收起，无重复链接', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 640);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final titles = ['合成长标题' * 18, for (var i = 2; i <= 18; i++) '网页 $i'];
     final turn = Turn('测试', '模型')
@@ -448,27 +442,18 @@ void main() {
   });
 
   for (final (size, dark, scale) in [
-    (const Size(375, 720), false, 1.2),
-    (const Size(812, 375), true, 1.8),
-    (const Size(320, 640), true, 2.0),
+    (Viewports.desktop, true, 1.8),
+    (Viewports.mobile, true, 2.0),
   ]) {
     testWidgets('对比采用后同步会话，沉浸阅读行距保留在当前会话 $size', (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = size;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.useViewport(size);
       final thread = Thread('https://example.org')..turns.add(makeTurn());
       var persisted = 0;
+      tester.useAccessibility(scale: scale, disableAnimations: true);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: design(dark: dark),
-          builder: (c, child) => MediaQuery(
-            data: MediaQuery.of(c).copyWith(
-              textScaler: TextScaler.linear(scale),
-              disableAnimations: true,
-            ),
-            child: child!,
-          ),
+        TestPage(
+          dark: dark,
+
           home: Scaffold(
             body: ListView(
               children: [

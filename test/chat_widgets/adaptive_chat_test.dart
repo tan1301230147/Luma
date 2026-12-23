@@ -7,12 +7,13 @@ import 'package:luma_agent/data.dart';
 import 'package:luma_agent/features/chat/chat_controller.dart';
 import 'package:luma_agent/features/preview/preview.dart';
 import 'package:luma_agent/features/chat/widgets/exchange.dart';
-import '../chat/session_test.dart' show Memory, g;
+
+import '../support/viewports.dart';
+import '../support/fixtures.dart' show Memory, g;
 
 void main() {
+  setUpMobileViewport();
   testWidgets('管理与导出在一级菜单左侧展开，返回先收起子菜单', (w) async {
-    w.view.devicePixelRatio = 1;
-    addTearDown(w.view.reset);
     final vault = Memory();
     await vault.save('gateway', Book([g]).toJson());
     final thread = Thread(g.url)
@@ -24,8 +25,8 @@ void main() {
       w.element(find.byType(TextField)),
     ).read(chatProvider.notifier);
     chat.open(chat.all.single);
-    for (final width in [398.0, 320.0, 440.0, 1360.0]) {
-      w.view.physicalSize = Size(width, 880);
+    for (final size in Viewports.all) {
+      w.useViewport(size);
       await w.pumpAndSettle();
       final trigger = find.byTooltip('对话选项');
       final title = find.descendant(
@@ -78,7 +79,7 @@ void main() {
       await w.pumpAndSettle();
       expect(branch, findsNothing);
       expect(find.text('重命名'), findsNothing);
-      if (width == 398) {
+      if (size == Viewports.mobile) {
         await w.tap(trigger);
         await w.pumpAndSettle();
         for (final open in [true, false, true]) {
@@ -99,10 +100,7 @@ void main() {
   testWidgets(
     'Previews respect the selected version, block, draft and adaptive width',
     (w) async {
-      w.view.devicePixelRatio = 1;
-      addTearDown(w.view.resetDevicePixelRatio);
-      addTearDown(w.view.resetPhysicalSize);
-      w.view.physicalSize = const Size(1300, 760);
+      w.useViewport(Viewports.desktop);
       final vault = Memory();
       await vault.save('gateway', Book([g]).toJson());
       final turn = Turn('页面示例', 'demo')..answer = '第一版';
@@ -146,14 +144,14 @@ void main() {
       await w.binding.handlePopRoute();
       await w.pumpAndSettle();
       expect(find.byTooltip('关闭预览'), findsOneWidget);
-      w.view.physicalSize = const Size(960, 740);
+      await w.tap(find.byTooltip('收起会话栏'));
       await w.pumpAndSettle();
       expect(find.text('聊天历史'), findsNothing);
       expect(field, findsOneWidget);
       await w.showKeyboard(field);
       final focus = w.widget<TextField>(field).focusNode!;
       expect(focus.hasFocus, isTrue);
-      w.view.physicalSize = const Size(375, 740);
+      w.useViewport(Viewports.mobile);
       await w.pumpAndSettle();
       expect(field, findsNothing);
       expect(focus.hasFocus, isFalse);
@@ -164,7 +162,7 @@ void main() {
       expect(find.byTooltip('关闭预览'), findsNothing);
       expect(w.widget<TextField>(field).controller, same(editor));
       expect(editor!.text, '草稿');
-      w.view.physicalSize = const Size(1300, 760);
+      w.useViewport(Viewports.desktop);
       await w.pumpAndSettle();
       await preview(1);
       chat.current!.turns.single.answer = '撤销续写';
@@ -186,10 +184,6 @@ void main() {
   testWidgets(
     'A shared chat survives drawer, sidebar, collapse and keyboard changes',
     (w) async {
-      w.view.devicePixelRatio = 1;
-      addTearDown(w.view.resetDevicePixelRatio);
-      addTearDown(w.view.resetPhysicalSize);
-      w.view.physicalSize = const Size(719, 740);
       final vault = Memory();
       await vault.save('gateway', Book([g]).toJson());
       await w.pumpWidget(Luma(vault));
@@ -204,26 +198,24 @@ void main() {
       ).read(chatProvider.notifier);
       final before = chat.current;
       expect(find.text('聊天历史'), findsNothing);
-      for (final width in [720.0, 960.0, 1280.0]) {
-        w.view.physicalSize = Size(width, 740);
-        await w.pumpAndSettle();
-        expect(find.text('聊天历史'), findsOneWidget);
-        expect(find.byTooltip('收起会话栏'), findsOneWidget);
-        expect(w.widget<TextField>(field).controller, same(editor));
-        expect(chat.current, same(before));
-        expect(
-          editor.selection,
-          const TextSelection(baseOffset: 1, extentOffset: 3),
-        );
-        expect(w.takeException(), isNull);
-      }
+      w.useViewport(Viewports.desktop);
+      await w.pumpAndSettle();
+      expect(find.text('聊天历史'), findsOneWidget);
+      expect(find.byTooltip('收起会话栏'), findsOneWidget);
+      expect(w.widget<TextField>(field).controller, same(editor));
+      expect(chat.current, same(before));
+      expect(
+        editor.selection,
+        const TextSelection(baseOffset: 1, extentOffset: 3),
+      );
+      expect(w.takeException(), isNull);
       await w.tap(find.byTooltip('收起会话栏'));
       await w.pumpAndSettle();
       expect(find.text('聊天历史'), findsNothing);
       await w.tap(find.byTooltip('展开会话栏'));
       await w.pumpAndSettle();
       expect(find.text('聊天历史'), findsOneWidget);
-      w.view.physicalSize = const Size(375, 720);
+      w.useViewport(Viewports.mobile);
       await w.pumpAndSettle();
       await w.tap(find.byTooltip('菜单'));
       await w.pumpAndSettle();

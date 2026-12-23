@@ -7,7 +7,8 @@ import 'package:luma_agent/main.dart';
 import 'package:luma_agent/models.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'widget_test.dart' show Memory;
+import 'support/viewports.dart';
+import 'support/fixtures.dart' show Memory;
 
 const _original = Gateway(
   url: 'https://first.invalid/v1',
@@ -60,10 +61,6 @@ extension on WidgetTester {
   }
 
   Future<void> start(Memory vault, Gateway gateway) async {
-    view.devicePixelRatio = 1;
-    view.physicalSize = const Size(420, 900);
-    addTearDown(view.resetDevicePixelRatio);
-    addTearDown(view.resetPhysicalSize);
     await vault.save('gateway', Book([gateway]).toJson());
     await pumpWidget(Luma(vault));
     await pumpAndSettle();
@@ -93,12 +90,12 @@ extension on WidgetTester {
 }
 
 void main() {
+  setUpMobileViewport();
   testWidgets(
     'Adding a provider after deletion cannot revive an assistant binding',
     (w) async {
       final vault = Memory();
       await w.start(vault, const Gateway());
-      w.view.physicalSize = const Size(420, 1150);
       await w.pumpAndSettle();
       Book reload() => parseConfig(vault.values['gateway']);
       await w.openProviders();

@@ -7,9 +7,12 @@ import 'package:luma_agent/features/mcp/mcp_scope_picker.dart';
 import 'package:luma_agent/services/mcp/mcp_service.dart';
 import 'package:luma_agent/style.dart';
 
+import '../support/test_page.dart';
+import '../support/viewports.dart';
 import 'mcp_service_test.dart' show Memory;
 
 void main() {
+  setUpMobileViewport();
   final service = McpService.instance;
   setUp(() async => service.load(Memory()));
 
@@ -18,21 +21,8 @@ void main() {
     Widget home, {
     bool dark = false,
   }) async {
-    tester.view.physicalSize = const Size(360, 720);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: design(dark: dark),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(1.3)),
-          child: child!,
-        ),
-        home: home,
-      ),
-    );
+    tester.useAccessibility(scale: 1.3);
+    await tester.pumpWidget(TestPage(dark: dark, home: home));
     await tester.pumpAndSettle();
   }
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:luma_agent/services/agent/interactive_tools.dart';
@@ -8,17 +9,17 @@ import 'package:luma_agent/features/chat/widgets/result_card.dart';
 import 'package:luma_agent/features/chat/widgets/exchange.dart';
 import 'package:luma_agent/data.dart';
 
+import '../support/test_page.dart';
+import '../support/viewports.dart';
+
 void main() {
-  Widget frame(Widget body, {bool dark = false}) => MaterialApp(
-    theme: dark ? ThemeData.dark() : ThemeData.light(),
-    home: Scaffold(
-      body: MediaQuery(
-        data: MediaQueryData(textScaler: TextScaler.linear(1.3)),
-        child: SizedBox(width: 320, height: 460, child: body),
-      ),
-    ),
+  setUpMobileViewport();
+  Widget frame(Widget body, {bool dark = false}) => TestPage(
+    dark: dark,
+    home: Scaffold(body: SizedBox(width: 320, height: 460, child: body)),
   );
   testWidgets('窄屏多题、推荐不默认选中、自由输入、多选及跳过', (w) async {
+    w.useAccessibility(scale: 1.3);
     final prompt = UserPrompt([
       const Question('格式', ['表格', '清单'], false, true),
       const Question('重点', ['预算', '距离'], true, false),
@@ -51,6 +52,7 @@ void main() {
     expect(await skipped.response, '{"skipped":true}');
   });
   testWidgets('结果卡片在窄屏可排序、显示全零图表和时间线', (w) async {
+    w.useAccessibility(scale: 1.3);
     for (final kind in ['table', 'chart', 'timeline']) {
       final data = ResultData.parse({
         'title': '行程',
@@ -89,6 +91,7 @@ void main() {
     }
   });
   testWidgets('清单勾选在回答中保存，工具状态展示耗时和待回答', (w) async {
+    w.useAccessibility(scale: 1.3);
     final turn = Turn('行程', 'demo')..answer = '好了';
     turn.tools.addAll([
       {

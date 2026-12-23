@@ -12,6 +12,7 @@ import unittest
 from urllib.parse import quote
 from unittest.mock import patch
 
+import downloads
 import publish
 
 
@@ -19,14 +20,15 @@ REPO = "example/Luma"
 SHA = "a" * 40
 TAG = "v1.4.0+123"
 CHECKS = "SHA256SUMS.txt"
-APK = "Luma-Android-arm64-v8a.apk"
+APK = "Luma-v1.4.0-build123-Android-arm64-v8a.apk"
 RELEASES = f"repos/{REPO}/releases"
-PACKAGES = {
-    APK, "Luma-Android-armeabi-v7a.apk", "Luma-Android-x86_64.apk",
+BASE_NAMES = {
+    "Luma-Android-arm64-v8a.apk", "Luma-Android-armeabi-v7a.apk", "Luma-Android-x86_64.apk",
     "Luma-macOS-arm64.dmg", "Luma-macOS-x64.dmg",
     *(f"Luma-Windows-{arch}-{kind}" for arch in ("arm64", "x64") for kind in ("setup.exe", "portable.zip")),
     *(f"Luma-Linux-{arch}.{ext}" for arch in ("arm64", "x64") for ext in ("AppImage", "deb", "rpm")),
 }
+PACKAGES = {name.replace("Luma-", "Luma-v1.4.0-build123-") for name in BASE_NAMES}
 
 
 class ReleaseNotesTest(unittest.TestCase):
@@ -35,25 +37,20 @@ class ReleaseNotesTest(unittest.TestCase):
         Path("CHANGELOG.md").write_text(
             "# 版本记录\n\n## 未发布\n\n- Claude 和 Gemini 支持附件。\n\n## v2.0.0+121\n\n- 旧版。\n", encoding="utf-8")
 
-    def test_readme_and_release_have_the_same_four_stacks_of_badges(self):
+    def test_only_release_has_download_guidance(self):
         readme = Path(__file__).resolve().parents[2].joinpath("README.md").read_text(encoding="utf-8")
-        notes = publish.release_notes(REPO, "v2.0.0+123", SHA, "Luma 2", "2.0.0")
-        self.assertIn("| 平台 | 下载 |", readme)
+        self.assertNotRegex(readme, r"(?i)下载|download|/releases|SHA-256")
+        notes = publish.release_notes(REPO, TAG, SHA, "Luma 1", "1.4.0")
         self.assertIn("| 平台 | 下载 |", notes)
-        for text, prefix, images in (
-            (readme, "latest/download", ""),
-            (notes, "download/v2.0.0%2B123", f"https://raw.githubusercontent.com/{REPO}/{SHA}/"),
-        ):
-            for system, count in (("Android", 3), ("Windows", 4), ("macOS", 2), ("Linux", 6)):
-                rows = [line for line in text.splitlines() if line.startswith(f"| {system} |")]
-                self.assertEqual(len(rows), 1)
-                self.assertEqual(rows[0].count("<br>"), count - 1)
-                pairs = re.findall(r"\[!\[[^\]]+\]\(([^)]+)\)\]\([^)]+/releases/" +
-                                   re.escape(prefix) + r"/([^)]+)\)", rows[0])
-                self.assertCountEqual([name for _, name in pairs],
-                                      [name for name in PACKAGES if name.startswith(f"Luma-{system}-")])
-                for image, name in pairs:
-                    self.assertEqual(image, images + "screenshots/download/" + name + ".svg")
+        self.assertIn("x64 安装版", notes)
+        for system, count in (("Android", 3), ("Windows", 4), ("macOS", 2), ("Linux", 6)):
+            rows = [line for line in notes.splitlines() if line.startswith(f"| {system} |")]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0].count("<br>"), count - 1)
+        for name in BASE_NAMES:
+            image = f"https://raw.githubusercontent.com/{REPO}/{SHA}/screenshots/download/{name}.svg"
+            asset = name.replace("Luma-", "Luma-v1.4.0-build123-")
+            self.assertIn(f"]({image})](https://github.com/{REPO}/releases/download/{quote(TAG)}/{asset})", notes)
 
     def test_upgrade_notice_and_complete_downloads_for_v2(self):
         notes = publish.release_notes(REPO, "v2.0.0+123", SHA, "Luma 2", "2.0.0")
@@ -61,7 +58,8 @@ class ReleaseNotesTest(unittest.TestCase):
             self.assertIn(topic, notes)
         self.assertNotIn("1.3.0", notes)
         urls = re.findall(r"/releases/download/v2\.0\.0%2B123/([^)]+)\)", notes)
-        self.assertCountEqual(urls, PACKAGES | {CHECKS})
+        expected = {name.replace("1.4.0", "2.0.0") for name in PACKAGES}
+        self.assertCountEqual(urls, expected | {CHECKS})
 
 
 class PublishTest(unittest.TestCase):
@@ -76,8 +74,9 @@ class PublishTest(unittest.TestCase):
             "# 版本记录\n\n## 未发布\n\n- 窄屏可以预览对话。\n\n## v1.4.0+122\n\n- 上次的功能。\n", encoding="utf-8")
         self.dist = Path("dist")
         self.dist.mkdir()
-        for name in PACKAGES:
+        for name in BASE_NAMES:
             (self.dist / name).write_bytes(name.encode().ljust(1_000_000, b"."))
+        downloads.version_packages(self.dist)
         self.enterContext(patch.object(subprocess, "check_output", self.gh))
         self.enterContext(patch("builtins.print"))
         self.master = SHA
@@ -129,12 +128,14 @@ class PublishTest(unittest.TestCase):
             self.title = next(arg[5:] for arg in args if arg.startswith("name="))
             self.assertIsNone(self.release)
             self.assertIn("draft=true", args)
+            self.assertIn("prerelease=false", args)
             self.assertIn(f"tag_name={TAG}", args)
             self.assertIn(f"target_commitish={SHA}", args)
             self.release = {"id": 7, "tag_name": TAG, "target_commitish": SHA, "draft": True,
                             "prerelease": "prerelease=true" in args, "html_url": "public", "assets": []}
         elif path == f"{RELEASES}/7" and method == "PATCH":
             self.assertIn("draft=false", args)
+            self.assertIn("prerelease=false", args)
             self.assertTrue(self.release["draft"])
             self.latest = next(arg.split("=")[1] for arg in args if arg.startswith("make_latest="))
             self.release["draft"] = False
@@ -163,13 +164,17 @@ class PublishTest(unittest.TestCase):
             self.fail(command)
         return json.dumps(self.release)
 
-    def test_unstable_release_keeps_latest_and_allows_retry(self):
+    def test_unstable_release_is_latest_and_allows_retry(self):
         Path("pubspec.yaml").write_text("version: 0.2.2+110\n")
+        for path in self.dist.iterdir():
+            path.rename(path.with_name(path.name.replace("1.4.0", "0.2.2")))
         with patch(f"{__name__}.TAG", "v0.2.2+123"):
             publish.main()
-            self.assertTrue(self.release["prerelease"])
-            self.assertEqual(self.latest, "false")
-            self.assertIn("未稳定", self.notes)
+            self.assertFalse(self.release["prerelease"])
+            self.assertEqual(self.latest, "true")
+            self.assertIn("未稳定版本", self.title)
+            self.assertIn("未稳定版本", self.notes)
+            self.assertNotRegex(self.notes, "测试版|预发布")
             self.assertIn("v2", self.notes)
             publish.main()
 
@@ -180,6 +185,7 @@ class PublishTest(unittest.TestCase):
         self.assertNotIn("Astra", self.notes)
         self.assertIn("本次更新", self.notes)
         self.assertIn("构建", self.title)
+        self.assertIn("主版本", self.title)
 
     def test_archive_after_publication_and_retry_after_interrupted_writeback(self):
         self.block_archive = True
@@ -242,11 +248,27 @@ class PublishTest(unittest.TestCase):
             publish.main()
         self.assertFalse(self.writes)
 
+    def test_rejects_package_from_another_build(self):
+        (self.dist / APK).rename(self.dist / APK.replace("build123", "build122"))
+        with self.assertRaisesRegex(RuntimeError, "Unexpected assets"):
+            publish.main()
+        self.assertFalse(self.writes)
+
     def test_invalid_version_cannot_create_release(self):
         Path("pubspec.yaml").write_text("version: 1.4.0+invalid\n")
         with self.assertRaisesRegex(RuntimeError, "version"):
             publish.main()
         self.assertFalse(self.writes)
+
+    def test_unexpected_prerelease_flag_blocks_publication(self):
+        def change_flag(release):
+            release["prerelease"] = True
+
+        self.before_verify = change_flag
+        with self.assertRaisesRegex(RuntimeError, "conflicting target or status"):
+            publish.main()
+        self.assertTrue(self.release["draft"])
+        self.assertIsNone(self.latest)
 
     def test_incomplete_public_release_must_fail_without_edits(self):
         self.tag_sha = SHA

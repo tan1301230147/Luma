@@ -4,15 +4,15 @@ import 'package:luma_agent/reply.dart';
 import 'package:luma_agent/shared/markdown/view.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/test_page.dart';
+import '../support/viewports.dart';
+
 void main() {
+  setUpMobileViewport();
   testWidgets('窄屏多行长文跳转后标题保持在视口，行距重排不丢位置', (w) async {
-    w.view.devicePixelRatio = 1;
-    w.view.physicalSize = const Size(320, 640);
-    addTearDown(w.view.resetPhysicalSize);
-    addTearDown(w.view.resetDevicePixelRatio);
     final paragraph = '${'这是用于重排的长段落。' * 6}\n\n';
     final source = '# 开篇\n\n${paragraph * 150}## 目标章节\n\n${paragraph * 80}';
-    await w.pumpWidget(MaterialApp(home: Reply(source, fullscreen: true)));
+    await w.pumpWidget(TestPage(home: Reply(source, fullscreen: true)));
     for (var i = 0; i < 80 && find.byTooltip('章节目录').evaluate().isEmpty; i++) {
       await w.pump(const Duration(milliseconds: 40));
       await w.runAsync(
@@ -50,7 +50,7 @@ void main() {
     final code = List.generate(100, (i) => 'line$i').join('\n');
     final source = '$text\n\n```text\n$code\n```';
     await w.pumpWidget(
-      MaterialApp(
+      TestPage(
         home: Scaffold(
           body: SingleChildScrollView(
             child: MarkdownView(root: Node.tree(parseMessage((source, true)))),
@@ -73,7 +73,7 @@ void main() {
 
   testWidgets('流式追加后稳定的普通段落、列表与引用复用显示组件', (w) async {
     Future<void> show(String tail) => w.pumpWidget(
-      MaterialApp(
+      TestPage(
         home: Scaffold(
           body: MarkdownView(
             streaming: true,
@@ -109,7 +109,7 @@ void main() {
         _ => '```text\n${List.generate(500, (i) => '条目$i').join('\n')}\n```',
       };
       await w.pumpWidget(
-        MaterialApp(
+        TestPage(
           home: Scaffold(
             body: SingleChildScrollView(
               controller: scroll,
@@ -127,7 +127,10 @@ void main() {
       scroll.jumpTo(scroll.position.maxScrollExtent);
       await w.pumpAndSettle();
       expect(row(499), findsWidgets);
-      expect(w.getTopLeft(row(499).first).dy, lessThan(600));
+      expect(
+        w.getTopLeft(row(499).first).dy,
+        inInclusiveRange(0, scroll.position.viewportDimension),
+      );
       expect(row(0), findsNothing);
       expect(w.takeException(), isNull);
     });

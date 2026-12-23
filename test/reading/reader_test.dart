@@ -5,13 +5,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:luma_agent/reply.dart';
 import 'package:luma_agent/follow_chat.dart';
 import 'package:luma_agent/shared/markdown/view.dart';
-import 'package:luma_agent/style.dart';
+
+import '../support/test_page.dart';
+import '../support/viewports.dart';
 
 void main() {
+  setUpMobileViewport();
   testWidgets('聊天上翻后目录固定在视口并可跳转', (w) async {
     final text = '# 第一章\n\n${'段落\n\n' * 50}## 第二章\n\n${'结尾\n\n' * 50}';
     await w.pumpWidget(
-      MaterialApp(
+      TestPage(
         home: Scaffold(
           body: FollowChat(
             (c) => ListView(controller: c, children: [Reply(text)]),
@@ -27,7 +30,10 @@ void main() {
       await w.pump(const Duration(milliseconds: 20));
     }
     // Leave the final two-line usage footer unobstructed.
-    expect(w.getBottomRight(toc).dy, lessThanOrEqualTo(600 - 72));
+    expect(
+      w.getBottomRight(toc).dy,
+      lessThanOrEqualTo(Viewports.mobile.height - 72),
+    );
     await w.drag(find.byType(ListView), const Offset(0, 320));
     await w.pumpAndSettle();
     expect(toc.hitTestable(), findsOneWidget);
@@ -63,7 +69,7 @@ void main() {
   ) async {
     final root = Node.tree(parseMessage(('[出处](https://example.org/a)', true)));
     await w.pumpWidget(
-      MaterialApp(
+      TestPage(
         home: Scaffold(body: MarkdownView(root: root)),
       ),
     );
@@ -81,7 +87,7 @@ void main() {
   ) async {
     String? selection;
     await w.pumpWidget(
-      MaterialApp(
+      TestPage(
         home: Scaffold(
           body: Center(
             child: MarkdownView(
@@ -106,7 +112,7 @@ void main() {
     String? quote;
     final root = Node.tree(parseMessage(('|项目|\n|---|\n|Luma|', true)));
     await w.pumpWidget(
-      MaterialApp(
+      TestPage(
         home: Scaffold(
           body: MarkdownView(root: root, onQuote: (v) => quote = v),
         ),
@@ -124,14 +130,11 @@ void main() {
   });
 
   for (final (size, dark, scale) in [
-    (const Size(320, 700), false, 1.0),
-    (const Size(812, 375), true, 1.8),
+    (Viewports.mobile, false, 1.0),
+    (Viewports.desktop, true, 1.8),
   ]) {
     testWidgets('code wrap, full-screen table, math and TSV $size', (w) async {
-      w.view.devicePixelRatio = 1;
-      w.view.physicalSize = size;
-      addTearDown(w.view.resetPhysicalSize);
-      addTearDown(w.view.resetDevicePixelRatio);
+      w.useViewport(size);
       String? copied;
       final messenger = w.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -157,18 +160,13 @@ const word = "a long, single line of code that would not fit on the mobile scree
           true,
         )),
       );
+      w.useAccessibility(scale: scale, disableAnimations: true);
       await w.pumpWidget(
-        MaterialApp(
-          theme: design(dark: dark),
-          home: MediaQuery(
-            data: MediaQueryData(
-              size: size,
-              textScaler: TextScaler.linear(scale),
-              disableAnimations: true,
-            ),
-            child: Scaffold(
-              body: SingleChildScrollView(child: MarkdownView(root: root)),
-            ),
+        TestPage(
+          dark: dark,
+
+          home: Scaffold(
+            body: SingleChildScrollView(child: MarkdownView(root: root)),
           ),
         ),
       );
@@ -184,7 +182,7 @@ const word = "a long, single line of code that would not fit on the mobile scree
       await tap('全屏查看表格');
       await tap('复制为 TSV');
       expect(copied, '项目\t数量\t备注\n苹果\t3\t洗净');
-      await w.pageBack();
+      await w.tap(find.byTooltip('返回').hitTestable());
       await w.pumpAndSettle();
       await tap('全屏查看代码');
       await tap('自动换行');
@@ -201,7 +199,7 @@ const word = "a long, single line of code that would not fit on the mobile scree
     double? lineHeight;
     final content = '# 第一章\n\n${'段落\n\n' * 38}## 第二章\n\n${'结尾\n\n' * 42}';
     await w.pumpWidget(
-      MaterialApp(
+      TestPage(
         home: Reply(
           content,
           fullscreen: true,
@@ -216,7 +214,7 @@ const word = "a long, single line of code that would not fit on the mobile scree
       await w.pump(const Duration(milliseconds: 20));
     }
     final chapter = find.text('第二章');
-    expect(w.getTopLeft(chapter).dy, greaterThan(600));
+    expect(w.getTopLeft(chapter).dy, greaterThan(Viewports.mobile.height));
     await w.tap(find.byTooltip('章节目录'));
     await w.pumpAndSettle();
     await w.tap(find.descendant(of: find.byType(ListTile), matching: chapter));
@@ -232,14 +230,10 @@ const word = "a long, single line of code that would not fit on the mobile scree
   testWidgets('long destinations remain fully inspectable and cancellable', (
     w,
   ) async {
-    w.view.devicePixelRatio = 1;
-    w.view.physicalSize = const Size(320, 580);
-    addTearDown(w.view.resetPhysicalSize);
-    addTearDown(w.view.resetDevicePixelRatio);
     final href = 'https://example.org/${'ab' * 250}';
     final root = Node.tree(parseMessage(('[出处]($href)', true)));
     await w.pumpWidget(
-      MaterialApp(
+      TestPage(
         home: Scaffold(body: MarkdownView(root: root)),
       ),
     );

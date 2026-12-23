@@ -2,8 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:luma_agent/shared/markdown/document.dart';
 import 'package:luma_agent/shared/markdown/view.dart';
+import '../support/viewports.dart';
 
 void main() {
+  setUpMobileViewport();
   testWidgets(
     'Streaming preserves prior glyphs, gradients new text and respects reduced motion',
     (t) async {

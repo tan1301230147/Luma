@@ -39,7 +39,7 @@ def release_notes(repo, tag, commit, title, version):
     base = f"https://github.com/{repo}/releases/download/{quote(tag)}/"
     lines = [f"## {title}", "", "### 本次更新", "", changelog.changes(), ""]
     if version.startswith("0."):
-        lines.append("**未稳定测试版**　沿用 2.x 的 `v2` 数据目录。版本号已重新编号，部分系统可能视为降级，安装前请先备份数据。")
+        lines.append("**升级提示**　沿用 2.x 的 `v2` 数据目录。版本号已重新编号，部分系统可能视为降级，安装前请先备份数据。")
     elif version.startswith("2."):
         lines.extend([
             "**从 1.x 升级前请先备份重要资料。** Luma 2 使用独立的 `v2` 数据目录，保留旧文件，不迁移历史会话。",
@@ -47,7 +47,12 @@ def release_notes(repo, tag, commit, title, version):
         ])
     else:
         lines.append("**升级提示**　请先备份重要资料，勿分享含 API Key 的明文配置文件。")
-    lines.extend(["", "### 下载", "", downloads.table(repo, tag, commit)])
+    lines.extend([
+        "", "### 下载", "",
+        "多数 Android 手机和平板选 **ARMv8**。使用 Intel 或 AMD 处理器的 Windows 电脑选 **x64 安装版**。",
+        "请使用本页的 SHA-256 校验清单核对下载的文件。", "",
+        downloads.table(repo, tag, commit),
+    ])
     lines.extend(["", f"[SHA-256 校验清单]({base}{CHECKS})", "",
                   "Android 使用项目发布签名。Windows 未做代码签名，macOS 使用临时签名，未做 Apple 公证。",
                   "", f"[对应源码及构建脚本](https://github.com/{repo}/archive/{commit}.zip) · "
@@ -61,8 +66,8 @@ def manifest(packages):
     return "".join(f"{digest}  {name}\n" for name, (_, digest) in sorted(packages.items())).encode()
 
 
-def prepare_assets(dist):
-    names = {name for name, *_ in downloads.packages()}
+def prepare_assets(dist, tag):
+    names = {downloads.asset_name(name, tag) for name, *_ in downloads.packages()}
     actual = {path.name for path in dist.iterdir()} - {CHECKS}
     if len(names) != 15 or actual != names:
         raise RuntimeError(f"Unexpected assets: {actual ^ names}")
@@ -115,7 +120,7 @@ def verify_assets(release, expected, already_public=False):
 
 def validate_release(release, tag, commit, draft):
     if (release["tag_name"] != tag or release["target_commitish"] != commit
-            or release["draft"] is not draft or release["prerelease"] != tag.startswith("v0.")):
+            or release["draft"] is not draft or release["prerelease"] is not False):
         raise RuntimeError(f"Release {tag} has a conflicting target or status")
 
 
@@ -161,18 +166,12 @@ def main():
         raise RuntimeError("Only a push or manual run on master can publish")
     repo = os.environ["GITHUB_REPOSITORY"]
     commit = os.environ["GITHUB_SHA"]
-    pubspec = Path("pubspec.yaml").read_text(encoding="utf-8")
-    versions = re.findall(r"^version: +([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+ *$", pubspec, re.M)
-    if len(versions) != 1:
-        raise RuntimeError("Expected one version: major.minor.patch+build in pubspec.yaml")
-    version = versions[0]
-    number = 100 + int(os.environ["GITHUB_RUN_NUMBER"])
+    version, number = downloads.release_version()
     tag = f"v{version}+{number}"
-    unstable = version.startswith("0.")
-    channel = f"prerelease={str(unstable).lower()}"
-    title = f"Luma {version} · 构建 {number}"
+    category = "未稳定版本" if version.startswith("0.") else "主版本"
+    title = f"Luma {version} · {category} · 构建 {number}"
     dist = Path("dist")
-    expected = prepare_assets(dist)
+    expected = prepare_assets(dist, tag)
     archive = changelog.archive(tag)
     endpoint = f"repos/{repo}/releases"
     pages = api(f"{endpoint}?per_page=100", "--paginate", "--slurp")
@@ -190,7 +189,7 @@ def main():
             return
     notes = release_notes(repo, tag, commit, title, version)
     if not matches:
-        release = api(endpoint, "-X", "POST", "-F", "draft=true", "-F", channel, "-f", f"tag_name={tag}",
+        release = api(endpoint, "-X", "POST", "-F", "draft=true", "-F", "prerelease=false", "-f", f"tag_name={tag}",
                       "-f", f"target_commitish={commit}", "-f", f"name={title}", "-f", f"body={notes}")
     validate_release(release, tag, commit, True)
     upload_draft(repo, release, expected, dist)
@@ -199,9 +198,9 @@ def main():
     validate_release(draft, tag, commit, True)
     verify_assets(draft, expected)
     check_tag(repo, tag, commit)
-    latest = not unstable and api(f"repos/{repo}/commits/master")["sha"] == commit
-    result = api(target, "-X", "PATCH", "-F", "draft=false", "-F", channel, "-f", f"make_latest={str(latest).lower()}",
-                 "-f", f"name={title}", "-f", f"body={notes}")
+    latest = api(f"repos/{repo}/commits/master")["sha"] == commit
+    result = api(target, "-X", "PATCH", "-F", "draft=false", "-F", "prerelease=false",
+                 "-f", f"make_latest={str(latest).lower()}", "-f", f"name={title}", "-f", f"body={notes}")
     validate_release(result, tag, commit, False)
     check_tag(repo, tag, commit, required=True)
     verify_assets(result, expected)

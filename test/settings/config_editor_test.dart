@@ -6,6 +6,9 @@ import 'package:luma_agent/data.dart';
 import 'package:luma_agent/features/settings/config_document.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/test_page.dart';
+import '../support/viewports.dart';
+
 class _SettingsVault extends Vault {
   bool badPrevious = false;
   final values = <String, dynamic>{
@@ -27,6 +30,7 @@ class _SettingsVault extends Vault {
 }
 
 void main() {
+  setUpMobileViewport();
   test(
     'A semantic error navigates to the right provider, despite repeated paths in strings',
     () {
@@ -55,20 +59,12 @@ void main() {
   testWidgets(
     'A private draft is concealed in the app switcher and remains editable',
     (w) async {
-      w.view.devicePixelRatio = 1;
-      w.view.physicalSize = const Size(844, 390);
-      addTearDown(w.view.resetPhysicalSize);
-      addTearDown(w.view.resetDevicePixelRatio);
+      w.useViewport(Viewports.desktop);
       addTearDown(w.view.resetViewInsets);
       final book = Book([const Gateway(key: 'sample-key')]);
+      w.useAccessibility(scale: 1.7);
       await w.pumpWidget(
-        MaterialApp(
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.7)),
-            child: child!,
-          ),
+        TestPage(
           home: ConfigPage(
             () => book,
             (_) async {},
@@ -115,7 +111,7 @@ void main() {
       vault.values['config_previous'] = prior;
       var attempt = 0;
       await w.pumpWidget(
-        MaterialApp(
+        TestPage(
           home: ConfigPage(
             () => book,
             (next) async {

@@ -1,31 +1,16 @@
-import 'package:luma_agent/style.dart';
 import 'dart:convert';
+
+import 'package:luma_agent/style.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/main.dart';
 
-class Memory extends Vault {
-  @override
-  Future<List> loadRows() async => [];
-  final values = <String, dynamic>{};
-  @override
-  Future<void> save(String name, Object data) async {
-    values[name] = jsonDecode(jsonEncode(data));
-  }
-
-  @override
-  Future<void> migrateProfiles(Json config, Json assistants) async {
-    values.addAll(
-      jsonDecode(jsonEncode({'gateway': config, 'assistants': assistants})),
-    );
-  }
-
-  @override
-  Future<dynamic> read(String name) async => values[name];
-}
+import 'support/fixtures.dart' show Memory;
+import 'support/viewports.dart';
 
 void main() {
+  setUpMobileViewport();
   testWidgets('Editing menus are Chinese on an English device', (tester) async {
     await tester.pumpWidget(Luma(Memory()));
     await tester.pumpAndSettle();
@@ -74,9 +59,6 @@ void main() {
   testWidgets('Set up, browse local conversations, search and remove', (
     w,
   ) async {
-    w.view.devicePixelRatio = 1;
-    w.view.physicalSize = const Size(420, 820);
-    addTearDown(w.view.reset);
     final v = Memory();
     final t = Thread('https://api.openai.com/v1')
       ..turns.add(Turn('first', 'demo')..answer = 'response');

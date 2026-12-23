@@ -7,8 +7,9 @@ import 'package:luma_agent/main.dart';
 import 'package:luma_agent/reply.dart' show Reply;
 import 'package:material_ui/material_ui.dart';
 
-import '../chat/session_test.dart' show Memory, g;
+import '../support/fixtures.dart' show Memory, g;
 import 'input_replay.dart';
+import '../support/viewports.dart';
 
 final _field = find.byType(TextField);
 ChatController _chat(WidgetTester tester) => ProviderScope.containerOf(
@@ -16,9 +17,7 @@ ChatController _chat(WidgetTester tester) => ProviderScope.containerOf(
 ).read(chatProvider.notifier);
 
 Future<void> _start(WidgetTester tester) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(1200, 800);
-  addTearDown(tester.view.reset);
+  tester.useViewport(Viewports.desktop);
   final vault = Memory();
   await vault.save('gateway', Book([g]).toJson());
   final thread = Thread(g.url)..turns.add(Turn('已有问题', 'm')..answer = '已有回答');
@@ -42,15 +41,16 @@ class _HistoryThread extends Thread {
 }
 
 void main() {
+  setUpMobileViewport();
   testWidgets('抽屉和常驻会话栏滚动时，用量统计固定在设置上方', (w) async {
     await _start(w);
     final chat = _chat(w);
     chat.all.addAll(List.generate(32, _HistoryThread.new));
     chat.refresh();
-    for (final width in [375.0, 1200.0]) {
-      w.view.physicalSize = Size(width, 720);
+    for (final size in Viewports.all) {
+      w.useViewport(size);
       await w.pumpAndSettle();
-      if (width < 720) {
+      if (size == Viewports.mobile) {
         await w.tap(find.byTooltip('菜单'));
         await w.pumpAndSettle();
       }
@@ -111,7 +111,7 @@ void main() {
   testWidgets('连续分片复用两千条历史的排序，置顶与归档后仍重新分组', (w) async {
     final replay = InputReplay(w);
     await replay.start();
-    w.view.physicalSize = const Size(1200, 800);
+    w.useViewport(Viewports.desktop);
     final chat = _chat(w);
     final history = List.generate(2000, _HistoryThread.new);
     chat.all.addAll(history);

@@ -48,7 +48,8 @@ class ReplyUsage extends StatelessWidget {
           onDetails: () => panel<void>(
             context,
             _ReplyPanel(rows, onTrace),
-            maxHeightFactor: .9,
+            maxHeightFactor: .96,
+            fitContent: true,
           ),
           style: context.small.copyWith(
             fontSize: 13,
@@ -83,16 +84,17 @@ class _ReplyPanelState extends State<_ReplyPanel> {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const SizedBox(height: 24),
         Text(
           '本次回答用量',
           textAlign: TextAlign.center,
           style: context.strong.copyWith(fontSize: 17),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 22),
         _Overview(rows, totals),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         _TokenBreakdown(rows, totals, expanded),
-        Divider(height: 14, color: context.line),
+        Divider(height: expanded ? 14 : 22, color: context.line),
         Semantics(
           expanded: expanded,
           child: LumaRow(
@@ -120,12 +122,16 @@ class _ReplyPanelState extends State<_ReplyPanel> {
               arrow(ActionGlyph.next),
             ],
           ),
-          onTap: () => panel<void>(context, _Requests(rows, widget.onTrace)),
+          onTap: () => panel<void>(
+            context,
+            _Requests(rows, widget.onTrace),
+            fitContent: true,
+          ),
         ),
       ],
     );
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       child: MediaQuery.disableAnimationsOf(context)
           ? content
           : AnimatedSize(
@@ -146,6 +152,26 @@ String _duration(int? value) => switch (value) {
 
 const _figures = [FontFeature.tabularFigures()];
 
+// Keep units in the text and accessibility label without giving them the
+// same visual weight as the quantity.
+Widget _quantity(String value, TextStyle style, {TextAlign? align}) {
+  final unit = value.indexOf(' Tokens');
+  if (unit < 0) return Text(value, style: style, textAlign: align);
+  return Text.rich(
+    TextSpan(
+      text: value.substring(0, unit),
+      children: [
+        TextSpan(
+          text: value.substring(unit),
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
+        ),
+      ],
+    ),
+    style: style,
+    textAlign: align,
+  );
+}
+
 class _Overview extends StatelessWidget {
   final List<RecordRow> rows;
   final Totals totals;
@@ -162,11 +188,11 @@ class _Overview extends StatelessWidget {
         : t.reported == 0
         ? '预估费用'
         : '合计费用（含估算）';
-    final first = rows.singleOrNull?.firstToken;
+    // Rows are in request order. Follow-up calls do not restart the user's wait.
+    final first = rows.first.firstToken;
     final metrics = [
       ('总用时', _duration(t.duration)),
-      if (rows.length == 1)
-        ('首字等待', first == null ? '— s' : '${first / 1000} s'),
+      ('首字等待', first == null ? '— s' : '${first / 1000} s'),
       ('输出速度', "${replySpeed(rows)?.toStringAsFixed(1) ?? '—'} Tokens/s"),
     ];
     final number = context.strong.copyWith(fontFeatures: _figures);
@@ -175,10 +201,10 @@ class _Overview extends StatelessWidget {
       children: [
         Text(label, style: context.small.copyWith(fontSize: 14)),
         const SizedBox(height: 3),
-        Text(
+        _quantity(
           value,
-          style: number.copyWith(
-            fontSize: cost ? 27 : 23,
+          number.copyWith(
+            fontSize: 29,
             color: cost ? context.accent : context.ink,
           ),
         ),
@@ -187,21 +213,25 @@ class _Overview extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 10,
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            headline(
-              '总用量${partial(t.known)}',
-              tokenCount(t.known == 0 ? null : t.tokens),
-            ),
-            headline(
-              '$fee · USD',
-              '${exactAmount(t.breakdown.total)}${partial(t.priced)}',
-              cost: true,
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, box) => Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(minWidth: box.maxWidth * .42),
+                child: headline(
+                  '总用量${partial(t.known)}',
+                  tokenCount(t.known == 0 ? null : t.tokens),
+                ),
+              ),
+              headline(
+                '$fee · USD',
+                '${exactAmount(t.breakdown.total)}${partial(t.priced)}',
+                cost: true,
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 14),
         Container(
@@ -243,21 +273,23 @@ class _Overview extends StatelessWidget {
                 );
               }
               return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final (name, value) in metrics) ...[
                     if (name != '总用时')
-                      Container(width: 1, height: 32, color: context.line),
+                      Container(
+                        margin: const EdgeInsets.only(top: 7),
+                        width: 1,
+                        height: 32,
+                        color: context.line,
+                      ),
                     Expanded(
-                      flex: name == '输出速度' ? 14 : 10,
+                      flex: name == '输出速度' ? 13 : 10,
                       child: Column(
                         children: [
                           Text(name, style: context.small),
                           const SizedBox(height: 4),
-                          Text(
-                            value,
-                            style: style,
-                            textAlign: TextAlign.center,
-                          ),
+                          _quantity(value, style, align: TextAlign.center),
                         ],
                       ),
                     ),
@@ -291,7 +323,7 @@ class _TokenBreakdown extends StatelessWidget {
           : '${tokenCount(counts.reduce((a, b) => a + b))}${partial(counts.length)}';
       final name = part.title.replaceFirst('金额', '');
       final style = context.strong.copyWith(
-        fontSize: nested ? 15 : 16,
+        fontSize: nested ? 15 : 17,
         fontWeight: nested ? FontWeight.w400 : FontWeight.w600,
         fontFeatures: _figures,
       );
@@ -309,11 +341,7 @@ class _TokenBreakdown extends StatelessWidget {
                   padding: EdgeInsets.only(left: nested ? 12 : 0),
                   child: Text(name, style: style),
                 );
-                final quantity = Text(
-                  count,
-                  style: style,
-                  textAlign: TextAlign.end,
-                );
+                final quantity = _quantity(count, style, align: TextAlign.end);
                 final money = Text(
                   price,
                   style: style,
@@ -340,7 +368,7 @@ class _TokenBreakdown extends StatelessWidget {
                     label,
                     const SizedBox(width: 4),
                     Expanded(child: quantity),
-                    SizedBox(width: constraints.maxWidth * .38, child: money),
+                    SizedBox(width: constraints.maxWidth * .44, child: money),
                   ],
                 );
               },
@@ -391,7 +419,7 @@ class _TokenBreakdown extends StatelessWidget {
                     child: Text('用量', textAlign: TextAlign.end, style: small),
                   ),
                   SizedBox(
-                    width: constraints.maxWidth * .38,
+                    width: constraints.maxWidth * .44,
                     child: Text('费用', textAlign: TextAlign.end, style: small),
                   ),
                 ] else
@@ -408,7 +436,7 @@ class _TokenBreakdown extends StatelessWidget {
         ),
         Divider(height: 12, color: context.line),
         line(CostPart.allInput),
-        if (tools != null)
+        if (expanded && tools != null)
           note(
             '工具定义 ${tokenCount(tools)} · 其他输入 ${tokenCount(totals.input - tools)}',
           ),
@@ -421,16 +449,19 @@ class _TokenBreakdown extends StatelessWidget {
           if (rows.any((r) => r.data['write'] != null))
             line(CostPart.write, nested: true),
         ],
-        Divider(height: 14, color: context.line),
+        Divider(height: expanded ? 14 : 22, color: context.line),
         line(CostPart.output),
         if (reasoning != null)
           note(
             '推理 ${tokenCount(reasoning)} · 其他输出 ${tokenCount(totals.output - reasoning)}',
           ),
+        if (expanded) Divider(height: 14, color: context.line),
         if (expanded && request?.generationMs != null)
           note('首字后用时 ${request!.generationMs! / 1000} s')
         else if (expanded && rows.length > 1 && replySpeed(rows) != null)
           note('速度按可计时请求的输出量和首字后的用时合计计算'),
+        if (expanded && rows.length > 1 && rows.first.firstToken == null)
+          note('首次请求未记录首字等待时间'),
         if (expanded && request != null && estimate != null)
           Padding(
             padding: const EdgeInsets.only(top: 10),
@@ -440,12 +471,12 @@ class _TokenBreakdown extends StatelessWidget {
               style: small,
             ),
           ),
-        if (totals.reported > 0 && hasRates)
+        if (expanded && totals.reported > 0 && hasRates)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text('总金额优先采用供应商实报，分项按单价估算。', style: context.small),
           ),
-        if (rows.length > 1) ...[
+        if (rows.length > 1 && (expanded || totals.priced < rows.length)) ...[
           if (expanded && rows.length <= 4 && totals.priced == rows.length)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -472,7 +503,7 @@ class _Requests extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView.builder(
     shrinkWrap: true,
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+    padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
     itemCount: rows.length + 1,
     itemBuilder: (context, index) {
       if (index == 0) {

@@ -1,6 +1,6 @@
 # Luma
 
-[下载安装](#下载) · [第一次对话](#第一次对话) · [English](#english)
+[第一次对话](#第一次对话) · [English](#english) · [版本记录](CHANGELOG.md)
 
 Luma 是一款在自己设备上运行的 AI 聊天助手，支持 Android、Windows、macOS 和 Linux。用自己的供应商账号提问、阅读文档、比较不同版本的回答。Rust 核心在本机处理上下文选择、请求调度、Markdown 解析、用量计算和文件读写。
 
@@ -8,26 +8,7 @@ Luma 是一款在自己设备上运行的 AI 聊天助手，支持 Android、Win
 
 ![在 Windows 上并排查看会话、Mermaid 路线图与 HTML 行程卡片](screenshots/workspace.png)
 
-截图和动图来自当前开发版的 Windows 隔离环境。问题、回答、凭据和用量均为演示数据。下载链接指向最新已发布版本，界面和功能可能有差异。
-
-## 下载
-
-**[下载未稳定测试版](https://github.com/tan1301230147/Luma/releases)**　从 `0.2.2` 起重新编号，沿用原 2.x 的 `v2` 数据目录。部分系统会将其视为降级，安装前请先备份。请使用同一预发布页面中的安装包和校验清单。
-
-`0.x` 表示未稳定。新增功能升第二位（如 `0.2.2 → 0.3.0`），可能包含破坏性 API 变更。修复和小改进升第三位（如 `0.2.2 → 0.2.3`），原则上保持兼容。进入 `1.x` 的时间由项目负责人决定。
-
-下表为最近的正式版下载。
-
-| 平台 | 下载 |
-| --- | --- |
-| Android | [![Android APK · ARMv8](screenshots/download/Luma-Android-arm64-v8a.apk.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Android-arm64-v8a.apk)<br>[![Android APK · ARMv7](screenshots/download/Luma-Android-armeabi-v7a.apk.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Android-armeabi-v7a.apk)<br>[![Android APK · x64](screenshots/download/Luma-Android-x86_64.apk.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Android-x86_64.apk) |
-| Windows | [![Windows 安装版 · x64](screenshots/download/Luma-Windows-x64-setup.exe.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Windows-x64-setup.exe)<br>[![Windows 便携版 · x64](screenshots/download/Luma-Windows-x64-portable.zip.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Windows-x64-portable.zip)<br>[![Windows 安装版 · ARM64](screenshots/download/Luma-Windows-arm64-setup.exe.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Windows-arm64-setup.exe)<br>[![Windows 便携版 · ARM64](screenshots/download/Luma-Windows-arm64-portable.zip.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Windows-arm64-portable.zip) |
-| macOS | [![macOS DMG · Apple 芯片](screenshots/download/Luma-macOS-arm64.dmg.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-macOS-arm64.dmg)<br>[![macOS DMG · Intel x64](screenshots/download/Luma-macOS-x64.dmg.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-macOS-x64.dmg) |
-| Linux | [![Linux AppImage · x64](screenshots/download/Luma-Linux-x64.AppImage.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Linux-x64.AppImage)<br>[![Linux DEB · x64](screenshots/download/Luma-Linux-x64.deb.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Linux-x64.deb)<br>[![Linux RPM · x64](screenshots/download/Luma-Linux-x64.rpm.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Linux-x64.rpm)<br>[![Linux AppImage · ARM64](screenshots/download/Luma-Linux-arm64.AppImage.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Linux-arm64.AppImage)<br>[![Linux DEB · ARM64](screenshots/download/Luma-Linux-arm64.deb.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Linux-arm64.deb)<br>[![Linux RPM · ARM64](screenshots/download/Luma-Linux-arm64.rpm.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Linux-arm64.rpm) |
-
-多数 Android 手机和平板选 **ARMv8**，Intel 或 AMD 处理器的 Windows 电脑选 **x64 安装版**。
-
-[版本记录](CHANGELOG.md) · [全部版本](https://github.com/tan1301230147/Luma/releases) · [SHA-256 校验清单](https://github.com/tan1301230147/Luma/releases/latest/download/SHA256SUMS.txt)
+截图和动图来自当前开发版的 Windows 隔离环境。问题、回答、凭据和用量均为演示数据。
 
 ## 第一次对话
 
@@ -70,10 +51,6 @@ Luma 是一款在自己设备上运行的 AI 聊天助手，支持 Android、Win
 ## English
 
 Luma is a personal chat app for **Android, Windows, macOS and Linux**. Its Rust core handles context selection, request scheduling, Markdown parsing, usage accounting and storage on your device. Flutter renders the interface. [AIMux](https://github.com/arcships/aimux) connects to your chosen model provider.
-
-Starting with 0.2.2, Luma uses 0.x for unstable builds and keeps the existing v2 data folder. Back up your data before installing. For test builds, use the packages and checksums on the same pre-release page.
-
-[Download a release](https://github.com/tan1301230147/Luma/releases) · [Stable release checksums](https://github.com/tan1301230147/Luma/releases/latest/download/SHA256SUMS.txt)
 
 1. Open provider setup on the welcome screen. Select a preset, check the destination and enter your own API key.
 2. For a custom provider, choose OpenAI (Chat Completions or Responses), Claude or Gemini, enter the base URL including its version path and choose or type a model ID. The loopback address in the demo is a local test fixture.

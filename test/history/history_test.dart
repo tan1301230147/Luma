@@ -1,11 +1,14 @@
 import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/file_vault.dart';
 import 'package:luma_agent/services/diagnostics/trace_store.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/history.dart';
-import 'package:luma_agent/style.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../support/test_page.dart';
+import '../support/viewports.dart';
 
 Thread conversation(String title) => Thread('https://example.org')
   ..turns.add(Turn(title, 'demo')..answer = '查找 FLUTTER 文档')
@@ -18,12 +21,11 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  setUpMobileViewport();
   testWidgets('折叠片段前的空行，保留字面符号和匹配内容', (tester) async {
     final t = conversation('前端');
     t.turns.first.answer = '内容\n\n\n\n[重要] 结论';
-    await tester.pumpWidget(
-      MaterialApp(theme: design(), home: History([t], (_) async => true)),
-    );
+    await tester.pumpWidget(TestPage(home: History([t], (_) async => true)));
     await tester.enterText(find.byType(TextField), '[重要]');
     await tester.pumpAndSettle();
     expect(
@@ -34,10 +36,7 @@ void main() {
 
   testWidgets('搜索展示命中轮次的原文，并突出区分匹配词', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        theme: design(),
-        home: History([conversation('前端')], (_) async => true),
-      ),
+      TestPage(home: History([conversation('前端')], (_) async => true)),
     );
     await tester.enterText(find.byType(TextField), 'flutter');
     await tester.pumpAndSettle();
@@ -54,8 +53,7 @@ void main() {
     final items = [conversation('甲'), conversation('乙'), conversation('丙')];
     final removed = <Thread>[];
     await tester.pumpWidget(
-      MaterialApp(
-        theme: design(),
+      TestPage(
         home: History(
           items,
           (batch) async {
@@ -97,8 +95,7 @@ void main() {
     final items = [matched, rest];
     List<Thread>? request;
     await tester.pumpWidget(
-      MaterialApp(
-        theme: design(),
+      TestPage(
         home: History(items, (targets) async {
           request = targets;
           return false;
@@ -127,8 +124,7 @@ void main() {
     Thread? opened;
     final jumps = <String>[];
     await tester.pumpWidget(
-      MaterialApp(
-        theme: design(),
+      TestPage(
         home: Builder(
           builder: (c) => Scaffold(
             body: TextButton(
@@ -169,8 +165,7 @@ void main() {
     final thread = conversation('前端')..turns.last.answer = '另一篇文档';
     String? jump;
     await tester.pumpWidget(
-      MaterialApp(
-        theme: design(),
+      TestPage(
         home: Builder(
           builder: (c) => Scaffold(
             body: TextButton(
@@ -196,8 +191,7 @@ void main() {
     final thread = conversation('标题');
     var allow = false;
     await tester.pumpWidget(
-      MaterialApp(
-        theme: design(),
+      TestPage(
         home: History([thread], (_) async => false, save: (_) async => allow),
       ),
     );
@@ -219,30 +213,21 @@ void main() {
   });
 
   for (final (size, scale, dark) in [
-    (const Size(375, 720), 1.0, false),
-    (const Size(320, 640), 2.0, true),
-    (const Size(812, 375), 1.6, true),
+    (Viewports.mobile, 2.0, true),
+    (Viewports.desktop, 1.6, true),
   ]) {
-    testWidgets('大字与横屏下的标签、草稿和置顶筛选 $size', (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = size;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+    testWidgets('手机和桌面大字号下的标签、草稿和置顶筛选 $size', (tester) async {
+      tester.useViewport(size);
       final draft = Thread('https://example.org')
         ..pinned = true
         ..tags = ['阅读']
         ..draft = '读书笔记';
       final items = [conversation('普通'), draft];
+      tester.useAccessibility(scale: scale, disableAnimations: true);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: design(dark: dark),
-          builder: (c, child) => MediaQuery(
-            data: MediaQuery.of(c).copyWith(
-              textScaler: TextScaler.linear(scale),
-              disableAnimations: true,
-            ),
-            child: child!,
-          ),
+        TestPage(
+          dark: dark,
+
           home: History(items, (_) async => false, save: (_) async => true),
         ),
       );

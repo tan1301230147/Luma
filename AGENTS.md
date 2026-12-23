@@ -1,6 +1,6 @@
 # Luma 开发入口
 
-Luma 是 Rust + Flutter 跨平台 AI 助手，优先保障 Android 中文对话和长文阅读。[README](README.md) 提供项目介绍和下载，配置与升级见使用指南 `docs/使用指南.md`。
+Luma 是 Rust + Flutter 跨平台 AI 助手，优先保障 Android 中文对话和长文阅读。[README](README.md) 提供项目介绍，配置与升级见使用指南 `docs/使用指南.md`。
 
 ## 先定位，再按需阅读
 
@@ -33,15 +33,17 @@ Luma 是 Rust + Flutter 跨平台 AI 助手，优先保障 Android 中文对话�
 
 ## 按风险开发
 
+测试以用户最新确认的行为和设计为准。旧断言冲突时先核对功能文档和变更记录，同步修正过期断言，保留权限、数据和计量保障。不得为了通过测试恢复旧交互、跳过用例或放宽业务精度。页面与弹层测试使用 [LumaAppShell](lib/app/app_shell.dart) 或完整 Luma，按 [Flutter 测试](docs/测试规范/Flutter测试.md) 检查可见范围、位置、状态和交互，不做截图对比。
+
 1. 简单修改直接做相关验证。普通功能先确认影响范围。跨模块重构、存储或接口迁移才按需建立可追踪的计划。
 2. 修改关键业务行为或修复关键缺陷，执行轻量化 TDD `docs/测试规范/轻量化TDD.md`。先用最小用例确认预期失败，再修复并回归。已有用例能复现就复用。普通展示、样式、文案和文档不强制新增测试。
-3. Dart UI 改动运行 `dart analyze` 和相关 Flutter 测试，按界面验收规范 `docs/前端规范/界面验收/AGENTS.md` 在 Windows 桌面 Debug 对照。**除非用户明确要求隔离测试，打开 Luma 一律复用 `docs/测试规范/Terra/profile/Luma/v2/` 的配置、聊天记录和用量。** 包括非聊天页面、版本核对和发布验收。优先沿用已开的 `terra-live` 窗口，没有时运行 `./scripts/debug-windows.ps1`。不得自行指定 `-Session`、改用空白配置或另建测试窗口。聊天功能使用真实 `gpt-6.1-terra` 验证，详见 `docs/测试规范/Terra/README.md`。不启动应用窗口的自动化回归继续使用合成数据。分列自动化结果、Windows 实际操作和 Android 专属未验证项。
+3. Dart UI 改动运行 `dart analyze` 和相关 Flutter 测试，按界面验收规范 `docs/前端规范/界面验收/AGENTS.md` 在 Windows 桌面 Debug 对照。界面测试只保留两种 Flutter 内容区尺寸，默认手机 402 × 874 逻辑像素，桌面兼容 1280 × 800 逻辑像素。**除非用户明确要求隔离测试，打开 Luma 一律复用 `docs/测试规范/Terra/profile/Luma/v2/` 的配置、聊天记录和用量。** 包括非聊天页面、版本核对和发布验收。优先沿用已开的 `terra-live` 窗口，没有时运行 `./scripts/debug-windows.ps1`。不得自行指定 `-Session`、改用空白配置或另建测试窗口。聊天功能使用真实 `gpt-6.1-terra` 验证，详见 `docs/测试规范/Terra/README.md`。不启动应用窗口的自动化回归继续使用合成数据。分列自动化结果、Windows 实际操作和 Android 专属未验证项。
 4. 行为、契约或代码入口变化时，同步维护对应功能文档和导航 `docs/工程规范/文档维护.md`。以用户确认的需求为准，记录与当前代码的差异。
 5. 每完成一项调整，运行 `python tool/ci/changelog.py add "一句中文说明"`，将实际变化自动记入 [版本记录](CHANGELOG.md) 的「未发布」区。已有条目就地修订，避免重复。随对应改动一起提交，勿写入私有信息。发布成功后由 Actions 按实际标签归档。
 
 ## 测试与发布底线
 
-- 当前 `0.MINOR.PATCH` 表示未稳定。新增功能递增 MINOR 并将 PATCH 归零，尽量避免破坏性 API 变更，必要时说明影响与迁移办法。修复或小改进递增 PATCH，原则上保持兼容。仅由项目负责人明确决定何时切换到 `1.x`，不得自动升主版本。
+- 所有版本均为 GitHub 正式发布。`0.MINOR.PATCH` 为未稳定版本，`1.x` 及以上为主版本。新增功能递增 MINOR 并将 PATCH 归零，尽量避免破坏性 API 变更，必要时说明影响与迁移办法。修复或小改进递增 PATCH，原则上保持兼容。仅由项目负责人明确决定何时切换到 `1.x`，不得自动升主版本。
 
 - 日常调试、测试与界面验收默认使用 Windows 桌面 Debug。先做宿主自动化，实际运行用 [debug-windows.ps1](scripts/debug-windows.ps1)。涉及 Android 软键盘、系统返回、原生选择器或权限等能力时按需补验，打包仅用 `./scripts/build.ps1` 构建 arm64-v8a。
 - [正式仓库](https://github.com/tan1301230147/Luma) **推送到 master 即发布**。仅在用户授权发布时合并已验证的修改并推送，不用推送做日常测试。禁止覆盖公开版本。

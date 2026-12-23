@@ -3,13 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:luma_agent/style.dart';
 import 'package:luma_agent/main.dart';
-import '../widget_test.dart' show Memory;
+
+import '../support/viewports.dart';
+import '../support/fixtures.dart' show Memory;
 
 void main() {
+  setUpMobileViewport();
   testWidgets('窄屏大字号进入设置与主题，返回后保持原来的显示比例', (w) async {
-    w.view.physicalSize = const Size(320, 640);
-    w.view.devicePixelRatio = 1;
-    addTearDown(w.view.reset);
     final vault = Memory();
     await vault.save('theme', {'mode': 'light', 'zoom': 130});
     await w.pumpWidget(Luma(vault));
@@ -44,9 +44,6 @@ void main() {
   });
 
   testWidgets('Prism 中文、深浅色、字号和辅助功能沿用应用设置', (w) async {
-    w.view.physicalSize = const Size(360, 800);
-    w.view.devicePixelRatio = 1;
-    addTearDown(w.view.reset);
     final vault = Memory();
     await vault.save('theme', {
       'mode': 'dark',

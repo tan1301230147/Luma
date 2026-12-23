@@ -2,19 +2,15 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/features/preview/safe_html.dart';
-import 'package:luma_agent/style.dart';
 import 'package:material_ui/material_ui.dart';
 
-Widget _screen(String source, {bool dark = false, double scale = 1}) =>
-    MaterialApp(
-      theme: design(dark: dark),
-      home: Scaffold(
-        body: MediaQuery(
-          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-          child: SafeHtml(source: source),
-        ),
-      ),
-    );
+import '../support/test_page.dart';
+import '../support/viewports.dart';
+
+Widget _screen(String source, {bool dark = false}) => TestPage(
+  dark: dark,
+  home: Scaffold(body: SafeHtml(source: source)),
+);
 
 Finder _text(String text) => find.text(text, findRichText: true);
 
@@ -29,6 +25,7 @@ class _BlockedNetwork extends HttpOverrides {
 }
 
 void main() {
+  setUpMobileViewport();
   testWidgets('static HTML keeps text but does not load even inline images', (
     w,
   ) async {
@@ -169,12 +166,10 @@ void main() {
     }
   });
 
-  for (final size in [const Size(320, 580), const Size(812, 375)]) {
+  for (final size in Viewports.all) {
     testWidgets('large text scrolls inside the preview at $size', (w) async {
-      w.view.devicePixelRatio = 1;
-      w.view.physicalSize = size;
-      addTearDown(w.view.resetPhysicalSize);
-      addTearDown(w.view.resetDevicePixelRatio);
+      w.useAccessibility(scale: 2);
+      w.useViewport(size);
       final source =
           '''
         <h1>标题</h1>
@@ -183,7 +178,7 @@ void main() {
         ${'<p>可滚动的正文</p>' * 20}
         <p>末段</p>
       ''';
-      await w.pumpWidget(_screen(source, dark: true, scale: 2));
+      await w.pumpWidget(_screen(source, dark: true));
       await w.pumpAndSettle();
       final top = w.getTopLeft(_text('标题')).dy;
       final end = w.getTopLeft(_text('末段')).dy;
@@ -192,10 +187,10 @@ void main() {
       await w.pumpAndSettle();
       final scrolled = w.getTopLeft(_text('末段')).dy;
       expect(scrolled, lessThan(end));
-      await w.pumpWidget(_screen(source, dark: true, scale: 2));
+      await w.pumpWidget(_screen(source, dark: true));
       await w.pumpAndSettle();
       expect(w.getTopLeft(_text('末段')).dy, scrolled);
-      await w.pumpWidget(_screen('<h1>更新</h1>$source', dark: true, scale: 2));
+      await w.pumpWidget(_screen('<h1>更新</h1>$source', dark: true));
       await w.pumpAndSettle();
       expect(w.getTopLeft(_text('更新')).dy, top);
       expect(w.takeException(), isNull);

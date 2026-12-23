@@ -9,7 +9,7 @@ import 'package:luma_agent/services/agent/tool_executor.dart';
 import 'package:luma_agent/services/skills/skill_python.dart';
 import 'package:luma_agent/services/skills/skill_store.dart';
 
-import '../chat/session_test.dart' show Memory;
+import '../support/fixtures.dart' show Memory;
 
 const _gateway = Gateway(url: 'https://example.invalid');
 

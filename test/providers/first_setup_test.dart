@@ -1,6 +1,6 @@
-import 'package:luma_agent/style.dart';
 import 'dart:io';
 
+import 'package:luma_agent/style.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/agent.dart';
@@ -11,7 +11,8 @@ import 'package:luma_agent/services/agent/model_api.dart';
 import 'package:luma_agent/services/agent/tool_executor.dart' show ToolCall;
 import 'package:material_ui/material_ui.dart';
 
-import '../chat/session_test.dart' show Memory;
+import '../support/viewports.dart';
+import '../support/fixtures.dart' show Memory;
 
 const _setup = '配置供应商，开启对话';
 const _url = 'http://127.0.0.1:18783/v1';
@@ -77,10 +78,8 @@ class _Session {
   Gateway get saved => parseConfig(vault.values['gateway']).active;
   int taps = 0;
 
-  Future<void> start({Size size = const Size(420, 820)}) async {
-    w.view.devicePixelRatio = 1;
-    w.view.physicalSize = size;
-    addTearDown(w.view.reset);
+  Future<void> start({Size size = Viewports.mobile}) async {
+    w.useViewport(size);
     await w.pumpWidget(
       ProviderScope(
         overrides: [
@@ -125,9 +124,10 @@ class _Session {
 }
 
 void main() {
+  setUpMobileViewport();
   testWidgets('首次手动配置同页完成，主动发送收到首答，重启后直接聊天', (w) async {
     final s = _Session(w);
-    await s.start(size: const Size(420, 1150));
+    await s.start();
     await s.custom();
     await s.type(_address, _url);
     await s.type(_credential, _key);
@@ -192,7 +192,7 @@ void main() {
     testWidgets('自定义选择 $family 沿用手填地址、密钥和模型，保存 $protocol', (w) async {
       final s = _Session(w);
       await s.start(
-        size: family == 'Gemini' ? const Size(740, 375) : const Size(375, 850),
+        size: family == 'Gemini' ? Viewports.desktop : Viewports.mobile,
       );
       await s.custom();
       await s.type(_address, _url);
@@ -222,10 +222,10 @@ void main() {
     });
   }
 
-  testWidgets('横屏键盘展开时能直接打开首次配置', (w) async {
+  testWidgets('手机键盘展开时能直接打开首次配置', (w) async {
     final s = _Session(w);
-    w.view.viewInsets = const FakeViewPadding(bottom: 175);
-    await s.start(size: const Size(740, 375));
+    w.view.viewInsets = const FakeViewPadding(bottom: 360);
+    await s.start();
     expect(find.text(_setup).hitTestable(), findsOneWidget);
     await s.tap(find.text(_setup));
     expect(find.text('供应商配置'), findsOneWidget);
@@ -233,7 +233,7 @@ void main() {
 
   testWidgets('首次配置空密钥时留在原页并指出对应字段', (w) async {
     final s = _Session(w);
-    await s.start(size: const Size(420, 1150));
+    await s.start();
     await s.tap(find.text(_setup));
     await s.tap(find.text('保存配置'));
     expect(find.widgetWithText(LumaField, '请填写 API Key'), findsOneWidget);
@@ -244,7 +244,7 @@ void main() {
   testWidgets('窄屏下自定义地址和模型同时提示，拉取失败仍可手动配置', (w) async {
     final s = _Session(w);
     await s.vault.save('theme', {'mode': 'dark', 'zoom': 130});
-    await s.start(size: const Size(320, 700));
+    await s.start();
     await s.custom();
     await s.tap(find.text('保存配置'));
     expect(find.textContaining('请输入完整供应商地址').hitTestable(), findsOneWidget);
@@ -297,7 +297,7 @@ void main() {
 
   testWidgets('写入失败保留首次配置草稿，重试成功后仍须主动发送', (w) async {
     final s = _Session(w);
-    await s.start(size: const Size(420, 1150));
+    await s.start();
     await s.type(find.byType(TextField), '先写好问题');
     await s.tap(find.byTooltip('发送'));
     await s.type(find.widgetWithText(LumaField, services['OpenAI']!), _url);

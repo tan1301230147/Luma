@@ -16,7 +16,8 @@ import 'package:luma_agent/services/skills/skill_store.dart';
 import 'package:luma_agent/services/agent/tool_executor.dart' show ToolCall;
 import 'package:material_ui/material_ui.dart';
 
-import '../chat/session_test.dart' show Memory, g;
+import '../support/fixtures.dart' show Memory, g;
+import '../support/viewports.dart';
 
 class _Request extends ModelApi {
   _Request(super.gateway, super.history, super.test);
@@ -90,10 +91,6 @@ class _Page {
   }
 
   Future<void> start({Gateway gateway = g}) async {
-    w.view.devicePixelRatio = 1;
-    w.view.physicalSize = const Size(375, 812);
-    addTearDown(w.view.resetDevicePixelRatio);
-    addTearDown(w.view.resetPhysicalSize);
     await vault.save('gateway', Book([gateway]).toJson());
     await w.pumpWidget(
       ProviderScope(
@@ -136,6 +133,7 @@ class _Page {
 }
 
 void main() {
+  setUpMobileViewport();
   testWidgets('生成中可用对话选项，预选模型和强度只改变下一轮', (w) async {
     final page = _Page(w);
     await page.start(gateway: const Gateway(url: 'https://example.invalid/v1'));
@@ -195,7 +193,7 @@ void main() {
       await w.pump(const Duration(milliseconds: 400));
       expect(find.text('允许这一次'), findsNothing);
       if (drawer) {
-        w.view.physicalSize = const Size(1024, 760);
+        w.useViewport(Viewports.desktop);
       } else {
         expect(await w.binding.handlePopRoute(), isTrue);
       }
@@ -209,7 +207,7 @@ void main() {
         ModalRoute.of(w.element(page.field))!.popDisposition,
         RoutePopDisposition.bubble,
       );
-      w.view.physicalSize = const Size(375, 812);
+      w.useViewport(Viewports.mobile);
       await w.pumpAndSettle();
       expect(find.byType(Drawer), findsNothing);
       expect(find.byTooltip('菜单'), findsOneWidget);

@@ -5,41 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/main.dart';
 
-class Memory extends Vault {
-  final bool damaged;
-  Memory({this.damaged = false});
-  final values = <String, dynamic>{};
-  final rows = <Json>[];
-  @override
-  Future<List> loadRows() async {
-    if (damaged) throw const FormatException("one invalid usage row");
-    return rows;
-  }
+import '../support/fixtures.dart';
+import '../support/viewports.dart';
 
-  @override
-  Future<void> save(String k, Object data) async {
-    values[k] = jsonDecode(jsonEncode(data));
-  }
-
-  @override
-  Future<dynamic> read(String k) async => values[k];
-  @override
-  Future<void> putRow(Json row) async {}
-  @override
-  Future<void> deletePendingRow(String id) async {}
-}
-
-const g = Gateway(
-  url: 'https://example.invalid/v1',
-  key: 'synthetic',
-  model: 'm',
-  models: ['m'],
-);
 Future<Memory> launch(WidgetTester w, {bool broken = false}) async {
   // These cases exercise the compact drawer. Desktop uses a permanent list.
-  w.view.devicePixelRatio = 1;
-  w.view.physicalSize = const Size(420, 820);
-  addTearDown(w.view.reset);
   final v = Memory(damaged: broken);
   await v.save('gateway', Book([g]).toJson());
   final thread = Thread(g.url)
@@ -73,6 +43,7 @@ Future<void> first(WidgetTester w) async {
 }
 
 void main() {
+  setUpMobileViewport();
   testWidgets('从对话菜单直接打开会话用量，关闭后回到聊天', (w) async {
     await launch(w);
     await first(w);

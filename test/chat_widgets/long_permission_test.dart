@@ -2,25 +2,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:luma_agent/style.dart';
 
+import '../support/test_page.dart';
+import '../support/viewports.dart';
+
 void main() {
+  setUpMobileViewport();
   testWidgets(
     'A narrow Python approval can scroll to its recipient before declining',
     (tester) async {
-      tester.view.physicalSize = const Size(320, 620);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
       final detail = '参数\n${'资料' * 1800}\n结果会发送给 example.invalid';
       bool? approved;
+      tester.useAccessibility(scale: 1.6);
       await tester.pumpWidget(
-        MaterialApp(
-          builder: (_, child) => MediaQuery(
-            data: const MediaQueryData(
-              size: Size(320, 620),
-              textScaler: TextScaler.linear(1.6),
-            ),
-            child: child!,
-          ),
+        TestPage(
           home: Builder(
             builder: (ctx) => Scaffold(
               body: TextButton(

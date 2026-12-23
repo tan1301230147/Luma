@@ -4,8 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/features/skills/skills_page.dart';
 import 'package:luma_agent/services/skills/skill_store.dart';
-import 'package:luma_agent/style.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../support/test_page.dart';
+import '../support/viewports.dart';
 
 class _Vault extends Vault {
   Object? saved;
@@ -18,6 +20,7 @@ class _Vault extends Vault {
 }
 
 void main() {
+  setUpMobileViewport();
   testWidgets(
     'preview, cancel, enable, view reference, disable and confirm deletion',
     (tester) async {
@@ -38,12 +41,7 @@ void main() {
       addTearDown(
         () => messenger.setMockMethodCallHandler(Vault.channel, null),
       );
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: design(),
-          home: SkillsPage(store: store),
-        ),
-      );
+      await tester.pumpWidget(TestPage(home: SkillsPage(store: store)));
       Future<void> tap(String text) async {
         final item = find.text(text);
         await tester.ensureVisible(item);
@@ -53,7 +51,7 @@ void main() {
       }
 
       Future<void> back() async {
-        await tester.pageBack();
+        await tester.tap(find.byTooltip('返回').hitTestable());
         await tester.pumpAndSettle();
       }
 
@@ -86,7 +84,7 @@ void main() {
     },
   );
 
-  for (final size in [const Size(375, 710), const Size(800, 375)]) {
+  for (final size in Viewports.all) {
     testWidgets('scaled skill pages with reduced motion at $size', (
       tester,
     ) async {
@@ -100,20 +98,10 @@ void main() {
           source: '本机目录',
         ),
       );
-      await tester.binding.setSurfaceSize(size);
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.useViewport(size);
+      tester.useAccessibility(scale: 1.8, disableAnimations: true);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: design(dark: true),
-          builder: (ctx, child) => MediaQuery(
-            data: MediaQuery.of(ctx).copyWith(
-              textScaler: const TextScaler.linear(1.8),
-              disableAnimations: true,
-            ),
-            child: child!,
-          ),
-          home: SkillsPage(store: store),
-        ),
+        TestPage(dark: true, home: SkillsPage(store: store)),
       );
       await tester.tap(find.text('导入技能'));
       await tester.pumpAndSettle();

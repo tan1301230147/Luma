@@ -6,14 +6,14 @@ import 'package:luma_agent/file_vault.dart';
 import 'package:luma_agent/meter.dart';
 import 'package:luma_agent/features/diagnostics/trace_page.dart';
 import 'package:luma_agent/services/diagnostics/trace_store.dart';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/history.dart';
-import 'package:luma_agent/style.dart';
-import 'package:material_ui/material_ui.dart';
+
+import '../support/test_page.dart';
+import '../support/viewports.dart';
 
 class _MemoryPicker extends FilePickerPlatform {
   Uint8List? saved;
@@ -42,6 +42,7 @@ class _MemoryPicker extends FilePickerPlatform {
 }
 
 void main() {
+  setUpMobileViewport();
   test('ZIP 导出取消不写入，保存的文件关联参数、系统提示词、脱敏响应与全部回答版本', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final picker = _MemoryPicker();
@@ -105,8 +106,7 @@ void main() {
       ..turns.add(Turn('问题', 'm')..answer = '回答');
     Thread? selected;
     await tester.pumpWidget(
-      MaterialApp(
-        theme: design(),
+      TestPage(
         home: History(
           [thread],
           (_) async => true,

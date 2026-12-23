@@ -4,14 +4,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/project_links.dart';
 import 'package:luma_agent/preferences.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:yaml/yaml.dart';
 
+import 'support/test_page.dart';
+import 'support/viewports.dart';
+
 void main() {
+  setUpMobileViewport();
   testWidgets('关于 Luma 展示当前发布版本', (w) async {
     final spec = loadYaml(File('pubspec.yaml').readAsStringSync());
     final version = (spec['version'] as String).split('+').first;
-    await w.pumpWidget(const MaterialApp(home: AboutLuma()));
+    await w.pumpWidget(const TestPage(home: AboutLuma()));
     expect(find.textContaining(version), findsOneWidget);
   });
 
@@ -34,7 +37,7 @@ void main() {
     addTearDown(
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
-    await w.pumpWidget(const MaterialApp(home: AboutLuma()));
+    await w.pumpWidget(const TestPage(home: AboutLuma()));
     expect(find.text('在 GitHub 上点个 Star'), findsOneWidget);
     for (final link in ProjectLink.values) {
       expect(find.text(link.label), findsOneWidget);

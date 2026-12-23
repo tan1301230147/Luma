@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,7 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/features/attachments/attachments.dart';
-import 'package:luma_agent/style.dart';
+
+import '../support/test_page.dart';
+import '../support/viewports.dart';
 
 class _Memory extends AttachmentStore {
   _Memory() : super(Directory.systemTemp);
@@ -20,15 +23,9 @@ class _Memory extends AttachmentStore {
 }
 
 void main() {
-  Widget app(Widget child, {bool dark = false}) => MaterialApp(
-    theme: design(dark: dark),
-    builder: (ctx, child) => MediaQuery(
-      data: MediaQuery.of(ctx).copyWith(
-        textScaler: const TextScaler.linear(2),
-        disableAnimations: true,
-      ),
-      child: child!,
-    ),
+  setUpMobileViewport();
+  Widget app(Widget child, {bool dark = false}) => TestPage(
+    dark: dark,
     home: Scaffold(body: SafeArea(child: child)),
   );
   const name = '分组讨论记录与下周计划.md';
@@ -37,10 +34,9 @@ void main() {
   testWidgets(
     'draft allows removal, history keeps only preview, including large type',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      for (final size in [const Size(320, 640), const Size(640, 320)]) {
-        tester.view.physicalSize = size;
+      tester.useAccessibility(scale: 2, disableAnimations: true);
+      for (final size in Viewports.all) {
+        tester.useViewport(size);
         for (final dark in [false, true]) {
           Json? removed;
           await tester.pumpWidget(
@@ -66,7 +62,7 @@ void main() {
           await tester.tap(find.text(name));
           await tester.pumpAndSettle();
           expect(find.text('合成附件正文'), findsOneWidget);
-          await tester.pageBack();
+          await tester.tap(find.byTooltip('返回').hitTestable());
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
         }
@@ -77,6 +73,7 @@ void main() {
   testWidgets(
     'picker failure offers retry and system cancellation returns no draft',
     (tester) async {
+      tester.useAccessibility(scale: 2, disableAnimations: true);
       final oldPicker = FilePickerPlatform.instance;
       final picker = FilePickerAndroid();
       FilePickerPlatform.instance = picker;
@@ -124,9 +121,8 @@ void main() {
   testWidgets('image supports zoom and document preview has a save option', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(640, 320);
-    addTearDown(tester.view.reset);
+    tester.useAccessibility(scale: 2, disableAnimations: true);
+    tester.useViewport(Viewports.desktop);
     for (final image in [true, false]) {
       final name = image ? '图片.png' : '记录.pdf';
       final item = <String, dynamic>{
@@ -144,7 +140,7 @@ void main() {
       } else {
         expect(find.text('另存附件'), findsOneWidget);
       }
-      await tester.pageBack();
+      await tester.tap(find.byTooltip('返回').hitTestable());
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }

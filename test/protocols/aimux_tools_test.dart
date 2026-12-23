@@ -13,7 +13,7 @@ import 'package:luma_agent/data.dart';
 import 'package:luma_agent/file_vault.dart';
 import 'package:luma_agent/meter.dart';
 
-import '../chat/session_test.dart' show Memory;
+import '../support/fixtures.dart' show Memory;
 import 'aimux_sdk_test.dart' show sdkReply;
 
 void main() {
@@ -135,6 +135,8 @@ void main() {
         } else {
           expect((body['tools'] as List).map((t) => t['name'] ?? t['type']), [
             'local_time',
+            'ask_user',
+            'show_result',
             'web_search',
           ]);
         }
@@ -226,6 +228,8 @@ void main() {
       expect(c.current!.turns.single.error, contains('拒绝'));
       expect((denied['tools'] as List).map((fn) => fn['name'] ?? fn['type']), [
         'local_time',
+        'ask_user',
+        'show_result',
         tool.alias,
         'tool_search',
         'web_search',

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
@@ -9,7 +10,8 @@ import 'package:luma_agent/services/agent/interactive_tools.dart';
 import 'package:luma_agent/services/agent/tool_executor.dart';
 import 'package:luma_agent/services/agent/activity.dart';
 import 'package:luma_agent/services/agent/problem.dart';
-import '../chat/session_test.dart' show Memory;
+
+import '../support/fixtures.dart' show Memory;
 import 'aimux_tools_test.dart' show sdkCall;
 import 'aimux_sdk_test.dart' show sdkReply;
 
@@ -33,7 +35,7 @@ void main() {
   final original = HttpOverrides.current;
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = original;
-  test('新工具需逐项授权，整批校验拒绝无效卡片且不发起询问', () {
+  test('交互工具尊重显式选择，整批校验拒绝无效卡片且不发起询问', () {
     final tools = const Gateway().withTools([
       'function',
       'ask_user',
@@ -50,7 +52,10 @@ void main() {
           mcpTools: const [],
           askUser: ask ? (_) => fail('invalid batch') : null,
         );
-    expect(const Gateway().enabledTools, isNot(contains('ask_user')));
+    expect(
+      executor(const Gateway().withTools(['function'])).definitions,
+      isEmpty,
+    );
     expect(executor(tools).definitions.map((d) => d['name']), [
       'ask_user',
       'show_result',

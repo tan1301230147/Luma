@@ -94,6 +94,9 @@ try {
         if ($process.HasExited) { throw "Luma exited with $($process.ExitCode). Check $root/stderr.log." }
         if ($timer.Elapsed.TotalSeconds -gt 30) { throw "No Luma window after 30s. Check $root/stderr.log." }
     } until ($process.MainWindowHandle -ne 0)
+    if ($Session -eq 'terra-live') {
+        try { & "$PSScriptRoot/mobile-viewport.ps1" } catch { Write-Warning $_ }
+    }
     [pscustomobject]@{Session = $Session; ProcessId = $process.Id; Data = (Join-Path $data 'Luma/v2')}
 } finally {
     if ($profileLock) { $profileLock.Dispose() }

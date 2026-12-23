@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/main.dart';
@@ -11,9 +13,11 @@ import 'package:luma_agent/stats.dart';
 import 'package:luma_agent/pricing.dart';
 import 'package:luma_agent/period.dart';
 import 'package:luma_agent/preferences.dart';
-import 'package:luma_agent/style.dart';
 import 'package:luma_agent/theme_page.dart';
-import 'widget_test.dart' show Memory;
+
+import 'support/viewports.dart';
+import 'support/test_page.dart';
+import 'support/fixtures.dart' show Memory;
 
 class Source extends Prices {
   final calls = <String>[];
@@ -30,6 +34,7 @@ class Source extends Prices {
 }
 
 void main() {
+  setUpMobileViewport();
   final table = Prices.decode(
     jsonDecode(File('assets/prices.json').readAsStringSync()),
   );
@@ -108,18 +113,11 @@ void main() {
       );
     },
   );
-  for (final shape in [
-    const Size(320, 680),
-    const Size(375, 812),
-    const Size(844, 390),
-  ]) {
+  for (final shape in Viewports.all) {
     testWidgets('Adaptive UI, reduced motion, text size and keyboard $shape', (
       w,
     ) async {
-      w.view.devicePixelRatio = 1;
-      w.view.physicalSize = shape;
-      addTearDown(w.view.resetPhysicalSize);
-      addTearDown(w.view.resetDevicePixelRatio);
+      w.useViewport(shape);
       final v = Memory();
       final a = Ledger(v)
         ..rows.add(
@@ -138,6 +136,10 @@ void main() {
           }),
         );
       final b = Book.read(null);
+      w.useAccessibility(
+        scale: shape == Viewports.mobile ? 2 : 1.3,
+        disableAnimations: true,
+      );
       for (final page in <Widget>[
         Stats(a),
         RequestPage(a.rows.first),
@@ -149,25 +151,20 @@ void main() {
         PricingPage(() => b, (_) async {}, v),
         const EffortPanel(Gateway()),
       ]) {
-        await w.pumpWidget(
-          Appearance(
-            look: initialLook,
-            change: (_) async {},
-            child: MaterialApp(
-              theme: design(dark: true),
-              home: MediaQuery(
-                data: MediaQueryData(
-                  size: shape,
-                  textScaler: TextScaler.linear(shape.width == 320 ? 2 : 1.3),
-                  disableAnimations: true,
-                ),
-                child: Scaffold(body: page),
-              ),
-            ),
-          ),
-        );
+        await w.pumpWidget(TestPage(dark: true, home: Scaffold(body: page)));
         await w.pumpAndSettle();
         expect(w.takeException(), isNull, reason: page.runtimeType.toString());
+        final context = w.element(find.byWidget(page));
+        expect(MediaQuery.sizeOf(context), shape);
+        expect(
+          MediaQuery.textScalerOf(context).scale(16),
+          closeTo(shape == Viewports.mobile ? 32 : 20.8, .01),
+        );
+        expect(MediaQuery.disableAnimationsOf(context), isTrue);
+        expect(
+          context.getInheritedWidgetOfExactType<prism.ViewScope>()?.isMobile,
+          shape.width < 600,
+        );
       }
       Prices.instance.values = table;
       await w.pumpWidget(Luma(v));

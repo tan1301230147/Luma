@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/agent.dart';
 import 'package:luma_agent/data.dart';
@@ -7,7 +8,8 @@ import 'package:luma_agent/services/agent/activity.dart';
 import 'package:luma_agent/services/agent/tool_executor.dart';
 import 'package:luma_agent/services/skills/skill_python.dart';
 import 'package:luma_agent/services/skills/skill_store.dart';
-import '../chat/session_test.dart' show Memory;
+
+import '../support/fixtures.dart' show Memory;
 
 void main() {
   late SkillStore store;

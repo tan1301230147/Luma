@@ -127,6 +127,8 @@ void main() {
       'function',
       'skill_python',
       'local_time',
+      'ask_user',
+      'show_result',
     ]);
     final paused = g.withTools(['web_search', 'tool_search', 'local_time']);
     final saved = parseConfig(jsonDecode(jsonEncode(Book([paused])))).active;
@@ -227,6 +229,8 @@ void main() {
         'function',
         'skill_python',
         'local_time',
+        'ask_user',
+        'show_result',
       ]);
       expect(
         const Gateway(responses: false).active.availableTools,

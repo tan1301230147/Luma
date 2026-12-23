@@ -13,7 +13,7 @@ import 'package:luma_agent/infrastructure/api/tool_budget.dart';
 import 'package:luma_agent/services/agent/model_api.dart';
 import 'package:luma_agent/services/agent/tool_executor.dart' show ToolCall;
 
-import 'session_test.dart' show Memory;
+import '../support/fixtures.dart' show Memory;
 
 const _a = Gateway(
   label: 'A',
@@ -493,7 +493,7 @@ void main() {
       c.rememberPosition(chat.thread, anchor);
       await chat.resume(['新增正文']);
 
-      expect(chat.functions.first, ['local_time']);
+      expect(chat.functions.first, ['local_time', 'ask_user', 'show_result']);
       expect(chat.requests.first.gateway.uses('web_search'), isTrue);
       expect(chat.functions.last, isEmpty);
       expect(chat.requests.last.gateway.enabledTools, isEmpty);
@@ -875,7 +875,12 @@ void main() {
     () async {
       final c = chat.controller;
       final limited = _a.withOptions(
-        const ModelOptions(contextWindow: 840, outputBudget: 300),
+        // Keep the tool schema fixed so the 540-token input cap exercises summary truncation.
+        const ModelOptions(
+          contextWindow: 840,
+          outputBudget: 300,
+          enabledTools: ['function', 'local_time'],
+        ),
       );
       await c.applyBook(Book([limited, _b]));
       await c.toggleSummary();

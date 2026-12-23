@@ -14,7 +14,7 @@ import 'package:luma_agent/services/agent/tool_executor.dart' show ToolCall;
 import 'package:luma_agent/shared/markdown/view.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../chat/session_test.dart' show Memory, g;
+import '../support/fixtures.dart' show Memory, g;
 
 /// Only the supplier is simulated. The controller, parser and list are real.
 class ReplayRequest extends ModelApi {
@@ -69,10 +69,6 @@ class InputReplay {
   );
 
   Future<void> start() async {
-    w.view.devicePixelRatio = 1;
-    w.view.physicalSize = const Size(390, 800);
-    addTearDown(w.view.resetDevicePixelRatio);
-    addTearDown(w.view.resetPhysicalSize);
     addTearDown(w.view.resetViewInsets);
     final vault = Memory();
     await vault.save('gateway', Book([g]).toJson());

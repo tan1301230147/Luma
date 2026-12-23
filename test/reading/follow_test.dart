@@ -5,8 +5,10 @@ import 'package:luma_agent/follow_chat.dart';
 import 'package:luma_agent/reply.dart';
 import 'package:luma_agent/shared/markdown/view.dart';
 import 'package:luma_agent/domain/conversation/conversation.dart';
+import '../support/viewports.dart';
 
 void main() {
+  setUpMobileViewport();
   testWidgets('跨轮上翻前已解析相邻长文，进入视口后复用解析树', (w) async {
     final thread = Thread('demo')
       ..turns.addAll(List.generate(3, (i) => Turn('问题$i', 'demo')));
@@ -54,9 +56,45 @@ void main() {
     scroll.jumpTo(scroll.offset - 600);
     await w.pumpAndSettle();
     // Lazy table layout can change the reply height as it enters the viewport.
-    expect(w.getBottomLeft(parsed).dy, inExclusiveRange(0, 600));
+    expect(
+      w.getBottomLeft(parsed).dy,
+      inExclusiveRange(0, scroll.position.viewportDimension),
+    );
     expect(w.element(parsed), same(previous));
     expect(w.widget<MarkdownView>(parsed).root, same(root));
+  });
+
+  testWidgets('前一轮排版缩短触发回弹时保留目标轮次，主动拖动后让出定位', (w) async {
+    final thread = Thread('demo')
+      ..turns.addAll(List.generate(3, (i) => Turn('问题$i', 'demo')));
+    final id = thread.turns[1].id;
+    thread.anchor = ReadingAnchor(turnId: id, offset: 400);
+    Widget frame(double height) => MaterialApp(
+      home: Scaffold(
+        body: FollowChat.turns(
+          thread: thread,
+          onPosition: (value) => thread.anchor = value,
+          itemBuilder: (_, i) =>
+              SizedBox(height: i == 0 ? height : 1400, child: Text('问题$i')),
+        ),
+      ),
+    );
+
+    await w.pumpWidget(frame(6400));
+    // The parser finishes after the first measured jump, before settling.
+    await w.pump();
+    await w.pumpWidget(frame(2400));
+    await w.pumpAndSettle();
+    expect(w.getTopLeft(find.text('问题1')).dy, closeTo(-400, 1));
+    expect(thread.anchor?.turnId, id);
+    await w.drag(find.byType(CustomScrollView), const Offset(0, 140));
+    await w.pumpAndSettle();
+    final top = w.getTopLeft(find.text('问题1')).dy;
+    expect(top, greaterThan(-400));
+    await w.pumpWidget(frame(2400));
+    await w.pumpAndSettle();
+    expect(w.getTopLeft(find.text('问题1')).dy, closeTo(top, 1));
+    expect(thread.anchor?.offset, closeTo(-top, 1));
   });
 
   testWidgets('跨轮上翻时提前一屏准备相邻回答，远处轮次仍按需创建', (w) async {
@@ -174,10 +212,7 @@ void main() {
     for (final phase in ['拖动', '惯性', '停稳']) {
       testWidgets('$label 上翻$phase时回到最新消息，首帧到停稳不反跳', (w) async {
         if (start != null) {
-          w.view.devicePixelRatio = 1;
-          w.view.physicalSize = const Size(844, 390);
-          addTearDown(w.view.resetDevicePixelRatio);
-          addTearDown(w.view.resetPhysicalSize);
+          w.useViewport(Viewports.desktop);
         }
         final thread = Thread('demo')
           ..turns.addAll(List.generate(count, (i) => Turn('问题$i', 'demo')));
@@ -262,10 +297,6 @@ void main() {
     final state = GlobalKey<FollowChatState>();
     final list = find.byType(CustomScrollView);
     final button = find.byTooltip('回到最新消息');
-    w.view.devicePixelRatio = 1;
-    w.view.physicalSize = const Size(375, 812);
-    addTearDown(w.view.resetDevicePixelRatio);
-    addTearDown(w.view.resetPhysicalSize);
     w.view.viewInsets = const FakeViewPadding(bottom: 160);
     addTearDown(w.view.resetViewInsets);
     Future<void> frame(double height) async {
@@ -442,7 +473,10 @@ void main() {
     expect(top(118), -288);
     await w.tap(find.byTooltip('回到最新消息'));
     await w.pumpAndSettle();
-    expect(top(119), -700);
+    expect(
+      top(119) + 800 + extra,
+      state.currentState!.scroll.position.viewportDimension,
+    );
     expect(thread.anchor, isNull);
     state.currentState!.jumpToTurn(thread.turns[117].id);
     await w.pumpAndSettle();

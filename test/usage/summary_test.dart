@@ -10,6 +10,9 @@ import 'package:luma_agent/meter.dart';
 import 'package:luma_agent/stats.dart';
 import 'package:luma_agent/style.dart';
 
+import '../support/test_page.dart';
+import '../support/viewports.dart';
+
 Future<void> _expand(WidgetTester tester) async {
   final button = find.text('展开计价与耗时明细');
   await tester.ensureVisible(button);
@@ -17,6 +20,14 @@ Future<void> _expand(WidgetTester tester) async {
   await tester.tap(button);
   await tester.pumpAndSettle();
 }
+
+Finder _requestButton(int index) => find.byWidgetPredicate(
+  (w) =>
+      w is Semantics &&
+      w.properties.button == true &&
+      w.properties.hint == '查看第 $index 次请求详情',
+  description: '第 $index 次请求详情按钮',
+);
 
 Finder _inRow(String label, String value) => find.descendant(
   of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first,
@@ -54,8 +65,7 @@ Json _request(String id, {double? cost, int tokens = 150}) => {
   'billed': cost != null,
 };
 
-Widget _reply(Ledger ledger, {String attempt = 'attempt'}) => MaterialApp(
-  theme: design(),
+Widget _reply(Ledger ledger, {String attempt = 'attempt'}) => TestPage(
   home: Scaffold(
     body: ReplyUsage(
       ledger: ledger,
@@ -67,6 +77,81 @@ Widget _reply(Ledger ledger, {String attempt = 'attempt'}) => MaterialApp(
 );
 
 void main() {
+  setUpMobileViewport();
+  for (final dark in [false, true]) {
+    testWidgets(
+      '手机回答用量精简、展开和收起 dark=$dark',
+      (tester) async {
+        const size = Viewports.mobile;
+        tester.useViewport(size);
+        final ledger = Ledger(_Storage())
+          ..rows = [
+            RecordRow.restore(_request('1', cost: .01))!,
+            RecordRow.restore({..._request('2', cost: .02), 'first': 400})!,
+          ];
+        await tester.pumpWidget(
+          TestPage(
+            dark: dark,
+            home: Scaffold(
+              body: ReplyUsage(ledger: ledger, turnId: 'turn'),
+            ),
+          ),
+        );
+        await tester.tap(find.text('300 tokens'));
+        await tester.pumpAndSettle();
+        double top() => tester.getTopLeft(find.text('本次回答用量')).dy;
+        final collapsed = top();
+        // A follow-up request must not replace the first request's latency.
+        expect(find.text('0.1 s'), findsOneWidget);
+        final title = tester.element(find.text('本次回答用量'));
+        expect(MediaQuery.sizeOf(title), size);
+        expect(
+          Theme.of(title).brightness,
+          dark ? Brightness.dark : Brightness.light,
+        );
+        final metrics = ['总用时', '首字等待', '输出速度'];
+        final positions = metrics
+            .map((label) => tester.getCenter(find.text(label)))
+            .toList();
+        expect(positions.map((p) => p.dy).toSet(), hasLength(1));
+        expect(positions[0].dx, lessThan(positions[1].dx));
+        expect(positions[1].dx, lessThan(positions[2].dx));
+        expect(find.text('实报 2 · 估算 0 · 未知 0'), findsNothing);
+        expect(
+          tester.getTopRight(find.text('200 Tokens')).dx,
+          closeTo(tester.getTopRight(find.text('100 Tokens')).dx, 1),
+        );
+        expect(
+          size.height - tester.getBottomLeft(find.text('请求明细')).dy,
+          inInclusiveRange(0, 64),
+        );
+        await _expand(tester);
+        expect(top(), lessThan(collapsed));
+        expect(find.text('实报 2 · 估算 0 · 未知 0'), findsOneWidget);
+        await tester.ensureVisible(find.text('收起计价与耗时明细'));
+        await tester.tap(find.text('收起计价与耗时明细'));
+        await tester.pumpAndSettle();
+        expect(top(), closeTo(collapsed, 1));
+        expect(find.text('请求明细').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('请求明细'));
+        await tester.pumpAndSettle();
+        final last = find.text('2 · sample · 成功');
+        expect(last.hitTestable(), findsOneWidget);
+        expect(
+          size.height - tester.getBottomLeft(last).dy,
+          inInclusiveRange(0, 120),
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(top(), closeTo(collapsed, 1));
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.windows,
+      }),
+    );
+  }
+
   testWidgets('回答面板展开列出单价算式和已含用量，分项不弹气泡', (tester) async {
     final meter = Meter(
       const Gateway(
@@ -109,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('其中缓存命中 3,840 Tokens'), findsOneWidget);
     expect(find.text('推理 23 Tokens · 其他输出 687 Tokens'), findsOneWidget);
-    expect(find.text('工具定义 4,475 Tokens · 其他输入 511 Tokens'), findsOneWidget);
+    expect(find.textContaining('工具定义'), findsNothing);
     expect(find.text('710 Tokens'), findsOneWidget);
     expect(find.textContaining('÷'), findsNothing);
     await _expand(tester);
@@ -492,12 +577,11 @@ void main() {
     await tester.tap(find.text('请求明细'));
     await tester.pumpAndSettle();
     expect(find.text('— Tokens'), findsOneWidget);
-    final failed = find
-        .ancestor(
-          of: find.text('2 · sample · 失败'),
-          matching: find.byType(InkWell),
-        )
-        .first;
+    final failed = _requestButton(2);
+    expect(
+      find.descendant(of: failed, matching: find.text('2 · sample · 失败')),
+      findsOneWidget,
+    );
     expect(
       find.descendant(of: failed, matching: find.text('—')),
       findsOneWidget,
@@ -610,8 +694,7 @@ void main() {
       );
     }
     await tester.pumpWidget(
-      MaterialApp(
-        theme: design(),
+      TestPage(
         home: Scaffold(
           body: SingleChildScrollView(
             child: Exchange(
@@ -636,8 +719,7 @@ void main() {
     final scroll = ScrollController(initialScrollOffset: 800);
     addTearDown(scroll.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: design(),
+      TestPage(
         home: Scaffold(
           body: ListView(
             controller: scroll,
@@ -685,9 +767,7 @@ void main() {
         'rates': [8, 40, .4, 10],
       });
       row.estimate();
-      await tester.pumpWidget(
-        MaterialApp(theme: design(), home: RequestPage(row)),
-      );
+      await tester.pumpWidget(TestPage(home: RequestPage(row)));
       await tester.scrollUntilVisible(
         find.text('总金额'),
         180,
@@ -714,7 +794,7 @@ void main() {
     expect(row.estimate(), isTrue);
     ledger.rows.add(row);
     for (final screen in [Stats(ledger), RequestPage(row)]) {
-      await tester.pumpWidget(MaterialApp(theme: design(), home: screen));
+      await tester.pumpWidget(TestPage(home: screen));
       await tester.pumpAndSettle();
       if (screen is Stats) {
         expect(find.text('总成本'), findsOneWidget);
@@ -767,29 +847,20 @@ void main() {
     }
   });
 
-  for (final size in [
-    const Size(320, 680),
-    const Size(375, 812),
-    const Size(844, 390),
-  ]) {
+  for (final size in Viewports.all) {
     testWidgets('回答显示汇总与分项，会话保留最近请求与预算 $size', (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = size;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.useViewport(size);
       final storage = _Storage();
       final ledger = Ledger(storage);
       final loading = ledger.load();
+      tester.useAccessibility(
+        scale: size == Viewports.mobile ? 2 : 1,
+        disableAnimations: true,
+      );
       await tester.pumpWidget(
-        MaterialApp(
-          theme: design(dark: size.width != 375),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(size.width == 320 ? 2 : 1),
-              disableAnimations: true,
-            ),
-            child: child!,
-          ),
+        TestPage(
+          dark: size == Viewports.mobile,
+
           home: Scaffold(
             body: ListView(
               children: [
@@ -820,6 +891,12 @@ void main() {
       expect(find.text('350 tokens'), findsOneWidget);
       await tester.tap(find.text('350 tokens'));
       await tester.pumpAndSettle();
+      final panelContext = tester.element(find.text('本次回答用量'));
+      expect(MediaQuery.disableAnimationsOf(panelContext), isTrue);
+      expect(
+        MediaQuery.textScalerOf(panelContext).scale(16),
+        size == Viewports.mobile ? 32 : 16,
+      );
       expect(find.text('最近一次请求'), findsNothing);
       expect(find.text('250 Tokens'), findsOneWidget);
       await _expand(tester);
@@ -845,9 +922,7 @@ void main() {
       final unpriced = find.text('1 · sample · 成功');
       await tester.ensureVisible(unpriced);
       await tester.pumpAndSettle();
-      final target = find
-          .ancestor(of: unpriced, matching: find.byType(InkWell))
-          .first;
+      final target = _requestButton(1);
       expect(tester.getSize(target).shortestSide, greaterThanOrEqualTo(48));
       await tester.tap(unpriced);
       await tester.pumpAndSettle();
@@ -900,7 +975,7 @@ void main() {
       final storage = _Storage();
       final ledger = Ledger(storage);
       final loading = ledger.load();
-      await tester.pumpWidget(MaterialApp(home: Stats(ledger)));
+      await tester.pumpWidget(TestPage(home: Stats(ledger)));
       storage.reading.complete([
         _request('1'),
         {'id': 'oops'},

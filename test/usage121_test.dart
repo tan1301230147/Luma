@@ -3,10 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/meter.dart';
 import 'package:luma_agent/pricing.dart';
-import 'package:luma_agent/style.dart';
 import 'package:luma_agent/stats.dart';
 import 'package:luma_agent/follow_chat.dart';
-import 'widget_test.dart' show Memory;
+
+import 'support/interactions.dart';
+import 'support/viewports.dart';
+import 'support/test_page.dart';
+import 'support/fixtures.dart' show Memory;
 
 class TestVault extends Memory {
   final writes = <Json>[];
@@ -22,6 +25,7 @@ class TestVault extends Memory {
 }
 
 void main() {
+  setUpMobileViewport();
   test(
     'Backfill estimates once and preserve original cost and missing usage',
     () async {
@@ -80,7 +84,7 @@ void main() {
       var height = 1250.0;
       Future<void> frame() async {
         await w.pumpWidget(
-          MaterialApp(
+          TestPage(
             home: Scaffold(
               body: FollowChat((s) {
                 sc = s;
@@ -130,16 +134,9 @@ void main() {
       expect(find.byTooltip('回到最新消息'), findsNothing);
     },
   );
-  for (final size in [
-    const Size(375, 812),
-    const Size(320, 680),
-    const Size(844, 390),
-  ]) {
+  for (final size in Viewports.all) {
     testWidgets('anchored filters and custom calendar $size', (w) async {
-      w.view.devicePixelRatio = 1;
-      w.view.physicalSize = size;
-      addTearDown(w.view.resetDevicePixelRatio);
-      addTearDown(w.view.resetPhysicalSize);
+      w.useViewport(size);
       final ledger = Ledger(Memory())
         ..rows = [
           RecordRow({
@@ -152,60 +149,40 @@ void main() {
             'cost': .007032,
           }),
         ];
-      await w.pumpWidget(
-        MaterialApp(
-          theme: design(dark: true),
-          builder: (ctx, page) => MediaQuery(
-            data: MediaQuery.of(ctx).copyWith(
-              textScaler: TextScaler.linear(size.width == 320 ? 2 : 1),
-            ),
-            child: page!,
-          ),
-          home: Stats(ledger),
-        ),
-      );
+      w.useAccessibility(scale: size == Viewports.mobile ? 2 : 1);
+      await w.pumpWidget(TestPage(dark: true, home: Stats(ledger)));
       await w.pumpAndSettle();
-      Future<void> tap(Finder f) async {
-        if (f.hitTestable().evaluate().isEmpty) {
-          await w.ensureVisible(f);
-          await w.pumpAndSettle();
-        }
-        await w.tap(f);
-        await w.pumpAndSettle();
-        expect(w.takeException(), isNull);
-      }
-
       Finder key(String label) => find.byKey(ValueKey('trigger-$label'));
       final popup = find.byKey(const ValueKey('usage-popup'));
-      await tap(key('供应商'));
+      await w.tapVisible(key('供应商'));
       expect(
         w.getTopLeft(popup).dy,
         closeTo(w.getBottomLeft(key('供应商')).dy + 6, .1),
       );
-      await tap(find.text('OpenAI'));
-      await tap(key('状态与状态码'));
+      await w.tapVisible(find.text('OpenAI'));
+      await w.tapVisible(key('状态与状态码'));
       expect(find.text('清除筛选'), findsNothing);
       expect(find.text('200'), findsNothing);
-      if (size.width == 375) {
+      if (size == Viewports.desktop) {
         expect(w.getSize(popup).width, 174);
         expect(w.getSize(popup).height, 252);
         expect(w.getTopLeft(find.text('成功')).dx - w.getTopLeft(popup).dx, 54);
       }
-      await tap(find.text('状态码'));
-      await tap(find.text('200'));
+      await w.tapVisible(find.text('状态码'));
+      await w.tapVisible(find.text('200'));
       expect(find.text('HTTP 200'), findsOneWidget);
-      await tap(key('状态与状态码'));
-      await tap(find.text('清除筛选'));
+      await w.tapVisible(key('状态与状态码'));
+      await w.tapVisible(find.text('清除筛选'));
       expect(find.text('HTTP 200'), findsNothing);
-      await tap(key('状态与状态码'));
-      await tap(find.text('成功'));
-      await tap(key('日期'));
-      await tap(find.text('近 14 天'));
+      await w.tapVisible(key('状态与状态码'));
+      await w.tapVisible(find.text('成功'));
+      await w.tapVisible(key('日期'));
+      await w.tapVisible(find.text('近 14 天'));
       expect(find.text('近 14 天'), findsOneWidget);
-      await tap(key('日期'));
-      await tap(find.text('自定义时间'));
+      await w.tapVisible(key('日期'));
+      await w.tapVisible(find.text('自定义时间'));
       expect(w.getRect(popup).bottom, lessThanOrEqualTo(size.height));
-      await tap(find.text('取消'));
+      await w.tapVisible(find.text('取消'));
       expect(find.text('近 14 天'), findsOneWidget);
     });
   }

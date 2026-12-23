@@ -116,6 +116,8 @@ void main() {
           'function',
           'skill_python',
           'local_time',
+          'ask_user',
+          'show_result',
         ]);
         expect(saved.choose('existing').enabledTools, isEmpty);
         expect(saved.favorites, ['existing']);
