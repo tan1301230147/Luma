@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/mcp/mcp_service.dart';
@@ -26,7 +27,7 @@ class McpScopePicker extends StatelessWidget {
               for (final tool in server.tools)
                 if (toolIds.contains(tool.id)) tool.id,
         };
-        return ListTile(
+        return LumaRow(
           title: const Text('MCP'),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
@@ -79,7 +80,7 @@ class _SelectorState extends State<_Selector> {
         const SizedBox(height: 12),
         for (final server in service.servers) ...[
           Group([
-            ListTile(
+            LumaRow(
               title: Text(server.name, style: context.strong),
               subtitle: Text(
                 [
@@ -117,7 +118,7 @@ class _SelectorState extends State<_Selector> {
           ]),
           const SizedBox(height: 16),
         ],
-        OutlinedButton.icon(
+        prism.OutlinedButton.icon(
           icon: const Icon(Icons.settings_outlined),
           label: const Text('管理 MCP 服务器'),
           onPressed: () => Navigator.push<void>(
@@ -126,7 +127,7 @@ class _SelectorState extends State<_Selector> {
           ),
         ),
         const SizedBox(height: 12),
-        FilledButton(
+        prism.FilledButton(
           onPressed: () => Navigator.pop(context, widget.selected),
           child: const Text('完成选择'),
         ),

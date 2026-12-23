@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import '../../meter.dart';
@@ -63,27 +64,26 @@ class _BudgetSettingsState extends State<_BudgetSettings> {
     }
   }
 
-  Widget _amount(String label, TextEditingController controller) =>
-      TextFormField(
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: '不限',
-          errorMaxLines: 3,
-        ),
-        controller: controller,
-        enabled: !_saving,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        textInputAction: controller == _turn
-            ? TextInputAction.next
-            : TextInputAction.done,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        validator: (text) {
-          final raw = text?.trim() ?? '';
-          if (raw.isEmpty) return null;
-          final n = double.tryParse(raw);
-          return n != null && n.isFinite && n > 0 ? null : '请填写大于 0 的美元金额，或留空';
-        },
-      );
+  Widget _amount(String label, TextEditingController controller) => LumaField(
+    decoration: InputDecoration(
+      labelText: label,
+      hintText: '不限',
+      errorMaxLines: 3,
+    ),
+    controller: controller,
+    enabled: !_saving,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    textInputAction: controller == _turn
+        ? TextInputAction.next
+        : TextInputAction.done,
+    autovalidateMode: AutovalidateMode.onUserInteraction,
+    validator: (text) {
+      final raw = text?.trim() ?? '';
+      if (raw.isEmpty) return null;
+      final n = double.tryParse(raw);
+      return n != null && n.isFinite && n > 0 ? null : '请填写大于 0 的美元金额，或留空';
+    },
+  );
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -134,7 +134,7 @@ class _BudgetSettingsState extends State<_BudgetSettings> {
           onPressed: _saving ? null : () => Navigator.pop(context),
           child: const Text('取消'),
         ),
-        FilledButton(
+        prism.FilledButton(
           onPressed: _saving ? null : _save,
           child: Text(_saving ? '保存中…' : '保存'),
         ),

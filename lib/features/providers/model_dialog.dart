@@ -142,8 +142,8 @@ class _ModelEditorState extends State<ModelEditor>
           spacing: 8,
           children: [
             for (final n in choices)
-              ChoiceChip(
-                label: Text(amount(n)),
+              LumaChoice(
+                label: amount(n),
                 selected: !length.custom && n == actual,
                 onSelected: cap != null && n > cap
                     ? null
@@ -152,8 +152,8 @@ class _ModelEditorState extends State<ModelEditor>
                         length.controller.text = tokenK(n);
                       }),
               ),
-            ChoiceChip(
-              label: const Text('自定义'),
+            LumaChoice(
+              label: '自定义',
               selected: length.custom,
               onSelected: (_) => edit(() {
                 if (!length.custom) length.controller.text = tokenK(actual);
@@ -165,7 +165,7 @@ class _ModelEditorState extends State<ModelEditor>
         if (length.custom)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: TextFormField(
+            child: LumaField(
               controller: length.controller,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
@@ -195,7 +195,7 @@ class _ModelEditorState extends State<ModelEditor>
 
   List<Widget> reasoning() => [
     if (!profile.known)
-      SwitchListTile(
+      LumaSwitchRow(
         contentPadding: EdgeInsets.zero,
         title: const Text('配置推理档位'),
         subtitle: Text('请按供应商支持的档位设置', style: context.small),
@@ -208,8 +208,8 @@ class _ModelEditorState extends State<ModelEditor>
         spacing: 8,
         children: [
           for (final level in profile.supported)
-            FilterChip(
-              label: Text(efforts[level]!),
+            LumaFilter(
+              label: efforts[level]!,
               selected: selected.contains(level),
               onSelected: (v) {
                 if (!v && selected.length == 1) {
@@ -232,8 +232,8 @@ class _ModelEditorState extends State<ModelEditor>
         spacing: 8,
         children: [
           for (final level in selected)
-            ChoiceChip(
-              label: Text(efforts[level]!),
+            LumaChoice(
+              label: efforts[level]!,
               selected: initial == level,
               onSelected: (_) => edit(() => initial = level),
             ),
@@ -256,7 +256,7 @@ class _ModelEditorState extends State<ModelEditor>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextFormField(
+          LumaField(
             controller: controller,
             autocorrect: false,
             decoration: const InputDecoration(
@@ -274,38 +274,26 @@ class _ModelEditorState extends State<ModelEditor>
           const Wrap(
             spacing: 8,
             children: [
-              ChoiceChip(label: Text('文本'), selected: true),
-              ChoiceChip(label: Text('图像'), selected: false),
+              LumaChoice(label: '文本', selected: true),
+              LumaChoice(label: '图像', selected: false),
             ],
           ),
           title('输入模态'),
           Wrap(
             spacing: 8,
             children: [
-              const FilterChip(
-                label: Text('文本'),
-                selected: true,
-                onSelected: null,
-              ),
-              FilterChip(
-                label: const Text('图片'),
+              const LumaFilter(label: '文本', selected: true, onSelected: null),
+              LumaFilter(
+                label: '图片',
                 selected: model.supportsImages,
                 onSelected: (v) =>
                     edit(() => options = options.edit({'supportsImages': v})),
               ),
-              const FilterChip(
-                label: Text('视频'),
-                selected: false,
-                onSelected: null,
-              ),
-              const FilterChip(
-                label: Text('音频'),
-                selected: false,
-                onSelected: null,
-              ),
+              const LumaFilter(label: '视频', selected: false, onSelected: null),
+              const LumaFilter(label: '音频', selected: false, onSelected: null),
             ],
           ),
-          SwitchListTile(
+          LumaSwitchRow(
             contentPadding: EdgeInsets.zero,
             title: const Text('文件输入'),
             subtitle: const Text('PDF 和 Office 附件'),
@@ -317,8 +305,8 @@ class _ModelEditorState extends State<ModelEditor>
           const Wrap(
             spacing: 8,
             children: [
-              FilterChip(label: Text('文本'), selected: true, onSelected: null),
-              FilterChip(label: Text('图片'), selected: false, onSelected: null),
+              LumaFilter(label: '文本', selected: true, onSelected: null),
+              LumaFilter(label: '图片', selected: false, onSelected: null),
             ],
           ),
           Text('目前仅支持文本模型，暂未接入音视频输入和图片输出。', style: context.small),

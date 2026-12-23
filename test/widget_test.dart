@@ -1,3 +1,4 @@
+import 'package:luma_agent/style.dart';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -92,7 +93,7 @@ void main() {
     await tap(find.text('设置'));
     await tap(find.text('供应商'));
     await tap(find.text('OpenAI'));
-    await w.enterText(find.byType(TextFormField).at(0), '主供应商');
+    await w.enterText(find.byType(LumaField).at(0), '主供应商');
     expect(find.text('保存'), findsNothing);
     await w.scrollUntilVisible(
       find.text('保存配置'),

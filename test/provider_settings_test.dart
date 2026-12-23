@@ -1,3 +1,4 @@
+import 'package:luma_agent/style.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/features/assistants/assistant_store.dart';
@@ -105,7 +106,7 @@ void main() {
       Future<void> add(String address) async {
         await w.tapAndSettle(find.text('添加供应商'));
         await w.enterText(
-          find.widgetWithText(TextFormField, services['OpenAI']!),
+          find.widgetWithText(LumaField, services['OpenAI']!),
           address,
         );
         await w.pumpAndSettle();
@@ -124,7 +125,7 @@ void main() {
       expect(bound.unavailable(reload()), isFalse);
       await w.tapAndSettle(find.textContaining('second.invalid'));
       await w.enterText(
-        find.widgetWithText(TextFormField, second.url),
+        find.widgetWithText(LumaField, second.url),
         'https://second.invalid/v2',
       );
       await w.pumpAndSettle();
@@ -161,7 +162,7 @@ void main() {
     await w.tapAndSettle(find.textContaining('first.invalid'));
     await w.tapAndSettle(find.byTooltip('编辑模型 $defaultModel'));
     await w.tapAndSettle(find.text('自定义').last);
-    await w.enterText(find.byType(TextFormField).last, '8.5');
+    await w.enterText(find.byType(LumaField).last, '8.5');
     await w.pumpAndSettle();
     await w.tapAndSettle(find.text('保存'));
     await w.tapAndSettle(find.text('保存配置'));
@@ -177,7 +178,7 @@ void main() {
       );
       await w.tapAndSettle(find.byTooltip('编辑模型 $defaultModel'));
       await w.tapAndSettle(find.text('372K'));
-      await w.tapAndSettle(find.widgetWithText(FilterChip, '中'));
+      await w.tapAndSettle(find.widgetWithText(LumaFilter, '中'));
       await w.tapAndSettle(find.text('API 工具'));
       await w.tapAndSettle(find.text('联网搜索'));
       await w.tapAndSettle(find.text('保存'));
@@ -264,10 +265,10 @@ void main() {
       await w.editGateway(vault, original);
       expect(find.text(protocolNames[protocol]!), findsOneWidget);
       if (provider == '自定义') {
-        await w.tapAndSettle(find.widgetWithText(ChoiceChip, 'Claude'));
-        await w.tapAndSettle(find.widgetWithText(ChoiceChip, 'OpenAI'));
+        await w.tapAndSettle(find.widgetWithText(LumaChoice, 'Claude'));
+        await w.tapAndSettle(find.widgetWithText(LumaChoice, 'OpenAI'));
       }
-      await w.enterText(find.widgetWithText(TextFormField, '供应商备注（选填）'), '新备注');
+      await w.enterText(find.widgetWithText(LumaField, '供应商备注（选填）'), '新备注');
       await w.pumpAndSettle();
       await w.tapAndSettle(find.text('保存配置'));
       final saved = parseConfig(vault.values['gateway']).active;
@@ -280,7 +281,7 @@ void main() {
   testWidgets('自定义协议最终切换时仅移除不兼容的模型设置', (w) async {
     final vault = Memory();
     await w.editResponses(vault);
-    await w.tapAndSettle(find.widgetWithText(ChoiceChip, 'Gemini'));
+    await w.tapAndSettle(find.widgetWithText(LumaChoice, 'Gemini'));
     await w.tapAndSettle(find.text('保存配置'));
     final saved = parseConfig(vault.values['gateway']).active;
     expect(saved.id, _responses.id);
@@ -298,11 +299,11 @@ void main() {
   testWidgets('临时切换协议只改上下文长度，切回后保留隐藏的工具、档位和默认值', (w) async {
     final vault = Memory();
     await w.editResponses(vault);
-    await w.tapAndSettle(find.widgetWithText(ChoiceChip, 'Gemini'));
+    await w.tapAndSettle(find.widgetWithText(LumaChoice, 'Gemini'));
     await w.tapAndSettle(find.byTooltip('编辑模型 $defaultModel'));
     await w.tapAndSettle(find.text('372K'));
     await w.tapAndSettle(find.text('保存'));
-    await w.tapAndSettle(find.widgetWithText(ChoiceChip, 'OpenAI'));
+    await w.tapAndSettle(find.widgetWithText(LumaChoice, 'OpenAI'));
     await w.tapAndSettle(find.text('保存配置'));
     final saved = parseConfig(vault.values['gateway']).active;
     expect(saved.contextWindow, 372000);
@@ -315,14 +316,14 @@ void main() {
   testWidgets('临时切换协议时调整可见工具和档位，切回后可见改动与隐藏设置都保留', (w) async {
     final vault = Memory();
     await w.editResponses(vault);
-    await w.tapAndSettle(find.widgetWithText(ChoiceChip, 'Gemini'));
+    await w.tapAndSettle(find.widgetWithText(LumaChoice, 'Gemini'));
     await w.tapAndSettle(find.byTooltip('编辑模型 $defaultModel'));
-    await w.tapAndSettle(find.widgetWithText(FilterChip, '高'));
+    await w.tapAndSettle(find.widgetWithText(LumaFilter, '高'));
     await w.tapAndSettle(find.text('API 工具'));
     await w.tapAndSettle(find.text('联网搜索'));
     await w.tapAndSettle(find.text('保存'));
     expect(find.textContaining('推理 · 低'), findsOneWidget);
-    await w.tapAndSettle(find.widgetWithText(ChoiceChip, 'OpenAI'));
+    await w.tapAndSettle(find.widgetWithText(LumaChoice, 'OpenAI'));
     await w.tapAndSettle(find.text('保存配置'));
     final saved = parseConfig(vault.values['gateway']).active;
     expect(
@@ -353,11 +354,11 @@ void main() {
     expect(find.textContaining('推理 · 中'), findsOneWidget);
     await w.tapAndSettle(find.byTooltip('编辑模型 $defaultModel'));
     expect(
-      w.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '中')).selected,
+      w.widget<LumaChoice>(find.widgetWithText(LumaChoice, '中')).selected,
       isTrue,
     );
-    expect(find.widgetWithText(FilterChip, '持续'), findsNothing);
-    expect(find.widgetWithText(FilterChip, '高'), findsOneWidget);
+    expect(find.widgetWithText(LumaFilter, '持续'), findsNothing);
+    expect(find.widgetWithText(LumaFilter, '高'), findsOneWidget);
     await w.binding.handlePopRoute();
     await w.pumpAndSettle();
     await w.tapAndSettle(find.text('能力测试'));
@@ -385,16 +386,16 @@ void main() {
       find
           .descendant(
             of: find.byType(ModelEditor),
-            matching: find.byType(TextField),
+            matching: find.byType(LumaField),
           )
           .first,
       defaultModel,
     );
     await w.pumpAndSettle();
     for (final label in ['低', '高', '最高', '持续']) {
-      await w.tapAndSettle(find.widgetWithText(FilterChip, label));
+      await w.tapAndSettle(find.widgetWithText(LumaFilter, label));
     }
-    await w.tapAndSettle(find.widgetWithText(ChoiceChip, '极高'));
+    await w.tapAndSettle(find.widgetWithText(LumaChoice, '极高'));
     await w.tapAndSettle(find.text('保存'));
     await w.tapAndSettle(find.text(defaultModel));
     await w.tapAndSettle(find.text('保存配置'));
@@ -439,16 +440,12 @@ void main() {
     expect(parseConfig(vault.values['gateway']).active.effort, 'xhigh');
     await w.tapAndSettle(find.text('中'));
     expect(
-      w
-          .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, '联网搜索'))
-          .value,
+      w.widget<LumaSwitchRow>(find.widgetWithText(LumaSwitchRow, '联网搜索')).value,
       isFalse,
     );
     await w.tapAndSettle(find.text('恢复设置'));
     expect(
-      w
-          .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, '联网搜索'))
-          .value,
+      w.widget<LumaSwitchRow>(find.widgetWithText(LumaSwitchRow, '联网搜索')).value,
       isTrue,
     );
     await w.tapAndSettle(find.text('应用 · 极高'));
@@ -466,7 +463,7 @@ void main() {
         lessThan(w.getCenter(find.byTooltip('发送')).dx),
       );
       await w.tapAndSettle(find.byTooltip('对话选项 · 联网搜索已开启'));
-      expect(find.byType(Slider), findsNothing);
+      expect(find.byType(LumaSlider), findsNothing);
       await w.tapAndSettle(find.text('联网搜索'));
       await w.binding.handlePopRoute();
       await w.pumpAndSettle();

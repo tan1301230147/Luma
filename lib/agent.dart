@@ -8,6 +8,7 @@ import 'infrastructure/api/tool_budget.dart';
 import 'meter.dart';
 import 'native_core.dart';
 import 'services/agent/activity.dart';
+import 'services/agent/interactive_tools.dart';
 import 'services/agent/model_api.dart';
 import 'services/agent/problem.dart';
 import 'services/agent/tool_executor.dart';
@@ -25,8 +26,10 @@ class Agent {
   final Ledger? ledger;
   TraceRun? trace;
   SkillPython? skillPython;
+  AskUser? askUser;
   String Function()? instructionsWithoutFunctions;
   void Function(String requestId, String text)? onReasoningSummary;
+  ({String id, String output})? initialClock;
   bool unsaved = false;
   bool stopped = false;
   ModelApi? _api;
@@ -85,6 +88,7 @@ class Agent {
     if (stopped) return;
     if (_api != null) throw const Problem('请求正在进行中');
     if (checkUrl(g.url) != null) throw const Problem('供应商地址无效');
+    initialClock = null;
     final api = _api = (_factory ?? AimuxApi.new)(g, messages, test);
     if (!test && g.kimiSearch) _kimi = KimiSearch(g);
     _cancelMcp = cancelMcp;
@@ -130,6 +134,12 @@ class Agent {
         test: test,
         probe: probe,
         python: skillPython,
+        askUser: askUser == null
+            ? null
+            : (questions) => Future.any([
+                askUser!(questions),
+                _cancelled.future.then((_) => ''),
+              ]),
         mcpTools: mcpTools,
         callMcp: callMcp == null
             ? null
@@ -217,6 +227,16 @@ class Agent {
               );
             case _Action.append:
               api.appendResults(request!, calls, results);
+              if (schedule.step == 0 &&
+                  g.protocol == 'responses' &&
+                  !g.persistent &&
+                  !g.replayHosted &&
+                  request.output.isEmpty &&
+                  calls.length == 1 &&
+                  calls.single.name == 'local_time' &&
+                  calls.single.input.isEmpty) {
+                initialClock = (id: calls.single.id, output: results.single);
+              }
               request = null;
               calls = const [];
             case _Action.done:

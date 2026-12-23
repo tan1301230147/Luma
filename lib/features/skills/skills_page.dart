@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
@@ -33,7 +34,7 @@ class SkillsPage extends StatelessWidget {
       return ReadingPage('技能', [
         if (!store.loaded)
           Group([
-            ListTile(
+            LumaRow(
               title: const Text('技能库未载入'),
               subtitle: const Text('检查本地数据后重试'),
               trailing: const Icon(Icons.refresh_rounded),
@@ -74,7 +75,7 @@ class SkillsPage extends StatelessWidget {
             ),
             const SizedBox(height: 24),
           ],
-          FilledButton.icon(
+          prism.FilledButton.icon(
             onPressed: store.saving ? null : () => _openImport(context, store),
             icon: const Icon(Icons.add_rounded),
             label: const Text('导入技能'),
@@ -84,7 +85,7 @@ class SkillsPage extends StatelessWidget {
             Group([
               for (final s in items) ...[
                 if (s != items.first) const Divider(height: 1, indent: 16),
-                ListTile(
+                LumaRow(
                   title: Text(
                     s.name,
                     style: context.strong,
@@ -103,7 +104,7 @@ class SkillsPage extends StatelessWidget {
                   ),
                   trailing: Semantics(
                     label: '启用 ${s.name}',
-                    child: Switch(
+                    child: LumaSwitch(
                       value: s.enabled,
                       onChanged: store.saving
                           ? null

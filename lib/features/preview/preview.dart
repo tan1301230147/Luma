@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -123,14 +124,12 @@ class _PreviewPaneState extends State<PreviewPane> {
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
             child: Row(
               children: [
-                SegmentedButton<bool>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('预览')),
-                    ButtonSegment(value: true, label: Text('源码')),
-                  ],
-                  selected: {source},
-                  onSelectionChanged: (v) => setState(() => source = v.single),
+                Expanded(
+                  child: prism.SegmentedControl<bool>(
+                    segments: const [(false, '预览'), (true, '源码')],
+                    value: source,
+                    onChanged: (v) => setState(() => source = v),
+                  ),
                 ),
               ],
             ),

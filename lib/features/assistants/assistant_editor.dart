@@ -117,9 +117,13 @@ class _AssistantEditorState extends State<AssistantEditor> {
   }
 
   Future<void> chooseModel() async {
-    final selected = await panel<(int, String)>(
+    final selected = await snapPanel<(int, String)>(
       context,
-      Chooser(widget.book, assistantDefault: (providerId, model)),
+      (controller) => Chooser(
+        widget.book,
+        scrollController: controller,
+        assistantDefault: (providerId, model),
+      ),
     );
     if (selected == null || !mounted) return;
     final (index, id) = selected;
@@ -162,7 +166,7 @@ class _AssistantEditorState extends State<AssistantEditor> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        TextFormField(
+                        LumaField(
                           controller: name,
                           focusNode: nameFocus,
                           onChanged: changed,
@@ -181,7 +185,7 @@ class _AssistantEditorState extends State<AssistantEditor> {
                         ),
                         const SizedBox(height: 12),
                         Group([
-                          ListTile(
+                          LumaRow(
                             title: const Text('默认模型'),
                             subtitle: Text(
                               missing
@@ -202,7 +206,7 @@ class _AssistantEditorState extends State<AssistantEditor> {
                           ),
                         ]),
                         const SizedBox(height: 16),
-                        TextFormField(
+                        LumaField(
                           controller: prompt,
                           onChanged: changed,
                           minLines: 4,
@@ -224,7 +228,7 @@ class _AssistantEditorState extends State<AssistantEditor> {
                             child: const Text('恢复默认提示词'),
                           ),
                         ),
-                        TextFormField(
+                        LumaField(
                           controller: language,
                           onChanged: changed,
                           textInputAction: TextInputAction.next,
@@ -234,7 +238,7 @@ class _AssistantEditorState extends State<AssistantEditor> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        TextFormField(
+                        LumaField(
                           controller: style,
                           onChanged: changed,
                           maxLines: 3,

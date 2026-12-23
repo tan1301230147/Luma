@@ -2,14 +2,17 @@
 use std::collections::HashSet;
 
 // Capability flags supplied by the current request, never by model events.
-const TEST: u8 = 1;
-const PROBE: u8 = 2;
-const FUNCTION: u8 = 4;
-const CLOCK: u8 = 8;
-const ALLOW_SCRIPT: u8 = 16;
-const SCRIPT: u8 = 32;
-const KIMI: u8 = 64;
-const APPROVAL: u8 = 128;
+const TEST: u16 = 1;
+const PROBE: u16 = 2;
+const FUNCTION: u16 = 4;
+const CLOCK: u16 = 8;
+const ALLOW_SCRIPT: u16 = 16;
+const SCRIPT: u16 = 32;
+const KIMI: u16 = 64;
+const APPROVAL: u16 = 128;
+
+const ASK_USER: u16 = 256;
+const SHOW_RESULT: u16 = 512;
 
 // Declaration mask and dispatch routes. Python and MCP route through consent.
 const CALCULATE: u8 = 1;
@@ -18,12 +21,14 @@ const PYTHON: u8 = 4;
 const SEARCH: u8 = 8;
 const MCP: u8 = 16;
 const BUDGET: u8 = 32;
+const ASK: u8 = 64;
+const SHOW: u8 = 128;
 pub(crate) const MAX_ROUNDS: i64 = 4;
 const MAX_CALLS: usize = 8;
 const MAX_WORDS: usize = 262_144;
 
 #[no_mangle]
-pub extern "C" fn luma_tool_select_v2(flags: u8, step: i64) -> u8 {
+pub extern "C" fn luma_tool_select_v3(flags: u16, step: i64) -> u8 {
     if flags & (TEST | FUNCTION) != FUNCTION || !(0..MAX_ROUNDS).contains(&step) {
         return 0;
     }
@@ -34,6 +39,12 @@ pub extern "C" fn luma_tool_select_v2(flags: u8, step: i64) -> u8 {
             mask |= CALCULATE;
         }
     } else {
+        if flags & ASK_USER != 0 {
+            mask |= ASK;
+        }
+        if flags & SHOW_RESULT != 0 {
+            mask |= SHOW;
+        }
         if flags & CLOCK != 0 {
             mask |= TIME;
         }
@@ -94,6 +105,10 @@ fn route(name: &[u16], aliases: &HashSet<&[u16]>) -> Result<u8, Error> {
         Ok(CALCULATE)
     } else if matches("local_time") {
         Ok(TIME)
+    } else if matches("ask_user") {
+        Ok(ASK)
+    } else if matches("show_result") {
+        Ok(SHOW)
     } else if matches("skill_python") {
         Ok(PYTHON)
     } else if matches("kimi_search") {
@@ -105,10 +120,10 @@ fn route(name: &[u16], aliases: &HashSet<&[u16]>) -> Result<u8, Error> {
     }
 }
 
-fn plan(flags: u8, step: i64, words: &[u16]) -> Result<Plan, Error> {
+fn plan(flags: u16, step: i64, words: &[u16]) -> Result<Plan, Error> {
     let (&count, mut rest) = words.split_first().ok_or(Error::Malformed)?;
     let mut aliases = HashSet::new();
-    let mut allowed = luma_tool_select_v2(flags, step);
+    let mut allowed = luma_tool_select_v3(flags, step);
     if count == 0 {
         allowed &= !MCP;
     }
@@ -138,7 +153,7 @@ fn plan(flags: u8, step: i64, words: &[u16]) -> Result<Plan, Error> {
         if allowed & action == 0 {
             return Err(Error::Unavailable);
         }
-        if *args == 0 || shape & !7 != 0 {
+        if *args == 0 || shape & !15 != 0 || (matches!(action, ASK | SHOW) && shape & 8 == 0) {
             return Err(Error::Malformed);
         }
         if action == PYTHON && shape & 4 == 0 {
@@ -185,8 +200,8 @@ fn plan(flags: u8, step: i64, words: &[u16]) -> Result<Plan, Error> {
 /// A non-null input points to len readable, aligned u16 words for this call.
 /// No input is retained. The result is returned by value, even on failure.
 #[no_mangle]
-pub unsafe extern "C" fn luma_tool_plan_v2(
-    flags: u8,
+pub unsafe extern "C" fn luma_tool_plan_v3(
+    flags: u16,
     step: i64,
     ptr: *const u16,
     len: usize,
@@ -213,7 +228,7 @@ mod tests {
 
     fn run(words: &[u16]) -> Plan {
         unsafe {
-            luma_tool_plan_v2(
+            luma_tool_plan_v3(
                 FUNCTION | CLOCK | ALLOW_SCRIPT | SCRIPT | KIMI | APPROVAL,
                 0,
                 words.as_ptr(),
@@ -227,7 +242,7 @@ mod tests {
         let invalid = Error::Malformed as i32;
         unsafe {
             assert_eq!(
-                luma_tool_plan_v2(FUNCTION, 0, std::ptr::null(), 0).count,
+                luma_tool_plan_v3(FUNCTION, 0, std::ptr::null(), 0).count,
                 invalid
             );
             let long = vec![0; MAX_WORDS + 1];
@@ -268,8 +283,23 @@ mod tests {
     }
 
     #[test]
+    fn interactive_tools_require_grants_and_valid_shapes() {
+        for (name, grant, route) in [
+            ("ask_user", ASK_USER, 64),
+            ("show_result", SHOW_RESULT, 128),
+        ] {
+            let mut words = vec![0, 1, 1, 8];
+            push_name(&mut words, name);
+            assert!(plan(FUNCTION, 0, &words).is_err());
+            assert_eq!(plan(FUNCTION | grant, 0, &words).unwrap().slots[0], route);
+            words[3] = 0;
+            assert!(plan(FUNCTION | grant, 0, &words).is_err());
+        }
+    }
+
+    #[test]
     fn function_gate_and_probe_are_isolated() {
-        let select = luma_tool_select_v2;
+        let select = luma_tool_select_v3;
         assert_eq!(select(FUNCTION | CLOCK, 0), TIME);
         assert_eq!(select(FUNCTION, 0), 0);
         assert_eq!(select(FUNCTION | ALLOW_SCRIPT | SCRIPT, 0), PYTHON);
@@ -285,12 +315,15 @@ mod tests {
 
     #[test]
     fn probes_never_grant_script_or_mcp_access() {
-        let select = luma_tool_select_v2;
-        for flags in 0..=u8::MAX {
+        let select = luma_tool_select_v3;
+        for flags in 0..1024 {
             assert_eq!(select(flags | TEST, 0), 0);
             assert_eq!(select(flags, -1), 0);
             assert_eq!(select(flags, 4), 0);
-            assert_eq!(select(flags | PROBE, 0) & (PYTHON | MCP | TIME), 0);
+            assert_eq!(
+                select(flags | PROBE, 0) & (PYTHON | MCP | TIME | ASK | SHOW),
+                0
+            );
             assert_eq!(select(flags & !FUNCTION, 0), 0);
             assert_eq!(select(flags & !PROBE, 0) & CALCULATE, 0);
             assert_eq!(select(flags & !ALLOW_SCRIPT, 0) & PYTHON, 0);

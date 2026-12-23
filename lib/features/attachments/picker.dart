@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'dart:io';
 import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -77,12 +78,10 @@ Future<List<Json>?> pickAttachments(
     context,
     Builder(
       builder: (ctx) {
-        Widget option(_Source source, IconData icon, String label) => ListTile(
+        Widget option(_Source source, IconData icon, String label) => LumaRow(
           leading: Icon(icon, color: ctx.accent),
           title: Text(label),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
+
           onTap: () => Navigator.pop(ctx, source),
         );
         return ListView(
@@ -284,7 +283,7 @@ class _ImportDialogState extends State<_ImportDialog> {
           child: const Text('取消'),
         ),
         if (problem != null)
-          FilledButton(onPressed: _run, child: const Text('重试')),
+          prism.FilledButton(onPressed: _run, child: const Text('重试')),
       ],
     ),
   );

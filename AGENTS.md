@@ -28,7 +28,7 @@ Luma 是 Rust + Flutter 跨平台 AI 助手，优先保障 Android 中文对话�
 - Flutter 负责界面、交互与平台适配。新增跨平台核心逻辑优先 Rust。现有 Dart 业务按模块渐进迁移，保留已验证行为，避免借局部改动重写无关模块。
 - 模型调用统一通过 AIMux，平台层负责原生库加载与系统交互。Flutter 使用 Riverpod 管理会话状态与应用依赖。跨语言接口明确输入输出、错误和内存所有权。未经确认不增加应用运行时或常驻服务。
 - 所有客户端统一明文 JSON，模板见 [config.example.json](config.example.json)。Android 通过系统文件选择器导入导出，桌面可直接编辑。无需运行时密码，2.0 开始使用独立 v2 数据目录，保留原文件，不迁移旧数据。
-- 新增、调整或评审 UI 先读项目内的 [Apple Design Skill](.agents/skills/apple-design/SKILL.md)，再看 [主题](lib/style.dart) 和相邻页面。复用 `material_ui` 与共享组件。纯视觉改动只动 Flutter 界面层。
+- 新增、调整或评审 UI 先读项目内的 [Apple Design Skill](.agents/skills/apple-design/SKILL.md)，再看 [主题](lib/style.dart) 和相邻页面。优先使用 Prism UI 和 [Luma 共享控件](lib/prism_controls.dart)。保留 `material_ui` 的编辑、路由和平台兼容能力。纯视觉改动只动 Flutter 界面层。
 - 用户主动上翻即暂停追底，分片、排版和生成结束都应保持阅读位置。详见流式滚动 `docs/前端规范/聊天对话/流式滚动.md`。
 
 ## 按风险开发
@@ -40,6 +40,8 @@ Luma 是 Rust + Flutter 跨平台 AI 助手，优先保障 Android 中文对话�
 5. 每完成一项调整，运行 `python tool/ci/changelog.py add "一句中文说明"`，将实际变化自动记入 [版本记录](CHANGELOG.md) 的「未发布」区。已有条目就地修订，避免重复。随对应改动一起提交，勿写入私有信息。发布成功后由 Actions 按实际标签归档。
 
 ## 测试与发布底线
+
+- 当前 `0.MINOR.PATCH` 表示未稳定。新增功能递增 MINOR 并将 PATCH 归零，尽量避免破坏性 API 变更，必要时说明影响与迁移办法。修复或小改进递增 PATCH，原则上保持兼容。仅由项目负责人明确决定何时切换到 `1.x`，不得自动升主版本。
 
 - 日常调试、测试与界面验收默认使用 Windows 桌面 Debug。先做宿主自动化，实际运行用 [debug-windows.ps1](scripts/debug-windows.ps1)。涉及 Android 软键盘、系统返回、原生选择器或权限等能力时按需补验，打包仅用 `./scripts/build.ps1` 构建 arm64-v8a。
 - [正式仓库](https://github.com/tan1301230147/Luma) **推送到 master 即发布**。仅在用户授权发布时合并已验证的修改并推送，不用推送做日常测试。禁止覆盖公开版本。

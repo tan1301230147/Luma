@@ -239,7 +239,7 @@ class _ThemeState extends State<ThemePage> {
                       ],
                     ),
                   ),
-                  SwitchListTile(
+                  LumaSwitchRow(
                     title: const Text('纯黑背景'),
                     subtitle: Text('在深色模式下生效', style: context.small),
                     value: l.black,
@@ -282,23 +282,26 @@ class _ThemeState extends State<ThemePage> {
                 ]),
                 section('阅读与布局'),
                 Group([
-                  ListTile(
+                  LumaRow(
                     title: const Text('文字大小'),
                     trailing: Text('${zoom ?? l.zoom}%', style: context.strong),
                   ),
-                  Slider(
-                    min: 90,
-                    max: 130,
-                    divisions: 8,
-                    value: (zoom ?? l.zoom).toDouble(),
-                    semanticFormatterCallback: (n) => '${n.round()}%',
-                    onChanged: (v) => setState(() => zoom = v.round()),
-                    onChangeEnd: (v) {
-                      setState(() => zoom = null);
-                      update(scale: v.round());
-                    },
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: LumaSlider(
+                      min: 90,
+                      max: 130,
+                      divisions: 8,
+                      value: (zoom ?? l.zoom).toDouble(),
+                      semanticFormatterCallback: (n) => '${n.round()}%',
+                      onChanged: (v) => setState(() => zoom = v.round()),
+                      onChangeEnd: (v) {
+                        setState(() => zoom = null);
+                        update(scale: v.round());
+                      },
+                    ),
                   ),
-                  SwitchListTile(
+                  LumaSwitchRow(
                     title: const Text('浮动输入栏'),
                     subtitle: Text('关闭后输入栏贴合屏幕底部', style: context.small),
                     value: l.floating,

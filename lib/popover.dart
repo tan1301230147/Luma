@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'action_glyph.dart';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
@@ -241,16 +242,16 @@ class MenuRow extends StatelessWidget {
           selected: checked && !opensLeft,
           expanded: opensLeft ? checked : null,
           button: true,
-          child: Material(
-            borderRadius: BorderRadius.circular(17),
-            color: opensLeft && checked
+          child: prism.PressSurface(
+            onPressed: onTap,
+            shape: prism.AppShape.all(17),
+            fill: opensLeft && checked
                 ? context.menuInk.withValues(alpha: .07)
                 : checked
                 ? context.accent.withValues(alpha: context.dark ? .12 : .08)
                 : Colors.transparent,
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(17),
+            child: Align(
+              alignment: Alignment.centerLeft,
               child: Container(
                 constraints: const BoxConstraints(minHeight: 48),
                 padding: compact

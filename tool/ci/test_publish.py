@@ -9,6 +9,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from urllib.parse import quote
 from unittest.mock import patch
 
 import publish
@@ -100,7 +101,7 @@ class PublishTest(unittest.TestCase):
             self.assertIn("--paginate", args)
             self.assertIn("--slurp", args)
             return json.dumps([[], [self.release]] if self.release else [[]])
-        if path == f"repos/{REPO}/git/matching-refs/tags/v1.4.0%2B123":
+        if path == f"repos/{REPO}/git/matching-refs/tags/{quote(TAG)}":
             return json.dumps([{"ref": f"refs/tags/{TAG}",
                                 "object": {"type": "commit", "sha": self.tag_sha}}]
                               if self.tag_sha else [])
@@ -131,7 +132,7 @@ class PublishTest(unittest.TestCase):
             self.assertIn(f"tag_name={TAG}", args)
             self.assertIn(f"target_commitish={SHA}", args)
             self.release = {"id": 7, "tag_name": TAG, "target_commitish": SHA, "draft": True,
-                            "prerelease": False, "html_url": "public", "assets": []}
+                            "prerelease": "prerelease=true" in args, "html_url": "public", "assets": []}
         elif path == f"{RELEASES}/7" and method == "PATCH":
             self.assertIn("draft=false", args)
             self.assertTrue(self.release["draft"])
@@ -161,6 +162,16 @@ class PublishTest(unittest.TestCase):
         else:
             self.fail(command)
         return json.dumps(self.release)
+
+    def test_unstable_release_keeps_latest_and_allows_retry(self):
+        Path("pubspec.yaml").write_text("version: 0.2.2+110\n")
+        with patch(f"{__name__}.TAG", "v0.2.2+123"):
+            publish.main()
+            self.assertTrue(self.release["prerelease"])
+            self.assertEqual(self.latest, "false")
+            self.assertIn("未稳定", self.notes)
+            self.assertIn("v2", self.notes)
+            publish.main()
 
     def test_only_pending_changes_appear_in_chinese_release(self):
         publish.main()

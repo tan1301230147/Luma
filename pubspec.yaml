@@ -1,7 +1,7 @@
 name: luma_agent
 description: Luma mobile agent
 publish_to: none
-version: 2.1.0+109
+version: 0.2.2+110
 environment:
   sdk: ^3.10.0
 dependencies:
@@ -26,6 +26,7 @@ dependencies:
   html: ^0.15.8
   csslib: ^1.0.2
   url_launcher: ^6.3.3
+  prism_ui: ^0.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

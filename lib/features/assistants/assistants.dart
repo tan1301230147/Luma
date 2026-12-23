@@ -68,10 +68,9 @@ class AssistantTile extends StatelessWidget {
         : source == null
         ? profile.model
         : '${profile.model} · ${source.items.firstWhere((g) => g.id == profile.providerId).name}';
-    return ListTile(
+    return LumaRow(
       selected: selected,
-      selectedTileColor: context.mist,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+
       leading: Icon(
         selected ? Icons.check_circle_rounded : Icons.face_rounded,
         semanticLabel: selected ? (trailing == null ? '当前助手' : '默认助手') : null,

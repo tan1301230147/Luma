@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -435,11 +436,10 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
       spacing: 8,
       children: [
         for (final entry in families.entries)
-          ChoiceChip(
-            label: Text(entry.key),
+          LumaChoice(
+            label: entry.key,
             selected: protocol == entry.value,
-            materialTapTargetSize: MaterialTapTargetSize.padded,
-            visualDensity: VisualDensity.standard,
+
             onSelected: busy ? null : (_) => changeProtocol(entry.value),
           ),
       ],
@@ -463,7 +463,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
     return Material(
       color: context.card,
       borderRadius: BorderRadius.circular(16),
-      child: ListTile(
+      child: LumaRow(
         title: Text(protocolNames[protocol]!),
         trailing: const Icon(Icons.expand_more_rounded),
         onTap: busy
@@ -534,7 +534,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                     Material(
                       color: context.card,
                       borderRadius: BorderRadius.circular(16),
-                      child: ListTile(
+                      child: LumaRow(
                         leading: Brand(provider),
                         title: Text(displayName(provider)),
                         trailing: const Icon(Icons.expand_more_rounded),
@@ -560,7 +560,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                     ),
                     if (!first) ...[
                       const SizedBox(height: 12),
-                      TextFormField(
+                      LumaField(
                         controller: nickname,
                         onChanged: markEdited,
                         enabled: !busy,
@@ -584,7 +584,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                         ),
                       ),
                     const SizedBox(height: 16),
-                    TextFormField(
+                    LumaField(
                       key: ValueKey(('url', provider)),
                       controller: url,
                       onChanged: markEdited,
@@ -608,7 +608,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    TextFormField(
+                    LumaField(
                       key: ValueKey(('key', provider)),
                       controller: key,
                       onChanged: editKey,
@@ -659,9 +659,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                           icon: fetching
                               ? const SizedBox.square(
                                   dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
+                                  child: prism.ActivityIndicator(size: 18),
                                 )
                               : const Icon(Icons.cloud_download_outlined),
                           label: const Text('拉取模型'),
@@ -688,7 +686,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                         ),
                       ),
                     if (manualEntry)
-                      TextFormField(
+                      LumaField(
                         controller: manual,
                         enabled: !busy,
                         autocorrect: false,
@@ -730,16 +728,16 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                         final compact =
                             MediaQuery.textScalerOf(context).scale(260) >
                             constraints.maxWidth;
-                        final test = OutlinedButton(
+                        final test = prism.OutlinedButton(
                           onPressed: busy || !first && ids.isEmpty
                               ? null
                               : () => submit(test: true),
-                          style: OutlinedButton.styleFrom(
+                          style: prism.ButtonStyle.from(
                             minimumSize: const Size(0, 52),
                           ),
                           child: const Text('能力测试'),
                         );
-                        final save = FilledButton(
+                        final save = prism.FilledButton(
                           onPressed: busy ? null : () => submit(),
                           child: Text(saving ? '正在保存…' : '保存配置'),
                         );
@@ -880,16 +878,16 @@ class _ModelListState extends State<_ModelList> {
       if (search)
         Padding(
           padding: const EdgeInsets.all(8),
-          child: TextField(
-            enabled: !widget.busy,
-            decoration: InputDecoration(
-              labelText: '查找已添加的 ${ids.length} 个模型',
-              prefixIcon: const Icon(Icons.search_rounded),
+          child: IgnorePointer(
+            ignoring: widget.busy,
+            child: prism.SearchField(
+              height: 48,
+              hintText: '查找已添加的 ${ids.length} 个模型',
+              onChanged: (v) => setState(() {
+                query = v.trim().toLowerCase();
+                visible = pageSize;
+              }),
             ),
-            onChanged: (v) => setState(() {
-              query = v.trim().toLowerCase();
-              visible = pageSize;
-            }),
           ),
         ),
       if (matches.isEmpty)

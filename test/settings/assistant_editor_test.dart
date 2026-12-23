@@ -68,6 +68,7 @@ void main() {
       final book = Book.read(null);
       await w.pumpWidget(
         MaterialApp(
+          localizationsDelegates: const [PrismChineseDelegate()],
           theme: design(),
           home: AssistantPage(() => book, store, skills: skills),
         ),
@@ -131,6 +132,7 @@ void main() {
           look: initialLook,
           change: (_) async {},
           child: MaterialApp(
+            localizationsDelegates: const [PrismChineseDelegate()],
             theme: design(),
             home: Preferences(
               () => book,
@@ -194,6 +196,7 @@ void main() {
     final book = Book.read(null);
     await w.pumpWidget(
       MaterialApp(
+        localizationsDelegates: const [PrismChineseDelegate()],
         theme: design(dark: true),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
@@ -218,7 +221,7 @@ void main() {
     await w.tap(find.byTooltip('新建助手'));
     await w.pumpAndSettle();
     expect(find.text(defaultPrompt), findsOneWidget);
-    await w.enterText(find.byType(TextFormField).first, '校对');
+    await w.enterText(find.byType(LumaField).first, '校对');
     await w.pumpAndSettle();
     await tap('Skill');
     await tap('edit');
@@ -274,7 +277,11 @@ void main() {
         ),
       ]);
       await w.pumpWidget(
-        MaterialApp(theme: design(), home: AssistantPage(() => book, store)),
+        MaterialApp(
+          localizationsDelegates: const [PrismChineseDelegate()],
+          theme: design(),
+          home: AssistantPage(() => book, store),
+        ),
       );
       Future<void> tap(Finder f) async {
         await w.ensureVisible(f);
@@ -298,7 +305,7 @@ void main() {
       await w.enterText(
         find.descendant(
           of: find.byType(BottomSheet),
-          matching: find.byType(TextField),
+          matching: find.byType(EditableText),
         ),
         '第二家',
       );
@@ -347,7 +354,11 @@ void main() {
         const Gateway(id: 'current', models: [defaultModel]),
       ]);
       await w.pumpWidget(
-        MaterialApp(theme: design(), home: AssistantPage(() => book, store)),
+        MaterialApp(
+          localizationsDelegates: const [PrismChineseDelegate()],
+          theme: design(),
+          home: AssistantPage(() => book, store),
+        ),
       );
       await w.tap(find.byTooltip('编辑助手 旧角色'));
       await w.pumpAndSettle();

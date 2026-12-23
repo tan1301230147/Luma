@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import '../../action_glyph.dart';
 import '../../popover.dart';
 import 'package:material_ui/material_ui.dart';
@@ -378,7 +379,7 @@ class _PeriodPickerState extends State<PeriodPicker> {
                 ),
               ),
               Expanded(
-                child: FilledButton(
+                child: prism.FilledButton(
                   onPressed: valid
                       ? () =>
                             Navigator.pop(context, Period(-2, from, to, follow))

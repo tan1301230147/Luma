@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
+import 'package:flutter/foundation.dart' show SynchronousFuture;
+part 'prism_controls.dart';
 
 const tones = [
   ('青绿', 0xff007769, 0xff69dfc3),
@@ -313,7 +316,7 @@ class _NoticeState extends State<_Notice> with SingleTickerProviderStateMixin {
                       color: context.menuSurface,
                       elevation: 6,
                       shadowColor: Colors.black26,
-                      shape: RoundedRectangleBorder(
+                      shape: RoundedSuperellipseBorder(
                         borderRadius: BorderRadius.circular(20),
                         side: BorderSide(color: context.line),
                       ),
@@ -377,26 +380,33 @@ Future<bool> confirm(
   String title,
   String detail,
   String action,
-) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: Text(title),
-        content: Text(detail),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(action),
-          ),
-        ],
+) async {
+  Widget dialog(BuildContext ctx) => prism.AlertDialog(
+    title: title,
+    destructive: action.contains('删除') || action.contains('清空'),
+    actions: [
+      prism.TextButton(
+        onPressed: () => Navigator.pop(ctx),
+        child: const Text('取消'),
       ),
-    ) ??
-    false;
+      prism.TextButton(
+        onPressed: () => Navigator.pop(ctx, true),
+        child: Text(action),
+      ),
+    ],
+    child: Text(detail),
+  );
+  final localized =
+      Localizations.of<prism.UiLocalizations>(context, prism.UiLocalizations) !=
+      null;
+  return await (localized
+          ? prism.showFloatingDialog<bool>(
+              context: context,
+              child: Builder(builder: dialog),
+            )
+          : showDialog<bool>(context: context, builder: dialog)) ??
+      false;
+}
 
 class Brand extends StatelessWidget {
   final String name;
@@ -445,22 +455,60 @@ Future<T?> panel<T>(
   BuildContext context,
   Widget child, {
   double maxHeightFactor = .78,
-}) => showModalBottomSheet<T>(
-  context: context,
-  backgroundColor: context.card,
-  showDragHandle: true,
-  isScrollControlled: true,
-  useSafeArea: true,
-  constraints: const BoxConstraints(maxWidth: 680),
-  builder: (ctx) => SafeArea(
-    child: ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(ctx).height * maxHeightFactor,
+}) {
+  if (context.getInheritedWidgetOfExactType<prism.ViewScope>() != null) {
+    return prism.showFormSheet<T>(
+      context: context,
+      props: prism.SheetProps(
+        backgroundColor: context.card,
+        detents: [maxHeightFactor],
       ),
-      child: child,
+      builder: (ctx) => Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * maxHeightFactor,
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+  return showModalBottomSheet<T>(
+    context: context,
+    backgroundColor: context.card,
+    showDragHandle: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    constraints: const BoxConstraints(maxWidth: 680),
+    builder: (ctx) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(ctx).height * maxHeightFactor,
+        ),
+        child: child,
+      ),
     ),
-  ),
-);
+  );
+}
+
+Future<T?> snapPanel<T>(
+  BuildContext context,
+  Widget Function(ScrollController?) builder,
+) {
+  if (context.getInheritedWidgetOfExactType<prism.ViewScope>() == null) {
+    return panel<T>(context, builder(null));
+  }
+  return prism.showSnapSheet<T>(
+    context,
+    builder: (ctx, controller) =>
+        Material(type: MaterialType.transparency, child: builder(controller)),
+  );
+}
+
 Future<String?> pickOne(
   BuildContext context,
   String title,
@@ -471,6 +519,7 @@ Future<String?> pickOne(
   context,
   Builder(
     builder: (ctx) => ListView(
+      key: const ValueKey('luma.singleChoice'),
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
       children: [
@@ -479,11 +528,7 @@ Future<String?> pickOne(
           child: Text(title, style: context.strong.copyWith(fontSize: 18)),
         ),
         for (final v in options)
-          ListTile(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            selectedTileColor: context.mist,
+          LumaRow(
             selected: v == selected,
             leading: logos ? Brand(v) : null,
             title: Text(v),
@@ -500,9 +545,8 @@ class ReadingPage extends StatelessWidget {
   final List<Widget> items;
   const ReadingPage(this.title, this.items, {super.key});
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title)),
-    body: SafeArea(
+  Widget build(BuildContext context) {
+    final content = SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
@@ -513,18 +557,51 @@ class ReadingPage extends StatelessWidget {
           ),
         ),
       ),
-    ),
-  );
+    );
+    if (context.getInheritedWidgetOfExactType<prism.ViewScope>() == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: content,
+      );
+    }
+    return Material(
+      color: context.paper,
+      child: prism.PrismScaffold(
+        backgroundColor: context.paper,
+        bar: PreferredSize(
+          preferredSize: const Size.fromHeight(56),
+          child: prism.AppBar(
+            toolbarHeight: 56,
+            title: Text(title),
+            centerTitle: true,
+            leading: Navigator.canPop(context)
+                ? IconButton(
+                    tooltip: '返回',
+                    onPressed: () => Navigator.maybePop(context),
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  )
+                : null,
+          ),
+        ),
+        body: content,
+      ),
+    );
+  }
 }
 
 class Group extends StatelessWidget {
   final List<Widget> children;
   const Group(this.children, {super.key});
   @override
-  Widget build(BuildContext context) => Material(
+  Widget build(BuildContext context) => prism.Surface(
     color: context.card,
-    borderRadius: BorderRadius.circular(22),
+    shape: const RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.all(Radius.circular(22)),
+    ),
     clipBehavior: Clip.antiAlias,
-    child: Column(children: children),
+    child: Material(
+      type: MaterialType.transparency,
+      child: Column(children: children),
+    ),
   );
 }

@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/conversation/conversation.dart';
@@ -84,7 +85,7 @@ Future<String?> searchThread(BuildContext context, Thread thread) {
               onPressed: () => Navigator.pop(ctx),
               child: const Text('取消'),
             ),
-            FilledButton(
+            prism.FilledButton(
               onPressed: hit == null
                   ? null
                   : () => Navigator.pop(ctx, hit.turn!.id),

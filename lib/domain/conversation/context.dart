@@ -8,7 +8,8 @@ class _Selection {
   final String question;
   final List<ConversationData> files;
 
-  _Selection(this.recent, this.plan, this.question, this.files);
+  final List<List<ConversationData>> extras;
+  _Selection(this.recent, this.plan, this.question, this.files, this.extras);
 
   List<ConversationData> get messages => [
     for (var i = plan.keep - 1; i >= 0; i--) ...[
@@ -18,6 +19,7 @@ class _Selection {
         if (recent[i].attachments.isNotEmpty)
           'attachments': recent[i].attachments,
       },
+      ...extras[i],
       {'role': 'assistant', 'content': recent[i].answer},
     ],
     {
@@ -48,8 +50,10 @@ _Selection _selectHistory(
   int maxTurns,
   int window,
   int reserved,
-  int summary,
-) {
+  int summary, {
+  List<ConversationData> Function(AnswerVersion)? historyItems,
+}) {
+  final extras = <List<ConversationData>>[];
   final current = _sum(4 + estimateTokens(question), _payloadTokens(files));
   final recent = <Turn>[];
   final costs = <int>[];
@@ -62,9 +66,14 @@ _Selection _selectHistory(
       final selected = turn.current;
       if (!selected.successful) continue;
       recent.add(turn);
+      final items = historyItems?.call(selected) ?? const <ConversationData>[];
+      extras.add(items);
       costs.add(
         _sum(
-          8 + turn._questionTokens + selected._answerTokens,
+          8 +
+              turn._questionTokens +
+              selected._answerTokens +
+              estimateMessageTokens(items),
           _payloadTokens(turn.attachments),
         ),
       );
@@ -78,7 +87,7 @@ _Selection _selectHistory(
       summary: summary,
     );
     if (end == 0 || plan.keep + plan.excerpts < recent.length) {
-      return _Selection(recent, plan, question, files);
+      return _Selection(recent, plan, question, files, extras);
     }
     batch *= 2;
   }
@@ -92,6 +101,7 @@ _Selection _selectHistory(
   required int window,
   required int reserved,
   required bool compress,
+  List<ConversationData> Function(AnswerVersion)? historyItems,
 }) {
   final end = thread.turns.length - (retry ? 1 : 0);
   RangeError.checkNotNegative(end, 'history');
@@ -104,6 +114,7 @@ _Selection _selectHistory(
     window,
     reserved,
     compress ? -1 : 0,
+    historyItems: historyItems,
   );
   final messages = selection.messages;
   if (selection.plan.excerpts != 0) {

@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'dart:convert';
 import 'dart:math';
 
@@ -229,7 +230,7 @@ class _ProbeState extends State<ProbePanel> {
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       children: [
-        ListTile(
+        LumaRow(
           contentPadding: EdgeInsets.zero,
           title: Text(g.model, style: context.strong.copyWith(fontSize: 18)),
           trailing: g.ids.length <= 1
@@ -249,7 +250,7 @@ class _ProbeState extends State<ProbePanel> {
         Text('点选一项，确认后单独测试。切换测试模型和测试结果都不会修改设置。', style: context.small),
         const SizedBox(height: 8),
         for (final e in probes.entries)
-          ListTile(
+          LumaRow(
             contentPadding: EdgeInsets.zero,
             title: Text(e.value),
             subtitle: results.containsKey(e.key)
@@ -268,7 +269,7 @@ class _ProbeState extends State<ProbePanel> {
             leading: active == e.key
                 ? const SizedBox.square(
                     dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: prism.ActivityIndicator(size: 18),
                   )
                 : null,
             onTap: running == null ? () => test(e.key, e.value) : null,

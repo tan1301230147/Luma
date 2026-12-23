@@ -130,7 +130,7 @@ class _ConfigPageState extends State<ConfigPage> {
         ),
         const SizedBox(height: 16),
         Group([
-          ListTile(
+          LumaRow(
             leading: Icon(
               picker ? Icons.file_upload_outlined : Icons.refresh_rounded,
             ),
@@ -138,13 +138,13 @@ class _ConfigPageState extends State<ConfigPage> {
             onTap: busy ? null : () => load(),
           ),
           if (picker)
-            ListTile(
+            LumaRow(
               leading: const Icon(Icons.file_download_outlined),
               title: const Text('导出配置'),
               subtitle: Text('仅导出供应商与模型设置', style: context.small),
               onTap: busy ? null : export,
             ),
-          ListTile(
+          LumaRow(
             leading: const Icon(Icons.restore_rounded),
             title: const Text('恢复上次配置'),
             subtitle: Text('恢复编辑或载入前的设置，不影响对话', style: context.small),

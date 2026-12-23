@@ -49,7 +49,7 @@ class ImpactTest(unittest.TestCase):
             if args[0] == "gh":
                 self.assertEqual(args[1:3], ["release", "list"])
                 self.assertIn("--exclude-drafts", args)
-                self.assertIn("--exclude-pre-releases", args)
+                self.assertNotIn("--exclude-pre-releases", args)
                 return self.gh(args)
             self.assertEqual(args[0], "git")
             return check_output(args, **kwargs)

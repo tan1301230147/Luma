@@ -35,7 +35,7 @@ def last_release_ref():
     # Failed builds and unpublished drafts must not move the comparison base.
     releases = json.loads(subprocess.check_output([
         "gh", "release", "list", "--repo", REPOSITORY, "--exclude-drafts",
-        "--exclude-pre-releases", "--limit", "1", "--json", "tagName",
+        "--limit", "1", "--json", "tagName",
     ], text=True, timeout=60))
     if releases == []:
         return None

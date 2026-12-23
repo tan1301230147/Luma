@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,7 +29,7 @@ void main() {
       await w.pumpAndSettle();
       final trigger = find.byTooltip('对话选项');
       final title = find.descendant(
-        of: find.byType(TextButton),
+        of: find.byType(prism.TextButton),
         matching: find.text('Luma'),
       );
       expect(
@@ -36,7 +37,9 @@ void main() {
         closeTo(w.getCenter(find.byType(Exchange)).dx, 1),
       );
       final anchor = w.getRect(
-        find.ancestor(of: trigger, matching: find.byType(IconButton)).first,
+        find
+            .ancestor(of: trigger, matching: find.byType(prism.IconButton))
+            .first,
       );
       await w.tap(trigger);
       await w.pumpAndSettle();

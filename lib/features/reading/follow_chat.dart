@@ -374,6 +374,8 @@ class FollowChatState extends State<FollowChat> {
         controller: scroll,
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         center: _center,
+        // Give the adjacent reply time to parse before it scrolls into view.
+        scrollCacheExtent: const ScrollCacheExtent.viewport(1),
         slivers: [
           if (_start > 0)
             SliverList.builder(
@@ -444,10 +446,8 @@ class FollowChatState extends State<FollowChat> {
         child: ValueListenableBuilder<bool>(
           valueListenable: _showJump,
           builder: (ctx, visible, _) => visible
-              ? Material(
-                  elevation: 3,
-                  color: ctx.card,
-                  shape: CircleBorder(side: BorderSide(color: ctx.line)),
+              ? LumaGlass(
+                  radius: 24,
                   child: IconButton(
                     tooltip: '回到最新消息',
                     onPressed: resume,

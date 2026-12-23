@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import '../../action_glyph.dart';
@@ -191,25 +192,24 @@ class _HistoryState extends State<History> {
       spacing: 8,
       children: [
         for (final value in HistorySection.values)
-          ChoiceChip(
-            selectedColor: context.mist,
+          prism.Chip(
             selected: section == value,
-            label: Text(value.label),
-            onSelected: (_) => setState(() => section = value),
+            label: value.label,
+            onPressed: () => setState(() => section = value),
           ),
         if (tag != null || widget.items.any((t) => t.tags.isNotEmpty))
           Builder(
-            builder: (anchor) => FilterChip(
+            builder: (anchor) => prism.Chip(
               selected: tag != null,
-              label: Text(tag ?? '标签'),
-              onSelected: (_) => tags(anchor),
+              label: tag ?? '标签',
+              onPressed: () => tags(anchor),
             ),
           ),
         Builder(
-          builder: (anchor) => FilterChip(
+          builder: (anchor) => prism.Chip(
             selected: period.kind != 0,
-            label: Text(period.kind == 0 ? '日期' : period.label),
-            onSelected: (_) => dates(anchor),
+            label: period.kind == 0 ? '日期' : period.label,
+            onPressed: () => dates(anchor),
           ),
         ),
       ],

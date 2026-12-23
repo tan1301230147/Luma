@@ -53,11 +53,8 @@ void main() {
     await show(tester, const McpPage());
     await tester.tap(find.text('日历'));
     await tester.pumpAndSettle();
-    final fields = find.byType(TextFormField);
-    expect(
-      tester.widget<TextField>(find.byType(TextField).at(2)).obscureText,
-      isTrue,
-    );
+    final fields = find.byType(LumaField);
+    expect(tester.widget<LumaField>(fields.at(2)).obscureText, isTrue);
     await tester.enterText(fields.at(1), 'https://other.invalid/mcp');
     await tester.pumpAndSettle();
     await tester.enterText(fields.at(2), 'second-token');

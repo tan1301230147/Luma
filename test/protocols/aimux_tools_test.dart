@@ -28,6 +28,7 @@ void main() {
       addTearDown(() => server.close(force: true));
       final requests = <Json>[];
       final calls = <String>[];
+      String? fixedCallId;
       final model = Gateway(
         url: 'http://127.0.0.1:${server.port}/v1',
         key: 'synthetic-model-key',
@@ -46,11 +47,10 @@ void main() {
           utf8.encode(
             name == null
                 ? sdkReply('responses', body['model'])
-                : sdkCall(
-                    'responses',
-                    body['model'],
-                    name: name,
-                  ).replaceAll('call_one', 'call_${requests.length}'),
+                : sdkCall('responses', body['model'], name: name).replaceAll(
+                    'call_one',
+                    fixedCallId ?? 'call_${requests.length}',
+                  ),
           ),
         );
         await req.response.close();
@@ -76,9 +76,12 @@ void main() {
         String text = '你好',
         int pairs = 0,
         int expected = 1,
+        bool follow = false,
       }) async {
-        c.newChat();
-        await c.applyBook(Book([g]));
+        if (!follow) {
+          c.newChat();
+          await c.applyBook(Book([g]));
+        }
         if (pairs > 0) {
           c.updateDraft(text);
           c.current!.turns.add(
@@ -156,6 +159,31 @@ void main() {
       final direct = await send(model.withTools(['function', 'local_time']));
       expect(direct['tools'].single['name'], 'local_time');
       expect(direct['tools'].single.containsKey('defer_loading'), false);
+      // A supplier can restart numbering with every new user turn.
+      final clock = model.withTools(['function', 'local_time']);
+      fixedCallId = 'call_1';
+      calls.add('local_time');
+      final first = await send(clock, expected: 2);
+      final pair = (first['input'] as List).skip(2).toList();
+      expect(pair, hasLength(2));
+      expect(pair.last['output'], contains('UTC'));
+      final restored = Thread.from(jsonDecode(jsonEncode(c.current!.toJson())));
+      expect(restored.turns.single.current.initialClock, isNull);
+      calls.add('local_time');
+      final second = await send(clock, text: '现在几点', follow: true, expected: 2);
+      final before = requests[requests.length - 2]['input'] as List;
+      expect(before.skip(2).take(2), pair);
+      final after = second['input'] as List;
+      expect(after.where((m) => m['call_id'] != null).map((m) => m['type']), [
+        'function_call',
+        'function_call_output',
+      ]);
+      expect(after.take(4), [before.first, before[1], before[4], before.last]);
+      expect(after.last['call_id'], fixedCallId);
+      final third = await send(clock, text: '继续', follow: true);
+      expect(third['input'].take(6), after);
+      expect(third['input'], hasLength(8));
+      fixedCallId = null;
       calls.addAll(List.filled(4, 'local_time'));
       final last = await send(
         model.withTools(['function', 'local_time', 'tool_search']),

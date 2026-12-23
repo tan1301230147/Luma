@@ -25,6 +25,7 @@ class _ChatRun {
   final Agent agent;
   Timer? repaint, partial;
   _Approval? approval;
+  UserPrompt? prompt;
   bool finished = false;
 
   _ChatRun(this.thread, this.agent);
@@ -52,5 +53,7 @@ class _ChatRun {
     repaint?.cancel();
     partial?.cancel();
     approval?.resolve(false);
+    prompt?.finish(skip: true);
+    prompt = null;
   }
 }

@@ -162,12 +162,44 @@ class AimuxApi extends ModelApi {
     }
   }
 
+  // A new run may reuse an ID. Only remove complete clock pairs from
+  // earlier turns. Calls within this run are checked by ToolExecutor.
+  void _dropConflictingClocks(Set<String> ids) {
+    final question = input.lastIndexWhere((m) => m['role'] == 'user');
+    for (var i = question - 2; i >= 0; i--) {
+      final id = _clockId(input[i], 'assistant', 'tool-call');
+      if (id != null &&
+          ids.contains(id) &&
+          _clockId(input[i + 1], 'tool', 'tool-result') == id) {
+        input.removeRange(i, i + 2);
+        i--;
+      }
+    }
+  }
+
+  static String? _clockId(Json message, String role, String type) {
+    if (message['role'] != role) return null;
+    if (message['content'] case [
+      {
+        'type': final kind,
+        'toolName': 'local_time',
+        'toolCallId': final String id,
+      },
+    ] when kind == type) {
+      return id;
+    }
+    return null;
+  }
+
   @override
   void appendResults(
     ModelStep step,
     List<ToolCall> calls,
     List<String> results,
   ) {
+    if (gateway.protocol == 'responses' && calls.isNotEmpty) {
+      _dropConflictingClocks(calls.map((call) => call.id).toSet());
+    }
     input.addAll([
       {
         'role': 'assistant',

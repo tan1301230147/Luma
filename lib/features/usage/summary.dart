@@ -191,7 +191,7 @@ class _SummaryPanel extends StatelessWidget {
             : row.billed
             ? '供应商实报'
             : '估算 · ${row.data['rateSource'] ?? '原单价'}';
-        return ListTile(
+        return LumaRow(
           contentPadding: EdgeInsets.zero,
           title: Text('${row.model} · ${row.state}', style: context.strong),
           subtitle: Text(

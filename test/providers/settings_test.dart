@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/file_vault.dart';
@@ -30,6 +31,7 @@ Future<void> settings(WidgetTester t) async {
   addTearDown(t.view.resetDevicePixelRatio);
   await t.pumpWidget(
     MaterialApp(
+      localizationsDelegates: const [PrismChineseDelegate()],
       theme: design(),
       home: Settings(_value, Ledger(FileVault(Directory('unused')))),
     ),
@@ -41,6 +43,7 @@ void main() {
   testWidgets('Chat cannot enable search disabled in the model', (t) async {
     await t.pumpWidget(
       MaterialApp(
+        localizationsDelegates: const [PrismChineseDelegate()],
         home: Scaffold(
           body: EffortPanel(_value.withTools(['function']), search: true),
         ),
@@ -57,6 +60,7 @@ void main() {
       addTearDown(t.view.resetDevicePixelRatio);
       await t.pumpWidget(
         MaterialApp(
+          localizationsDelegates: const [PrismChineseDelegate()],
           theme: design(dark: true),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(
@@ -124,6 +128,7 @@ void main() {
       var book = Book([_value]);
       await t.pumpWidget(
         MaterialApp(
+          localizationsDelegates: const [PrismChineseDelegate()],
           home: Scaffold(
             body: Chooser(
               book,
@@ -154,6 +159,7 @@ void main() {
       addTearDown(t.view.reset);
       await t.pumpWidget(
         MaterialApp(
+          localizationsDelegates: const [PrismChineseDelegate()],
           theme: design(dark: true),
           builder: (c, child) => MediaQuery(
             data: MediaQuery.of(c).copyWith(
@@ -173,8 +179,8 @@ void main() {
       await tap(t, find.text('函数调用'));
       expect(find.text('请先在 API 工具中开启函数调用'), findsOneWidget);
       await tap(t, find.text('本地工具'));
-      SwitchListTile toggle(String name) =>
-          t.widget(find.widgetWithText(SwitchListTile, name));
+      LumaSwitchRow toggle(String name) =>
+          t.widget(find.widgetWithText(LumaSwitchRow, name));
       expect(toggle('获取本地时间').value, isTrue);
       expect(toggle('获取本地时间').onChanged, isNull);
       expect(toggle('Python 沙箱').value, isFalse);
@@ -194,7 +200,7 @@ void main() {
   testWidgets('Edited supplier drafts require discard confirmation', (t) async {
     await settings(t);
     await t.enterText(
-      find.widgetWithText(TextFormField, _value.url),
+      find.widgetWithText(LumaField, _value.url),
       'https://test.invalid',
     );
     await t.pumpAndSettle();
@@ -216,17 +222,17 @@ void main() {
       expect(find.text('64K'), findsOneWidget);
       expect(
         t
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '128K'))
+            .widget<LumaChoice>(find.widgetWithText(LumaChoice, '128K'))
             .onSelected,
         isNotNull,
       );
       expect(find.text('可用上限 128K'), findsOneWidget);
       expect(find.textContaining('1K = 1000 Tokens'), findsOneWidget);
       expect(find.text('1M'), findsOneWidget);
-      expect(find.byType(TextFormField), findsOneWidget);
+      expect(find.byType(LumaField), findsOneWidget);
       await tap(t, find.text('自定义').first);
       await tap(t, find.text('自定义').last);
-      final fields = find.byType(TextFormField);
+      final fields = find.byType(LumaField);
       expect(fields, findsNWidgets(3));
       await t.enterText(fields.at(1), '16');
       await t.enterText(fields.last, '32');
@@ -248,16 +254,14 @@ void main() {
       await tap(t, find.text('API 工具'));
       expect(
         t
-            .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, '工具搜索'))
+            .widget<LumaSwitchRow>(find.widgetWithText(LumaSwitchRow, '工具搜索'))
             .value,
         isFalse,
       );
       await tap(t, find.text('本地工具'));
       expect(
         t
-            .widget<SwitchListTile>(
-              find.widgetWithText(SwitchListTile, '获取本地时间'),
-            )
+            .widget<LumaSwitchRow>(find.widgetWithText(LumaSwitchRow, '获取本地时间'))
             .value,
         isFalse,
       );
@@ -276,6 +280,7 @@ void main() {
       addTearDown(t.view.resetViewInsets);
       await t.pumpWidget(
         MaterialApp(
+          localizationsDelegates: const [PrismChineseDelegate()],
           theme: design(dark: true),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(
@@ -293,7 +298,7 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
-      await t.enterText(find.byType(TextField), 'model-199');
+      await t.enterText(find.byType(prism.SearchField), 'model-199');
       await t.pumpAndSettle();
       expect(find.textContaining('model-199'), findsWidgets);
     },
@@ -303,7 +308,7 @@ void main() {
     'Fetching models needs confirmation when reusing a key at a new URL',
     (t) async {
       await settings(t);
-      final url = find.widgetWithText(TextFormField, _value.url);
+      final url = find.widgetWithText(LumaField, _value.url);
       await t.enterText(url, 'https://changed.invalid/v1');
       await t.pumpAndSettle();
       expect(find.text('拉取模型'), findsOneWidget);
@@ -312,7 +317,7 @@ void main() {
       expect(find.textContaining('changed.invalid'), findsWidgets);
       await tap(t, find.text('取消'));
       expect(find.text('拉取模型'), findsOneWidget);
-      final key = find.widgetWithText(TextFormField, 'API Key');
+      final key = find.widgetWithText(LumaField, 'API Key');
       await t.enterText(key, 'replacement');
       await t.enterText(key, ' ${_value.key} ');
       await tap(t, find.text('能力测试'));
@@ -338,6 +343,7 @@ void main() {
     addTearDown(t.view.reset);
     await t.pumpWidget(
       MaterialApp(
+        localizationsDelegates: const [PrismChineseDelegate()],
         theme: design(),
         home: Scaffold(
           body: Chooser(
@@ -353,19 +359,18 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(EditableText), findsNothing);
     expect(find.text('添加供应商'), findsNothing);
     expect(find.byTooltip('编辑供应商'), findsNothing);
     expect(find.byTooltip('删除供应商'), findsNothing);
     expect(find.text(defaultModel), findsNWidgets(2));
-    final tabs = [
-      for (final label in ['全部', '收藏', '最近'])
-        t.getRect(find.widgetWithText(TextButton, label)),
+    final bar = t.getRect(find.byType(prism.SegmentedControl<String>));
+    expect(bar.left, t.getTopLeft(find.text('切换模型')).dx);
+    expect(bar.right, 375 - bar.left);
+    final centers = [
+      for (final label in ['全部', '收藏', '最近']) t.getCenter(find.text(label)).dx,
     ];
-    expect(tabs.first.left, t.getTopLeft(find.text('切换模型')).dx);
-    expect(tabs.last.right, 375 - tabs.first.left);
-    expect(tabs[1].width, closeTo(tabs.first.width, 1));
-    expect(tabs.last.width, closeTo(tabs.first.width, 1));
+    expect(centers[1] - centers[0], closeTo(centers[2] - centers[1], 1));
     await tap(t, find.text('最近'));
     expect(find.text('第二家'), findsOneWidget);
     expect(find.text('second'), findsOneWidget);
@@ -379,13 +384,14 @@ void main() {
   testWidgets('Assistant model picker still filters by ID', (t) async {
     await t.pumpWidget(
       MaterialApp(
+        localizationsDelegates: const [PrismChineseDelegate()],
         home: Scaffold(
           body: Chooser(Book([_value]), assistantDefault: ('', '')),
         ),
       ),
     );
-    expect(find.byType(TextField), findsOneWidget);
-    await t.enterText(find.byType(TextField), 'ANOTH');
+    expect(find.byType(prism.SearchField), findsOneWidget);
+    await t.enterText(find.byType(prism.SearchField), 'ANOTH');
     await t.pumpAndSettle();
     expect(find.text(defaultModel), findsNothing);
     expect(find.text('another'), findsOneWidget);

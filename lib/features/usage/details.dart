@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import '../../action_glyph.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -72,7 +73,7 @@ class RequestPage extends StatelessWidget {
                     final id = e.key.endsWith('ID') || e.key == '本机流水号';
                     final label = Text(e.key, style: context.small);
                     final value = id && e.value.length > 14
-                        ? Tooltip(
+                        ? prism.Tooltip(
                             message: e.value,
                             child: Text(
                               '${e.value.substring(0, 7)}…${e.value.substring(e.value.length - 5)}',
@@ -150,7 +151,7 @@ class RequestPage extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
           children: [
             if (onTrace != null)
-              ListTile(
+              LumaRow(
                 title: const Text('导出本次请求'),
                 leading: const Icon(Icons.file_download_outlined),
                 onTap: () => onTrace!(r.id),

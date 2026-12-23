@@ -328,7 +328,7 @@ class _StatsChartState extends State<_StatsChart>
             icon: const ActionIcon(ActionGlyph.previous),
           ),
           Expanded(
-            child: Tooltip(
+            child: prism.Tooltip(
               message: '取消时段筛选',
               child: InkWell(
                 onTap: () => _select(null),

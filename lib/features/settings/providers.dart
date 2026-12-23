@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import '../../action_glyph.dart';
@@ -55,7 +56,7 @@ class _ProvidersState extends State<Providers> {
       ],
       Group([
         for (final (i, g) in book.items.indexed)
-          ListTile(
+          LumaRow(
             leading: Brand(g.provider),
             title: Text(g.name, style: context.strong),
             subtitle: Text(
@@ -77,7 +78,7 @@ class _ProvidersState extends State<Providers> {
           ),
       ]),
       const SizedBox(height: 16),
-      FilledButton.icon(
+      prism.FilledButton.icon(
         onPressed: busy
             ? null
             : () => update(() => widget.open(book.items.length)),

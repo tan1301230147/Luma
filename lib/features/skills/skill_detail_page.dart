@@ -86,7 +86,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
         if (widget.previous != null) source('将替换', widget.previous!.source),
         const SizedBox(height: 12),
         Group([
-          ListTile(
+          LumaRow(
             leading: Icon(Icons.info_outline_rounded, color: context.accent),
             title: const Text('使用与权限'),
             subtitle: Text(
@@ -95,7 +95,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
             ),
           ),
           const Divider(height: 1, indent: 16),
-          SwitchListTile(
+          LumaSwitchRow(
             title: Text(preview ? '导入后启用' : '启用技能'),
             subtitle: Text('在提问中输入 @$name 调用', style: context.small),
             value: showAuto,
@@ -111,7 +111,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
           ),
           if (showAuto) ...[
             const Divider(height: 1, indent: 16),
-            SwitchListTile(
+            LumaSwitchRow(
               title: const Text('自动匹配'),
               subtitle: Text('根据提问与技能名称、描述的相似度选择', style: context.small),
               value: preview ? automatic : skill.automatic,
@@ -144,7 +144,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
               collapsedShape: const Border(),
               children: [
                 for (final file in skill.scripts.entries)
-                  ListTile(
+                  LumaRow(
                     title: Text(file.key),
                     leading: const Icon(Icons.code_rounded),
                     trailing: const Icon(Icons.chevron_right_rounded),
@@ -179,7 +179,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
         ]),
         const SizedBox(height: 20),
         if (preview)
-          FilledButton(
+          prism.FilledButton(
             onPressed: busy ? null : _save,
             child: Text(widget.previous == null ? '确认导入' : '确认更新'),
           )
@@ -208,7 +208,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
     String name,
     String text,
     IconData icon,
-  ) => ListTile(
+  ) => LumaRow(
     leading: Icon(icon, color: context.accent),
     title: Text(name),
     trailing: const Icon(Icons.chevron_right_rounded),

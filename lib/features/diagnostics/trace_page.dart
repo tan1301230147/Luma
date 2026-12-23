@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
@@ -193,13 +194,13 @@ class _TracePageState extends State<_TracePage> {
           children: [
             if (widget.save != null) ...[
               Group([
-                SwitchListTile.adaptive(
+                LumaSwitchRow(
                   title: const Text('记录后续请求'),
                   subtitle: const Text('本机明文保留 7 天，关闭后不再记录新的回答'),
                   value: widget.thread.debugLogging,
                   onChanged: busy ? null : toggle,
                 ),
-                ListTile(
+                LumaRow(
                   title: const Text('清除调试记录'),
                   leading: const Icon(Icons.delete_outline),
                   onTap: busy ? null : clear,
@@ -238,7 +239,7 @@ class _TracePageState extends State<_TracePage> {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               const SizedBox(height: 12),
-              OutlinedButton.icon(
+              prism.OutlinedButton.icon(
                 icon: const Icon(Icons.folder_open_outlined),
                 label: Text(
                   selected ?? '查看文件',
@@ -255,7 +256,7 @@ class _TracePageState extends State<_TracePage> {
                               shrinkWrap: true,
                               children: [
                                 for (final name in preview.files.keys)
-                                  ListTile(
+                                  LumaRow(
                                     title: Text(name),
                                     selected: name == selected,
                                     onTap: () => Navigator.pop(ctx, name),
@@ -293,7 +294,7 @@ class _TracePageState extends State<_TracePage> {
               const SizedBox(height: 8),
               Text('当前文件 ${utf8.encode(body).length} 字节', style: context.small),
               const SizedBox(height: 16),
-              FilledButton.icon(
+              prism.FilledButton.icon(
                 onPressed: busy ? null : saveZip,
                 icon: const Icon(Icons.file_download_outlined),
                 label: const Text('保存 ZIP 文件'),

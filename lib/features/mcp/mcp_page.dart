@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -56,7 +57,7 @@ class McpPage extends StatelessWidget {
           if (service.servers.isNotEmpty) ...[
             Group([
               for (final server in service.servers)
-                ListTile(
+                LumaRow(
                   title: Text(
                     server.name,
                     maxLines: 1,
@@ -77,7 +78,7 @@ class McpPage extends StatelessWidget {
                   onTap: service.busy ? null : () => edit(server),
                   trailing: Semantics(
                     label: '启用 ${server.name}',
-                    child: Switch(
+                    child: LumaSwitch(
                       value: server.enabled,
                       onChanged: service.busy
                           ? null
@@ -104,7 +105,7 @@ class McpPage extends StatelessWidget {
             const SizedBox(height: 24),
           ],
           if (service.busy) const LinearProgressIndicator(),
-          FilledButton.icon(
+          prism.FilledButton.icon(
             onPressed: service.busy ? null : () => edit(),
             icon: const Icon(Icons.add_rounded),
             label: const Text('添加服务器'),
@@ -146,7 +147,7 @@ Future<bool> askMcpApproval(BuildContext context, McpApproval request) async {
           onPressed: () => Navigator.pop(ctx, false),
           child: const Text('拒绝'),
         ),
-        FilledButton(
+        prism.FilledButton(
           onPressed: () => Navigator.pop(ctx, true),
           child: const Text('允许这一次'),
         ),

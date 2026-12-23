@@ -1,3 +1,4 @@
+import 'package:luma_agent/style.dart';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,9 +16,9 @@ import '../chat/session_test.dart' show Memory;
 const _setup = '配置供应商，开启对话';
 const _url = 'http://127.0.0.1:18783/v1';
 const _key = 'synthetic';
-Finder get _address => find.widgetWithText(TextFormField, '供应商地址 · Base URL');
-Finder get _credential => find.widgetWithText(TextFormField, 'API Key');
-Finder get _model => find.widgetWithText(TextFormField, '模型 ID');
+Finder get _address => find.widgetWithText(LumaField, '供应商地址 · Base URL');
+Finder get _credential => find.widgetWithText(LumaField, 'API Key');
+Finder get _model => find.widgetWithText(LumaField, '模型 ID');
 
 class _FailedCatalog extends Fake implements HttpClient {
   final requests = <Uri>[];
@@ -158,19 +159,19 @@ void main() {
     final s = _Session(w);
     await s.start();
     await s.tap(find.text(_setup));
-    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(LumaChoice), findsNothing);
     expect(find.text('Responses'), findsOneWidget);
     await s.tap(find.text('OpenAI'));
     final presets = find.descendant(
-      of: find.byType(BottomSheet),
-      matching: find.byType(ListTile),
+      of: find.byKey(const ValueKey('luma.singleChoice')),
+      matching: find.byType(LumaRow),
     );
     expect(
-      w.widgetList<ListTile>(presets).map((item) => (item.title as Text).data),
+      w.widgetList<LumaRow>(presets).map((item) => (item.title as Text).data),
       ['OpenAI', 'Claude', 'Gemini', '自定义'],
     );
     await s.tap(find.text('Claude'));
-    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(LumaChoice), findsNothing);
     expect(find.text(services['Anthropic']!), findsOneWidget);
     expect(find.text('Claude Messages'), findsOneWidget);
     expect(find.textContaining('可能产生费用'), findsOneWidget);
@@ -197,8 +198,8 @@ void main() {
       await s.type(_address, _url);
       await s.type(_credential, _key);
       await s.type(_model, 'demo');
-      expect(find.byType(ChoiceChip), findsNWidgets(3));
-      for (final chip in find.byType(ChoiceChip).evaluate()) {
+      expect(find.byType(LumaChoice), findsNWidgets(3));
+      for (final chip in find.byType(LumaChoice).evaluate()) {
         expect(chip.size!.height, greaterThanOrEqualTo(48));
       }
       expect(find.textContaining('/chat/completions'), findsOneWidget);
@@ -206,10 +207,10 @@ void main() {
       expect(find.text('Claude Messages'), findsNothing);
       expect(find.text('Gemini API'), findsNothing);
       await s.tap(find.text('Responses'));
-      await s.tap(find.widgetWithText(ChoiceChip, 'Claude'));
+      await s.tap(find.widgetWithText(LumaChoice, 'Claude'));
       expect(find.text('Claude Messages'), findsOneWidget);
       expect(find.text('Responses'), findsNothing);
-      await s.tap(find.widgetWithText(ChoiceChip, family));
+      await s.tap(find.widgetWithText(LumaChoice, family));
       expect(find.textContaining(endpoint), findsOneWidget);
       await s.tap(find.text('保存配置'));
       expect(s.saved.provider, '自定义');
@@ -235,7 +236,7 @@ void main() {
     await s.start(size: const Size(420, 1150));
     await s.tap(find.text(_setup));
     await s.tap(find.text('保存配置'));
-    expect(find.widgetWithText(TextFormField, '请填写 API Key'), findsOneWidget);
+    expect(find.widgetWithText(LumaField, '请填写 API Key'), findsOneWidget);
     expect(s.vault.values['gateway'], isNull);
     expect(s.requests, isEmpty);
   });
@@ -247,10 +248,7 @@ void main() {
     await s.custom();
     await s.tap(find.text('保存配置'));
     expect(find.textContaining('请输入完整供应商地址').hitTestable(), findsOneWidget);
-    expect(
-      find.widgetWithText(TextFormField, '请填写模型 ID 或拉取模型'),
-      findsOneWidget,
-    );
+    expect(find.widgetWithText(LumaField, '请填写模型 ID 或拉取模型'), findsOneWidget);
     await s.type(_address, _url);
     await s.type(_credential, _key);
     final client = _FailedCatalog();
@@ -302,7 +300,7 @@ void main() {
     await s.start(size: const Size(420, 1150));
     await s.type(find.byType(TextField), '先写好问题');
     await s.tap(find.byTooltip('发送'));
-    await s.type(find.widgetWithText(TextFormField, services['OpenAI']!), _url);
+    await s.type(find.widgetWithText(LumaField, services['OpenAI']!), _url);
     s.vault.reject = true;
     await s.tap(find.text('保存配置'));
     expect(find.text('供应商配置保存失败'), findsOneWidget);

@@ -8,7 +8,7 @@ extension _Drawer on _ChatPageState {
     final original = c.assistant;
     await Navigator.push(
       context,
-      MaterialPageRoute(
+      prism.CardPageRoute(
         builder: (_) => Preferences(
           () => c.book,
           setup,
@@ -38,7 +38,7 @@ extension _Drawer on _ChatPageState {
     unawaited(
       Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => Stats(c.ledger)),
+        prism.CardPageRoute(builder: (_) => Stats(c.ledger)),
       ),
     );
     if (await saved > 0 && mounted) toast(context, '部分补估费用未能保存');
@@ -59,7 +59,7 @@ extension _Drawer on _ChatPageState {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(14, 22, 14, 12),
               children: [
-                ListTile(
+                LumaRow(
                   leading: const Mark(42),
                   title: Text(
                     'Luma',
@@ -71,7 +71,7 @@ extension _Drawer on _ChatPageState {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                ListTile(
+                LumaRow(
                   leading: const Icon(Icons.history_rounded),
                   title: const Text('聊天历史'),
                   trailing: const Icon(Icons.search_rounded),
@@ -81,7 +81,7 @@ extension _Drawer on _ChatPageState {
                   },
                 ),
                 Divider(color: context.line),
-                ListTile(
+                LumaRow(
                   leading: const ActionIcon(ActionGlyph.compose, size: 23),
                   title: const Text('新对话'),
                   onTap: () {
@@ -89,7 +89,7 @@ extension _Drawer on _ChatPageState {
                     newChat();
                   },
                 ),
-                ListTile(
+                LumaRow(
                   leading: const Icon(Icons.timer_outlined),
                   title: const Text('临时对话'),
                   onTap: () {
@@ -126,7 +126,7 @@ extension _Drawer on _ChatPageState {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Column(
               children: [
-                ListTile(
+                LumaRow(
                   leading: const Icon(Icons.bar_chart_rounded),
                   title: const Text('用量统计'),
                   onTap: () {
@@ -134,7 +134,7 @@ extension _Drawer on _ChatPageState {
                     statistics();
                   },
                 ),
-                ListTile(
+                LumaRow(
                   leading: const Icon(Icons.settings_outlined),
                   title: const Text('设置'),
                   trailing: const Icon(Icons.chevron_right_rounded),
@@ -162,11 +162,13 @@ extension _Drawer on _ChatPageState {
     final secondary = t == chat.current ? context.ink : context.secondary;
     final draft = t.draft.isNotEmpty || t.draftAttachments.isNotEmpty;
     final detail = [
-      if (t.temporary && (status == '生成中' || status == '待确认')) '临时',
+      if (t.temporary &&
+          (status == '生成中' || status == '待确认' || status == '待回答'))
+        '临时',
       if (draft && status != null) '草稿',
     ];
     final color = switch (status) {
-      '生成中' || '待确认' => context.accent,
+      '生成中' || '待确认' || '待回答' => context.accent,
       '失败' || '已中断' => Theme.of(context).colorScheme.error,
       _ => secondary,
     };

@@ -9,6 +9,7 @@ import 'package:luma_agent/features/chat/chat_controller.dart';
 import 'package:luma_agent/features/preview/preview.dart';
 import 'package:luma_agent/follow_chat.dart';
 import 'package:luma_agent/main.dart';
+import 'package:luma_agent/style.dart';
 import 'package:luma_agent/services/agent/model_api.dart';
 import 'package:luma_agent/features/assistants/assistant_store.dart';
 import 'package:luma_agent/services/skills/skill_store.dart';
@@ -117,7 +118,9 @@ class _Page {
     await w.tap(f);
     // An open stream keeps its progress indicator animating.
     await w.pump();
-    await w.pump(const Duration(milliseconds: 400));
+    // The snap sheet measures its child before starting the spring.
+    await w.pump(const Duration(milliseconds: 16));
+    await w.pump(const Duration(milliseconds: 650));
     await w.pump();
   }
 
@@ -315,7 +318,7 @@ void main() {
     await page.tap(find.text(g.name));
     await w.pumpAndSettle();
     expect(find.byTooltip('显示密钥'), findsOneWidget);
-    await w.enterText(find.byType(TextFormField).first, '新的名称');
+    await w.enterText(find.byType(LumaField).first, '新的名称');
     await w.scrollUntilVisible(
       find.text('保存配置'),
       220,

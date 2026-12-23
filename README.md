@@ -12,6 +12,12 @@ Luma 是一款在自己设备上运行的 AI 聊天助手，支持 Android、Win
 
 ## 下载
 
+**[下载未稳定测试版](https://github.com/tan1301230147/Luma/releases)**　从 `0.2.2` 起重新编号，沿用原 2.x 的 `v2` 数据目录。部分系统会将其视为降级，安装前请先备份。请使用同一预发布页面中的安装包和校验清单。
+
+`0.x` 表示未稳定。新增功能升第二位（如 `0.2.2 → 0.3.0`），可能包含破坏性 API 变更。修复和小改进升第三位（如 `0.2.2 → 0.2.3`），原则上保持兼容。进入 `1.x` 的时间由项目负责人决定。
+
+下表为最近的正式版下载。
+
 | 平台 | 下载 |
 | --- | --- |
 | Android | [![Android APK · ARMv8](screenshots/download/Luma-Android-arm64-v8a.apk.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Android-arm64-v8a.apk)<br>[![Android APK · ARMv7](screenshots/download/Luma-Android-armeabi-v7a.apk.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Android-armeabi-v7a.apk)<br>[![Android APK · x64](screenshots/download/Luma-Android-x86_64.apk.svg)](https://github.com/tan1301230147/Luma/releases/latest/download/Luma-Android-x86_64.apk) |
@@ -65,7 +71,9 @@ Luma 是一款在自己设备上运行的 AI 聊天助手，支持 Android、Win
 
 Luma is a personal chat app for **Android, Windows, macOS and Linux**. Its Rust core handles context selection, request scheduling, Markdown parsing, usage accounting and storage on your device. Flutter renders the interface. [AIMux](https://github.com/arcships/aimux) connects to your chosen model provider.
 
-[Download a release](https://github.com/tan1301230147/Luma/releases) · [Verify checksums](https://github.com/tan1301230147/Luma/releases/latest/download/SHA256SUMS.txt)
+Starting with 0.2.2, Luma uses 0.x for unstable builds and keeps the existing v2 data folder. Back up your data before installing. For test builds, use the packages and checksums on the same pre-release page.
+
+[Download a release](https://github.com/tan1301230147/Luma/releases) · [Stable release checksums](https://github.com/tan1301230147/Luma/releases/latest/download/SHA256SUMS.txt)
 
 1. Open provider setup on the welcome screen. Select a preset, check the destination and enter your own API key.
 2. For a custom provider, choose OpenAI (Chat Completions or Responses), Claude or Gemini, enter the base URL including its version path and choose or type a model ID. The loopback address in the demo is a local test fixture.
@@ -79,4 +87,6 @@ Keys, configuration, regular conversations and usage records are stored locally 
 
 ## 许可 / License
 
-[MIT](LICENSE) · [第三方许可 / Third-party notices](notices/)
+Luma 自有代码保留 [MIT 许可](LICENSE)。包含 [Prism UI](https://github.com/chen08209/prism_ui) 的组合应用按 [GNU GPL v3](notices/prism_ui-GPL-3.0.txt) 分发。分发编译产物时请同时提供对应版本的完整相应源码、构建脚本及[第三方声明](notices/prism_ui-NOTICE.txt)。其他组件的许可见 [notices](notices/)。
+
+Luma’s own code remains available under the [MIT license](LICENSE). The combined application incorporating Prism UI is distributed under [GNU GPL v3](notices/prism_ui-GPL-3.0.txt). When redistributing binaries, provide the corresponding source for that build, including build scripts and [third-party notices](notices/).

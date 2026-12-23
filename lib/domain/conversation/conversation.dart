@@ -155,6 +155,8 @@ class AnswerVersion {
   final bool? usedKey;
   final DateTime time;
   final List<ConversationData> tools = [], usage = [], images = [];
+  // Session-only, never serialized with a saved conversation.
+  ({String id, String output})? initialClock;
   // Public display text per local request, separate from the assistant message.
   final reasoningSummaries = <String, String>{};
   String _answer = '', note = '', error = '';

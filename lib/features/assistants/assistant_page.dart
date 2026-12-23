@@ -119,7 +119,7 @@ class _AssistantPageState extends State<AssistantPage> {
                 children: [
                   if (!ready)
                     Group([
-                      ListTile(
+                      LumaRow(
                         title: Text(
                           store.migrationPending ? '配置迁移未保存' : '助手配置未载入',
                         ),

@@ -36,7 +36,9 @@ List<String> _legacySelection(
   return [
     for (final name in profile.availableTools)
       if (_functionTools.contains(name)
-          ? tools != false && (!explicit || enabled.contains(name))
+          ? tools != false &&
+                ((!explicit && !_interactiveTools.contains(name)) ||
+                    enabled.contains(name))
           : enabled.contains(name) && (available?.contains(name) ?? true))
         name,
   ];

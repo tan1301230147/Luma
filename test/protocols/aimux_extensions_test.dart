@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/agent.dart';
 import 'package:luma_agent/data.dart';
+import 'package:luma_agent/features/chat/request_plan.dart';
 
 import 'aimux_sdk_test.dart' show sdkReply;
 
@@ -15,7 +16,7 @@ void main() {
   late List<Json> bodies;
   late List<String> notes;
   late List<Json> events;
-  Future<void> run(Gateway g, String first) async {
+  Future<void> run(Gateway g, String first, {bool followClock = false}) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
     bodies = [];
@@ -66,6 +67,47 @@ void main() {
         )
         .timeout(const Duration(seconds: 15));
     expect(report.toString(), '测试回复');
+    if (followClock) {
+      final turn = Turn(
+        '测试',
+        gateway.model,
+        endpoint: gateway.url,
+        providerId: gateway.id,
+        protocol: gateway.protocol,
+      )..answer = report.toString();
+      turn.current.initialClock = agent.initialClock;
+      final thread = Thread('测试')..turns.add(turn);
+      final next = planRequest(
+        thread,
+        '继续',
+        [],
+        gateway,
+        functions: ToolExecutor.preview(
+          gateway,
+          mcpTools: const [],
+          callMcp: (_, _) => throw StateError('unexpected MCP'),
+        ),
+      );
+      final follow = Agent();
+      addTearDown(follow.stop);
+      await follow.run(gateway, next.messages, (_) {}, (_) {});
+      expect(bodies, hasLength(3));
+      final prefix = bodies[1]['input'] as List;
+      expect(prefix.last['type'], 'function_call_output');
+      expect(prefix.last['call_id'], 'call_1');
+      expect(prefix.last['output'], contains('UTC'));
+      final input = bodies.last['input'] as List;
+      expect(input.take(prefix.length), prefix);
+      expect(input.length, prefix.length + 2);
+      expect(input.last['role'], 'user');
+      expect(bodies[1]['tools'], bodies.first['tools']);
+      expect(
+        (bodies.first['tools'] as List).map((t) => t['name'] ?? t['type']),
+        ['local_time', 'web_search'],
+      );
+      expect(bodies.last['tools'], bodies.first['tools']);
+      return;
+    }
     if (g.uses('web_search') && !g.uses('function')) {
       final next = StringBuffer();
       await agent.run(
@@ -227,44 +269,49 @@ void main() {
       skip: skip,
     );
   }
-  for (final hosted in ['clock', 'tool_search']) {
+  for (final hosted in ['clock', 'tool_search', 'local_time']) {
     test(
-      'AIMux SDK replays encrypted reasoning and $hosted for the next tool request',
+      'AIMux SDK preserves the $hosted request prefix and call order on continuation',
       () async {
-        final g = hosted == 'clock'
+        final plain = hosted == 'local_time';
+        final g = plain
+            ? const Gateway(apiTools: ['function', 'local_time', 'web_search'])
+            : hosted == 'clock'
             ? const Gateway(
                 reasoning: {defaultModel: 'persistent'},
                 apiTools: [],
               )
             : Gateway(apiTools: [hosted]);
         final output = [
-          {
-            'id': 'rs_1',
-            'type': 'reasoning',
-            'encrypted_content': 'opaque',
-            'summary': [],
-          },
-          if (hosted == 'tool_search') ...[
+          if (!plain) ...[
             {
-              'id': 'ts_1',
-              'type': 'tool_search_call',
-              'execution': 'server',
-              'status': 'completed',
-              'arguments': {
-                'paths': ['local_time'],
+              'id': 'rs_1',
+              'type': 'reasoning',
+              'encrypted_content': 'opaque',
+              'summary': [],
+            },
+            if (hosted == 'tool_search') ...[
+              {
+                'id': 'ts_1',
+                'type': 'tool_search_call',
+                'execution': 'server',
+                'status': 'completed',
+                'arguments': {
+                  'paths': ['local_time'],
+                },
               },
-            },
-            {
-              'id': 'tso_1',
-              'type': 'tool_search_output',
-              'execution': 'server',
-              'status': 'completed',
-              'tools': [
-                {'type': 'function', 'name': 'local_time'},
-              ],
-            },
-          ] else
-            {'id': 'clock_1', 'type': 'clock_call', 'status': 'completed'},
+              {
+                'id': 'tso_1',
+                'type': 'tool_search_output',
+                'execution': 'server',
+                'status': 'completed',
+                'tools': [
+                  {'type': 'function', 'name': 'local_time'},
+                ],
+              },
+            ] else
+              {'id': 'clock_1', 'type': 'clock_call', 'status': 'completed'},
+          ],
           {
             'id': 'fc_1',
             'type': 'function_call',
@@ -322,7 +369,8 @@ void main() {
             'usage': {'input_tokens': 4, 'output_tokens': 3, 'total_tokens': 7},
           },
         });
-        await run(g, first.toString());
+        await run(g, first.toString(), followClock: plain);
+        if (plain) return;
         expect(bodies, hasLength(2));
         final input = bodies.last['input'] as List;
         expect(

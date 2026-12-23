@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -438,7 +439,7 @@ class _StatsState extends State<Stats> {
                       if (ledger.loading)
                         const LinearProgressIndicator(semanticsLabel: '正在加载用量'),
                       if (ledger.loadFailed)
-                        ListTile(
+                        LumaRow(
                           title: const Text('部分用量未能读取'),
                           trailing: TextButton(
                             onPressed: ledger.loading ? null : ledger.load,
@@ -540,7 +541,7 @@ class _StatsState extends State<Stats> {
 Widget _request(BuildContext context, RecordRow r) => Padding(
   padding: const EdgeInsets.only(bottom: 8),
   child: Group([
-    ListTile(
+    LumaRow(
       onTap: () => requestDetails(context, r),
       title: LayoutBuilder(
         builder: (ctx, c) {

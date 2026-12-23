@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data.dart';
@@ -38,21 +39,13 @@ class _EffortState extends State<EffortPanel> {
           Text(widget.g.model, style: context.small),
           const SizedBox(height: 12),
           if (levels.length > 1)
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 22,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 15),
-                activeTrackColor: context.accent,
-                inactiveTrackColor: context.line,
-              ),
-              child: Slider(
-                min: 0,
-                max: (levels.length - 1).toDouble(),
-                divisions: levels.length - 1,
-                value: index.toDouble(),
-                onChanged: (v) => setState(() => index = v.round()),
-                semanticFormatterCallback: (v) => efforts[levels[v.round()]]!,
-              ),
+            LumaSlider(
+              min: 0,
+              max: (levels.length - 1).toDouble(),
+              divisions: levels.length - 1,
+              value: index.toDouble(),
+              onChanged: (v) => setState(() => index = v.round()),
+              semanticFormatterCallback: (v) => efforts[levels[v.round()]]!,
             ),
           if (levels.isNotEmpty)
             Wrap(
@@ -60,8 +53,8 @@ class _EffortState extends State<EffortPanel> {
               spacing: 4,
               children: [
                 for (final (i, v) in levels.indexed)
-                  TextButton(
-                    style: TextButton.styleFrom(
+                  prism.TextButton(
+                    style: prism.ButtonStyle.from(
                       minimumSize: const Size(48, 48),
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       foregroundColor: index == i
@@ -84,7 +77,7 @@ class _EffortState extends State<EffortPanel> {
             ),
           if (hasSearch) ...[
             if (levels.isNotEmpty) const Divider(height: 24),
-            SwitchListTile(
+            LumaSwitchRow(
               contentPadding: EdgeInsets.zero,
               title: const Text('联网搜索'),
               secondary: const Icon(Icons.language_rounded),
@@ -96,8 +89,8 @@ class _EffortState extends State<EffortPanel> {
           Row(
             children: [
               Expanded(
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
+                child: prism.OutlinedButton(
+                  style: prism.ButtonStyle.from(
                     minimumSize: const Size(48, 52),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
@@ -110,8 +103,8 @@ class _EffortState extends State<EffortPanel> {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
+                child: prism.FilledButton(
+                  style: prism.ButtonStyle.from(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   onPressed: () => Navigator.pop(context, (

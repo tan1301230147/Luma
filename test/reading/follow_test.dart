@@ -2,9 +2,86 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/follow_chat.dart';
+import 'package:luma_agent/reply.dart';
+import 'package:luma_agent/shared/markdown/view.dart';
 import 'package:luma_agent/domain/conversation/conversation.dart';
 
 void main() {
+  testWidgets('跨轮上翻前已解析相邻长文，进入视口后复用解析树', (w) async {
+    final thread = Thread('demo')
+      ..turns.addAll(List.generate(3, (i) => Turn('问题$i', 'demo')));
+    thread.anchor = ReadingAnchor(turnId: thread.turns[1].id, offset: 400);
+    final key = GlobalKey<FollowChatState>();
+    final source = List.generate(
+      32,
+      (i) =>
+          '## 第$i节\n\n${'含有**重点**和行内代码 `value` 的长段落。' * 5}\n\n'
+          '|列名|数值|\n|---|---|\n|示例|$i|\n\n',
+    ).join();
+    await w.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FollowChat.turns(
+            key: key,
+            thread: thread,
+            onPosition: (anchor) => thread.anchor = anchor,
+            itemBuilder: (_, i) => i == 0
+                ? Reply(source)
+                : const SizedBox(height: 1400, child: Text('本轮')),
+          ),
+        ),
+      ),
+    );
+    final parsed = find.byWidgetPredicate(
+      (widget) =>
+          widget is MarkdownView &&
+          widget.fallback == source &&
+          widget.root != null,
+      skipOffstage: false,
+    );
+    for (var i = 0; i < 80 && parsed.evaluate().isEmpty; i++) {
+      await w.pump(const Duration(milliseconds: 16));
+      await w.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    await w.pumpAndSettle();
+    final previous = w.element(parsed);
+    final root = w.widget<MarkdownView>(parsed).root!;
+    expect(root.children.length, greaterThanOrEqualTo(32));
+    expect(w.getBottomLeft(parsed).dy, closeTo(-400, 1));
+    final scroll = key.currentState!.scroll;
+    scroll.jumpTo(scroll.offset - 600);
+    await w.pumpAndSettle();
+    // Lazy table layout can change the reply height as it enters the viewport.
+    expect(w.getBottomLeft(parsed).dy, inExclusiveRange(0, 600));
+    expect(w.element(parsed), same(previous));
+    expect(w.widget<MarkdownView>(parsed).root, same(root));
+  });
+
+  testWidgets('跨轮上翻时提前一屏准备相邻回答，远处轮次仍按需创建', (w) async {
+    final thread = Thread('demo')
+      ..turns.addAll(List.generate(5, (i) => Turn('问题$i', 'demo')));
+    thread.anchor = ReadingAnchor(turnId: thread.turns[2].id, offset: 400);
+    await w.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FollowChat.turns(
+            thread: thread,
+            onPosition: (anchor) => thread.anchor = anchor,
+            itemBuilder: (_, i) => SizedBox(height: 1400, child: Text('问题$i')),
+          ),
+        ),
+      ),
+    );
+    await w.pumpAndSettle();
+    expect(w.getTopLeft(find.text('问题2')).dy, -400);
+    expect(find.text('问题1', skipOffstage: false), findsOneWidget);
+    expect(find.text('问题3', skipOffstage: false), findsOneWidget);
+    expect(find.text('问题0', skipOffstage: false), findsNothing);
+    expect(find.text('问题4', skipOffstage: false), findsNothing);
+  });
+
   testWidgets('快速上翻后排版定位到底不应重新追底', (w) async {
     final key = GlobalKey<FollowChatState>();
     Future<void> frame(double height) async {

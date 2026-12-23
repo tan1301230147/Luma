@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -263,7 +264,7 @@ class _PreviewState extends State<_Preview> {
                         error is AttachmentException ? error.message : '附件读取失败',
                       ),
                       const SizedBox(height: 16),
-                      OutlinedButton(
+                      prism.OutlinedButton(
                         onPressed: () => setState(() => bytes = _load()),
                         child: const Text('重试'),
                       ),
@@ -339,7 +340,7 @@ class _PreviewState extends State<_Preview> {
                     else ...[
                       const Text('此格式仅显示文件信息。可另存后使用设备上的阅读器查看。'),
                       const SizedBox(height: 16),
-                      FilledButton.icon(
+                      prism.FilledButton.icon(
                         onPressed: saving ? null : _save,
                         icon: const Icon(Icons.save_alt_rounded),
                         label: const Text('另存附件'),

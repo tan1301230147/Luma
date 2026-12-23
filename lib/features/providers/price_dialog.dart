@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 import '../../style.dart';
 
@@ -54,7 +55,7 @@ class _PriceDialogState extends State<PriceDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
+          LumaField(
             controller: fields.first,
             readOnly: true,
             autocorrect: false,
@@ -68,7 +69,7 @@ class _PriceDialogState extends State<PriceDialog> {
           for (int i = 1; i <= 4; i++)
             Padding(
               padding: const EdgeInsets.only(top: 13),
-              child: TextField(
+              child: LumaField(
                 controller: fields[i],
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
@@ -95,7 +96,7 @@ class _PriceDialogState extends State<PriceDialog> {
         onPressed: () => Navigator.pop(context),
         child: const Text('取消'),
       ),
-      FilledButton(onPressed: submit, child: const Text('确定')),
+      prism.FilledButton(onPressed: submit, child: const Text('确定')),
     ],
   );
 }

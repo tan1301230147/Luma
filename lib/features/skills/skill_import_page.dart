@@ -82,7 +82,7 @@ class _SkillImportState extends State<_SkillImportPage> {
                     );
                   }
                   final s = choices[i - 1];
-                  return ListTile(
+                  return LumaRow(
                     title: Text(s.name, style: context.strong),
                     subtitle: Text(
                       s.folder.isEmpty ? s.description : s.folder,
@@ -177,7 +177,7 @@ class _SkillImportState extends State<_SkillImportPage> {
         Text('选择同名技能更新 ${old!.name}。预览确认后才会替换原内容。', style: context.small),
       _heading(context, '从本机导入'),
       Group([
-        ListTile(
+        LumaRow(
           leading: Icon(Icons.folder_open_rounded, color: context.accent),
           title: const Text('选择目录'),
           subtitle: const Text('包含 SKILL.md、参考资料和脚本'),
@@ -185,7 +185,7 @@ class _SkillImportState extends State<_SkillImportPage> {
           onTap: busy ? null : () => _preview(_directory),
         ),
         const Divider(height: 1, indent: 56),
-        ListTile(
+        LumaRow(
           leading: Icon(Icons.upload_file_rounded, color: context.accent),
           title: const Text('选择文件'),
           subtitle: const Text('SKILL.md 或 ZIP 压缩包'),
@@ -251,7 +251,7 @@ class _SkillImportState extends State<_SkillImportPage> {
       if (busy)
         const LinearProgressIndicator(semanticsLabel: '正在读取技能')
       else
-        FilledButton(
+        prism.FilledButton(
           onPressed: () {
             if (form.currentState?.validate() != false) {
               _preview(() => _source().preview());

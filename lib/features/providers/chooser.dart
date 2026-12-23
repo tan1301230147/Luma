@@ -1,12 +1,20 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 import '../../data.dart';
 import '../../style.dart';
 
 class Chooser extends StatefulWidget {
   final Book book;
+  final ScrollController? scrollController;
   final Future<void> Function(int index, String id)? onFavorite;
   final (String, String)? assistantDefault;
-  const Chooser(this.book, {this.onFavorite, this.assistantDefault, super.key});
+  const Chooser(
+    this.book, {
+    this.scrollController,
+    this.onFavorite,
+    this.assistantDefault,
+    super.key,
+  });
 
   @override
   State<Chooser> createState() => _ChooserState();
@@ -60,31 +68,13 @@ class _ChooserState extends State<Chooser> {
     ),
   );
 
-  Widget filters() => Row(
-    children: [
-      for (final option in ['全部', '收藏', '最近'])
-        Expanded(
-          child: Semantics(
-            selected: filter == option,
-            child: TextButton(
-              onPressed: () => setState(() => filter = option),
-              style: TextButton.styleFrom(
-                minimumSize: const Size.square(48),
-                backgroundColor: filter == option ? context.mist : null,
-                foregroundColor: filter == option
-                    ? context.accent
-                    : context.secondary,
-              ),
-              child: Text(
-                option,
-                style: filter == option
-                    ? const TextStyle(fontWeight: FontWeight.w700)
-                    : null,
-              ),
-            ),
-          ),
-        ),
-    ],
+  Widget filters() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: prism.SegmentedControl<String>(
+      segments: const [('全部', '全部'), ('收藏', '收藏'), ('最近', '最近')],
+      value: filter,
+      onChanged: (v) => setState(() => filter = v),
+    ),
   );
 
   Widget row(int i, Gateway g, String id) {
@@ -92,10 +82,9 @@ class _ChooserState extends State<Chooser> {
         ? i == widget.book.index && id == g.model
         : widget.assistantDefault == (g.id, id);
     final marked = g.favorites.contains(id);
-    return ListTile(
+    return LumaRow(
       contentPadding: const EdgeInsets.only(left: 12, right: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      selectedTileColor: context.mist,
+
       selected: active,
       title: Text(id),
       trailing: Row(
@@ -157,9 +146,10 @@ class _ChooserState extends State<Chooser> {
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
         child: ListView.builder(
+          controller: widget.scrollController,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 22),
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 22),
           itemCount: entries.length + 1,
           itemBuilder: (context, n) {
             if (n == 0) {
@@ -172,27 +162,15 @@ class _ChooserState extends State<Chooser> {
                   ),
                   const SizedBox(height: 12),
                   if (widget.assistantDefault != null) ...[
-                    TextField(
+                    prism.SearchField(
                       controller: search,
-                      decoration: InputDecoration(
-                        labelText: '搜索模型或供应商',
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon: search.text.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: '清空搜索',
-                                icon: const Icon(Icons.close_rounded),
-                                onPressed: () {
-                                  search.clear();
-                                  setState(() => query = '');
-                                },
-                              ),
-                      ),
+                      hintText: '搜索模型或供应商',
+                      height: 48,
                       onChanged: (v) =>
                           setState(() => query = v.trim().toLowerCase()),
                     ),
                     const SizedBox(height: 8),
-                    ListTile(
+                    LumaRow(
                       title: const Text('跟随当前模型'),
                       selected: widget.assistantDefault == ('', ''),
                       trailing: widget.assistantDefault == ('', '')

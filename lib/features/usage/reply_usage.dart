@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import '../../action_glyph.dart';
@@ -94,8 +95,7 @@ class _ReplyPanelState extends State<_ReplyPanel> {
         Divider(height: 14, color: context.line),
         Semantics(
           expanded: expanded,
-          child: ListTile(
-            minTileHeight: 48,
+          child: LumaRow(
             contentPadding: EdgeInsets.zero,
             title: Text(expanded ? '收起计价与耗时明细' : '展开计价与耗时明细'),
             trailing: RotatedBox(
@@ -106,8 +106,7 @@ class _ReplyPanelState extends State<_ReplyPanel> {
           ),
         ),
         Divider(height: 1, color: context.line),
-        ListTile(
-          minTileHeight: 48,
+        LumaRow(
           contentPadding: EdgeInsets.zero,
           title: const Text('请求明细'),
           trailing: Row(
@@ -548,7 +547,7 @@ class _Equation extends StatelessWidget {
       final dark = context.dark;
       Widget tag(String text, String hint, int lightInk, int darkInk) {
         final ink = Color(dark ? darkInk : lightInk);
-        return Tooltip(
+        return prism.Tooltip(
           message: hint,
           child: TextButton(
             onPressed: onDetails,
@@ -620,11 +619,11 @@ class _Equation extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 10,
           children: [
-            Tooltip(
+            prism.Tooltip(
               message: '请求总用时，包含等待首字的时间',
               child: Text('用时 $duration', style: context.small),
             ),
-            Tooltip(
+            prism.Tooltip(
               message: '每秒输出的 Tokens 数，按可计时请求的首字至结束时间估算',
               child: Text('输出 ${speed ?? '—'} Tokens/s', style: context.small),
             ),

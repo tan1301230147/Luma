@@ -65,7 +65,7 @@ class _TrialState extends State<_ScriptTrial> {
       decoration: const InputDecoration(labelText: '标准输入（可选）'),
     ),
     const SizedBox(height: 12),
-    FilledButton.icon(
+    prism.FilledButton.icon(
       onPressed: running ? null : run,
       icon: const Icon(Icons.play_arrow_rounded),
       label: Text(running ? '运行中…' : '本地试运行'),

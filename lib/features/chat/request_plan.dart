@@ -20,6 +20,14 @@ RequestPlan planRequest(
       {'role': 'user', 'content': '请从中断处继续，只输出后续内容，不重复前文。'},
     ],
   ];
+  final includeClock =
+      g.protocol == 'responses' &&
+      !g.persistent &&
+      !g.replayHosted &&
+      partial == null &&
+      functions.any((fn) => fn['name'] == 'local_time');
+  // History is budgeted newest first. Charge only the most recent pair per ID.
+  final clockIds = <String>{};
   final selection = requestContext(
     source,
     text,
@@ -32,6 +40,9 @@ RequestPlan planRequest(
         16 +
         estimateMessageTokens(tail),
     compress: compress,
+    historyItems: includeClock
+        ? (version) => _clockHistory(version, g, clockIds)
+        : null,
   );
   return (
     messages: selection.messages..addAll(tail),
@@ -42,4 +53,35 @@ RequestPlan planRequest(
       _ => null,
     },
   );
+}
+
+List<Json> _clockHistory(AnswerVersion version, Gateway g, Set<String> ids) {
+  final clock = version.initialClock;
+  if (clock == null ||
+      version.endpoint != g.url ||
+      version.providerId != g.id ||
+      version.model != g.model ||
+      version.protocol != g.protocol ||
+      !ids.add(clock.id)) {
+    return const [];
+  }
+  final call = {'toolCallId': clock.id, 'toolName': 'local_time'};
+  return [
+    {
+      'role': 'assistant',
+      'content': [
+        {...call, 'type': 'tool-call', 'input': <String, dynamic>{}},
+      ],
+    },
+    {
+      'role': 'tool',
+      'content': [
+        {
+          ...call,
+          'type': 'tool-result',
+          'output': {'type': 'text', 'value': clock.output},
+        },
+      ],
+    },
+  ];
 }

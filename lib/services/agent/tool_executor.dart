@@ -7,6 +7,7 @@ import '../../data.dart';
 import '../../native_core.dart';
 import '../skills/skill_python.dart';
 import 'activity.dart';
+import 'interactive_tools.dart';
 import 'problem.dart';
 
 part 'native_tool_policy.dart';
@@ -49,7 +50,8 @@ const _localTime = {
   'type': 'function',
   'name': 'local_time',
   'description':
-      'Get the current device date, time, weekday and UTC offset when needed.',
+      'Get the current device date, time, weekday and UTC offset when needed. '
+      'Reuse a prior result for the same date reference. Refresh for current time or when the date may have changed.',
   'inputSchema': {
     'type': 'object',
     'properties': <String, dynamic>{},
@@ -162,6 +164,7 @@ class ToolExecutor {
   final ToolActivity activity;
   final SkillPython? python;
   final McpCaller? callMcp;
+  final AskUser? askUser;
   late final List<Json> definitions;
   final bool Function() stopped;
   final Future<void> Function() checkBudget;
@@ -181,6 +184,7 @@ class ToolExecutor {
     required List<Json> mcpTools,
     this.python,
     this.callMcp,
+    this.askUser,
     this.search,
   }) : _flags = _requestFlags(
          g,
@@ -188,6 +192,7 @@ class ToolExecutor {
          probe,
          python,
          mcpTools.isEmpty ? null : callMcp,
+         askUser != null,
        ) {
     final selected = _select(_flags, 0);
     final mcp = test || probe || !g.uses('function') || mcpTools.isEmpty
@@ -217,6 +222,7 @@ class ToolExecutor {
     SkillPython? python,
     required List<Json> mcpTools,
     required McpCaller callMcp,
+    bool canAsk = false,
   }) {
     final flags = _requestFlags(
       g,
@@ -224,6 +230,7 @@ class ToolExecutor {
       false,
       python,
       mcpTools.isEmpty ? null : callMcp,
+      canAsk,
     );
     return _definitions(_select(flags, 0), python, mcpTools);
   }
@@ -235,6 +242,8 @@ class ToolExecutor {
   ) => List.unmodifiable([
     if (selected & _calculate != 0) _probeCalculation,
     if (selected & _time != 0) _localTime,
+    if (selected & _ask != 0) askDefinition,
+    if (selected & _show != 0) resultDefinition,
     if (selected & _script != 0) Json.unmodifiable(python!.definition),
     if (selected & _searchRoute != 0) _search,
     if (selected & _mcp != 0) ...mcp,
@@ -280,6 +289,8 @@ class ToolExecutor {
         _searchRoute => 'web_search',
         _script => 'skill_python',
         _time => 'local_time',
+        _ask => 'ask_user',
+        _show => 'show_result',
         _calculate => 'calculate',
         _ => throw _unavailable,
       };
@@ -288,6 +299,8 @@ class ToolExecutor {
           'MCP · ${call.name.replaceFirst(RegExp(r'^mcp_[\w-]{16}_'), '')}',
         'web_search' => '联网搜索',
         'local_time' => '本地时间',
+        'ask_user' => '询问用户',
+        'show_result' => '展示结果卡片',
         'skill_python' => '本地 Python',
         _ => '计算器',
       };
@@ -314,6 +327,13 @@ class ToolExecutor {
           case 'web_search':
             sources = await search!(query).timeout(const Duration(seconds: 45));
             results.add(_searchContext(sources));
+          case 'ask_user':
+            final reply = await askUser!(Question.parse(call.input)!);
+            results.add(reply);
+            summary = reply == '{"skipped":true}' ? '已跳过提问' : '已提交回答';
+          case 'show_result':
+            results.add('Card displayed. Summarize the takeaway in text.');
+            summary = call.input['title'];
           case 'local_time':
             final now = DateTime.now();
             results.add(_clock(now));
@@ -336,6 +356,7 @@ class ToolExecutor {
           label: summary ?? label,
           summary: summary,
           sources: sources,
+          card: type == 'show_result' ? call.input : null,
         );
       } catch (error) {
         if (!stopped()) {

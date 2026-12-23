@@ -8,6 +8,7 @@ class ToolActivity {
   final _items = <String, Json>{};
   final _searchByUrl = <String, String>{};
   String? lastSearch;
+  final _timers = <String, Stopwatch>{};
   ToolActivity(this.note, [this.onActivity]);
 
   void update(
@@ -20,6 +21,7 @@ class ToolActivity {
     Object? query,
     Object? sources,
     String? error,
+    Json? card,
   }) {
     final old = _items[id];
     if (old?['status'] == 'failed' ||
@@ -61,7 +63,15 @@ class ToolActivity {
         nextQuery == old?['query']) {
       return;
     }
+    if (status == 'running') {
+      _timers.putIfAbsent(id, () => Stopwatch()..start());
+    }
+    final elapsed = status == 'running'
+        ? null
+        : _timers.remove(id)?.elapsedMilliseconds;
     final item = _items[id] = {
+      'durationMs': ?elapsed,
+      'card': ?card,
       'id': id,
       'type': type,
       'status': status,

@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -56,7 +57,7 @@ class _PreferencesState extends State<Preferences> {
     final ledger = widget.ledger;
     Future<void> open(Widget screen) => Navigator.push<void>(
       context,
-      MaterialPageRoute(builder: (_) => screen),
+      prism.CardPageRoute(builder: (_) => screen),
     );
 
     Widget entry(
@@ -64,12 +65,8 @@ class _PreferencesState extends State<Preferences> {
       String label,
       String info,
       Future<void> Function() action,
-    ) => ListTile(
-      leading: CircleAvatar(
-        radius: 20,
-        backgroundColor: context.mist,
-        child: Icon(icon, color: context.accent, size: 21),
-      ),
+    ) => LumaRow(
+      leading: Icon(icon, color: context.accent, size: 23),
       title: Text(label, style: context.strong),
       subtitle: Text(
         info,
@@ -90,7 +87,7 @@ class _PreferencesState extends State<Preferences> {
         style: context.strong.copyWith(color: context.accent, fontSize: 14),
       ),
     );
-    Widget div() => Divider(height: 1, indent: 70, color: context.line);
+    Widget div() => Divider(height: 1, indent: 56, color: context.line);
     return Scaffold(
       body: SafeArea(
         child: Align(

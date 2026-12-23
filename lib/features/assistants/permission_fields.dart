@@ -31,13 +31,13 @@ class SkillPermissions extends StatelessWidget {
         ],
       ),
       children: [
-        SwitchListTile(
+        LumaSwitchRow(
           title: const Text('允许所有已启用技能'),
           subtitle: Text('包括以后启用的技能。技能内容可能随请求发送给模型。', style: context.small),
           value: selected == null,
           onChanged: (enabled) => onChanged(enabled ? null : []),
         ),
-        if (items.isEmpty) const ListTile(title: Text('请先在「设置 → 技能」中安装并启用技能。')),
+        if (items.isEmpty) const LumaRow(title: Text('请先在「设置 → 技能」中安装并启用技能。')),
         if (selected != null)
           for (final skill in items)
             CheckboxListTile(

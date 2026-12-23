@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'dart:async';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
@@ -21,6 +22,7 @@ import '../mcp/mcp_page.dart';
 import '../usage/usage.dart';
 import '../preview/preview.dart';
 import 'chat_controller.dart';
+import 'widgets/question_panel.dart';
 
 part 'widgets/drawer.dart';
 part 'widgets/composer.dart';
@@ -210,12 +212,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
     focus.unfocus();
     final c = chat;
     final view = _view;
-    final v = await showModalBottomSheet<(int, String)>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => Chooser(book, onFavorite: c.favorite),
+    final v = await snapPanel<(int, String)>(
+      context,
+      (controller) =>
+          Chooser(book, scrollController: controller, onFavorite: c.favorite),
     );
     if (v == null || !mounted || view != _view || (compare && c.busy)) return;
     final (i, op) = v;
@@ -392,6 +392,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
         !c.busy && last ? () => send(retry: true) : null,
         key: ValueKey(turn.id),
         busy: c.busy,
+        runStatus: last && c.busy ? c.statusOf(t) : null,
         ledger: c.ledger,
         thread: t,
         onTrace: t.temporary || TraceStore.from(c.vault) == null
@@ -724,7 +725,22 @@ class _ChatPageState extends ConsumerState<ChatPage>
                   children: [
                     if (!compact) header,
                     Expanded(child: messages),
-                    bar,
+                    if (chat.pendingPrompt case final prompt?)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: room * (compact ? .85 : .62),
+                          ),
+                          child: QuestionPanel(
+                            prompt,
+                            key: ObjectKey(prompt),
+                            onStop: chat.stop,
+                          ),
+                        ),
+                      )
+                    else
+                      bar,
                   ],
                 ),
               ),
@@ -747,22 +763,18 @@ class _ChatPageState extends ConsumerState<ChatPage>
         (t.turns.isNotEmpty ||
             !t.temporary && TraceStore.from(chat.vault) != null);
     final assistant = chat.assistant;
-    ButtonStyle toolbarStyle({bool primary = false}) => IconButton.styleFrom(
-      fixedSize: const Size.square(36),
-      minimumSize: const Size.square(36),
-      tapTargetSize: MaterialTapTargetSize.padded,
-      visualDensity: VisualDensity.standard,
-      padding: EdgeInsets.zero,
-      foregroundColor: primary ? context.accent : context.ink,
-      backgroundColor: primary ? context.mist : context.card,
-      side: primary ? BorderSide.none : BorderSide(color: context.line),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    );
+    prism.ButtonStyle toolbarStyle({bool primary = false}) =>
+        prism.ButtonStyle.from(
+          minimumSize: const Size.square(48),
+          padding: EdgeInsets.zero,
+          foregroundColor: primary ? context.accent : context.ink,
+          shape: prism.AppShape.circle,
+        );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         children: [
-          IconButton(
+          prism.IconButton(
             style: toolbarStyle(),
             tooltip: !wide
                 ? '菜单'
@@ -796,20 +808,23 @@ class _ChatPageState extends ConsumerState<ChatPage>
           if (hasOptions) const SizedBox(width: 48),
           Expanded(
             child: Center(
-              child: TextButton(
-                onPressed: active ? null : selectAssistant,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                ),
-                child: Text(
-                  t?.temporary == true ? '临时对话' : assistant.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.strong.copyWith(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -.4,
+              child: LumaGlass(
+                radius: 24,
+                child: prism.TextButton(
+                  onPressed: active ? null : selectAssistant,
+                  style: prism.ButtonStyle.from(
+                    minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                  ),
+                  child: Text(
+                    t?.temporary == true ? '临时对话' : assistant.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.strong.copyWith(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -.4,
+                    ),
                   ),
                 ),
               ),
@@ -817,14 +832,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
           ),
           if (hasOptions)
             Builder(
-              builder: (anchor) => IconButton(
+              builder: (anchor) => prism.IconButton(
                 tooltip: '对话选项',
                 style: toolbarStyle(),
                 icon: const ActionIcon(ActionGlyph.more, size: 21),
                 onPressed: () => options(anchor, t, state.compress),
               ),
             ),
-          IconButton(
+          prism.IconButton(
             tooltip: '新对话',
             style: toolbarStyle(primary: true),
             onPressed: newChat,

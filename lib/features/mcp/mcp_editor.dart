@@ -175,7 +175,7 @@ class _McpEditorState extends State<McpEditor> {
     VoidCallback? onChanged,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
-    child: TextFormField(
+    child: LumaField(
       controller: c,
       enabled: !busy,
       obscureText: secret,
@@ -235,7 +235,7 @@ class _McpEditorState extends State<McpEditor> {
               ],
             ),
             for (final block in [false, true])
-              ListTile(
+              LumaRow(
                 title: Text(block ? '禁用' : '每次询问'),
                 subtitle: Text(block ? '所有助手都不能调用' : '助手选中后，执行前逐次确认'),
                 trailing: tool.blocked == block
@@ -272,7 +272,7 @@ class _McpEditorState extends State<McpEditor> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Group([
-                    SwitchListTile(
+                    LumaSwitchRow(
                       title: const Text('启用服务器'),
                       subtitle: const Text('仅供已选择工具的助手使用'),
                       value: enabled,
@@ -394,7 +394,7 @@ class _McpEditorState extends State<McpEditor> {
                     heading('工具权限'),
                     Group([
                       for (final tool in tools)
-                        ListTile(
+                        LumaRow(
                           title: Text(
                             tool.name,
                             maxLines: 2,

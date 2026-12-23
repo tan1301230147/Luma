@@ -18,9 +18,17 @@ const toolLabels = {
   'function': '函数调用',
   'skill_python': 'Python 沙箱',
   'local_time': '获取本地时间',
+  'ask_user': '询问用户',
+  'show_result': '展示结果卡片',
 };
 
-const _functionTools = ['function', 'skill_python', 'local_time'];
+const _interactiveTools = ['ask_user', 'show_result'];
+const _functionTools = [
+  'function',
+  'skill_python',
+  'local_time',
+  ..._interactiveTools,
+];
 
 const presetModels = {
   'OpenAI': [defaultModel, 'gpt-6.2-sol'],

@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import '../../action_glyph.dart';
@@ -145,7 +146,7 @@ Future<void> runThreadAction(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('取消'),
             ),
-            FilledButton(
+            prism.FilledButton(
               onPressed: () => Navigator.pop(ctx, value),
               child: const Text('保存'),
             ),

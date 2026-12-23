@@ -3,6 +3,128 @@ import 'package:luma_agent/data.dart';
 import 'package:luma_agent/features/chat/request_plan.dart';
 
 void main() {
+  test('跨轮同 ID 只保留最近的时间，其他调用和历史正文不变', () {
+    const g = Gateway(apiTools: ['function', 'local_time']);
+    final thread = Thread('clock');
+    for (final (id, text) in [('a', 'old'), ('b', 'other'), ('a', 'latest')]) {
+      final turn = Turn(
+        text,
+        g.model,
+        endpoint: g.url,
+        providerId: g.id,
+        protocol: g.protocol,
+      )..answer = 'reply $text';
+      turn.current.initialClock = (id: id, output: text);
+      thread.turns.add(turn);
+    }
+    final messages = planRequest(
+      thread,
+      'next',
+      [],
+      g,
+      functions: const [
+        {'name': 'local_time'},
+      ],
+    ).messages;
+    expect(messages.map((m) => m['content']).whereType<String>(), [
+      'old',
+      'reply old',
+      'other',
+      'reply other',
+      'latest',
+      'reply latest',
+      'next',
+    ]);
+    expect(
+      [
+        for (final m in messages)
+          if (m['role'] == 'tool') m['content'].single['output']['value'],
+      ],
+      ['other', 'latest'],
+    );
+    expect(
+      [
+        for (final m in messages)
+          if (m['content'] is List) m['content'].single['toolCallId'],
+      ],
+      ['b', 'b', 'a', 'a'],
+    );
+  });
+
+  test('Responses preserves an authorized leading clock pair across turns', () {
+    const g = Gateway(apiTools: ['function', 'local_time', 'web_search']);
+    final turn = Turn(
+      'one',
+      g.model,
+      endpoint: g.url,
+      providerId: g.id,
+      protocol: g.protocol,
+    )..answer = 'reply';
+    const time = '2025-01-01 12:00:00 星期三 UTC+08:00';
+    turn.current.initialClock = (id: 'call_a', output: time);
+    final thread = Thread('one')..turns.add(turn);
+    const functions = <Json>[
+      {'name': 'local_time'},
+    ];
+    final history = planRequest(
+      thread,
+      'two',
+      [],
+      g,
+      functions: functions,
+    ).messages;
+    expect(history.map((m) => m['role']), [
+      'user',
+      'assistant',
+      'tool',
+      'assistant',
+      'user',
+    ]);
+    expect(history[1]['content'].single['toolCallId'], 'call_a');
+    expect(history[2]['content'].single['toolCallId'], 'call_a');
+    expect(history[2]['content'].single['output']['value'], time);
+    expect(history[3]['content'], 'reply');
+    expect(planRequest(thread, 'two', [], g).messages, hasLength(3));
+    expect(
+      planRequest(
+        thread,
+        'two',
+        [],
+        const Gateway(id: 'other', apiTools: ['function', 'local_time']),
+        functions: functions,
+      ).messages,
+      hasLength(3),
+    );
+    expect(
+      planRequest(
+        thread,
+        'one',
+        [],
+        g,
+        retry: true,
+        functions: functions,
+      ).messages,
+      hasLength(1),
+    );
+    const limited = Gateway(
+      prompt: 'x',
+      apiTools: ['function', 'local_time', 'web_search'],
+      modelOptions: {
+        defaultModel: ModelOptions(contextWindow: 100, outputBudget: 10),
+      },
+    );
+    expect(
+      planRequest(thread, 'two', [], limited, functions: functions).messages,
+      hasLength(1),
+    );
+    expect(turn.current.toJson().toString(), isNot(contains(time)));
+    turn.current.initialClock = null;
+    expect(
+      planRequest(thread, 'two', [], limited, functions: functions).messages,
+      hasLength(3),
+    );
+  });
+
   test(
     'Tool schemas and arguments cannot disguise content as a message or file',
     () {

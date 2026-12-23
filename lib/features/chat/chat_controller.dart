@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show Listenable, ValueNotifier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agent.dart';
+import '../../services/agent/interactive_tools.dart';
 import '../../data.dart';
 import '../../file_vault.dart';
 import '../../meter.dart';
@@ -132,8 +133,11 @@ class ChatController extends Notifier<ChatState> {
     );
   }
 
+  UserPrompt? get pendingPrompt => _runs[current?.id]?.prompt;
+
   String? statusOf(Thread t) {
     final run = _runs[t.id];
+    if (run?.prompt != null) return '待回答';
     if (run != null) return run.approval == null ? '生成中' : '待确认';
     final turn = t.turns.lastOrNull;
     return switch (turn?.versions[turn.lastRequestIndex].status) {
@@ -817,9 +821,26 @@ class ChatController extends Notifier<ChatState> {
         () => !accepting(),
       );
     }
+    if (!more && g.uses('ask_user')) {
+      agent.askUser = (questions) async {
+        if (!accepting()) throw const Problem('提问已结束');
+        final prompt = run.prompt = UserPrompt(
+          questions,
+          Uri.parse(g.url).host,
+        );
+        refresh();
+        try {
+          return await prompt.response;
+        } finally {
+          run.prompt = null;
+          if (accepting()) refresh();
+        }
+      };
+    }
     final functions = ToolExecutor.preview(
       g,
       python: agent.skillPython,
+      canAsk: agent.askUser != null,
       mcpTools: mcpTools,
       callMcp: session.callMcp,
     );
@@ -1000,6 +1021,7 @@ class ChatController extends Notifier<ChatState> {
           changed();
         },
       );
+      if (!more && accepting()) version.initialClock = agent.initialClock;
     } catch (e) {
       error = switch (e) {
         AttachmentException() => e.message,

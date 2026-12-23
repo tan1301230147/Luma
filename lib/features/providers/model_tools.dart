@@ -37,17 +37,19 @@ class ModelTools extends StatelessWidget {
         'function' when selected.contains(name) && !functions =>
           '联网搜索开启时，该模型暂停函数调用',
         'function' => '允许本地工具和已授权的 MCP 函数，关闭后保留原有选择',
+        'ask_user' => '在对话中提问，你提交后才将答案发给供应商',
+        'show_result' => '用表格、清单、条形图或时间线展示结果',
         'skill_python' => '仅运行本轮匹配且已授权的 Skill 脚本，每次执行前确认',
         _ => '返回设备日期、时间、星期和 UTC 偏移',
       };
     }
 
     final names = local
-        ? ['skill_python', 'local_time']
+        ? ['skill_python', 'local_time', 'ask_user', 'show_result']
         : ['web_search', 'tool_search', 'function'];
     return Group([
       for (final name in names)
-        SwitchListTile(
+        LumaSwitchRow(
           title: Text(toolLabels[name]!),
           subtitle: Text(description(name)),
           value: selected.contains(name),

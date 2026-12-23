@@ -38,17 +38,22 @@ def check_tag(repo, tag, commit, required=False):
 def release_notes(repo, tag, commit, title, version):
     base = f"https://github.com/{repo}/releases/download/{quote(tag)}/"
     lines = [f"## {title}", "", "### 本次更新", "", changelog.changes(), ""]
-    if version.startswith("2."):
+    if version.startswith("0."):
+        lines.append("**未稳定测试版**　沿用 2.x 的 `v2` 数据目录。版本号已重新编号，部分系统可能视为降级，安装前请先备份数据。")
+    elif version.startswith("2."):
         lines.extend([
             "**从 1.x 升级前请先备份重要资料。** Luma 2 使用独立的 `v2` 数据目录，保留旧文件，不迁移历史会话。",
             "请重新导入配置或手动设置供应商。导入前核对供应商地址、API Key 等敏感字段，勿分享明文配置。",
         ])
     else:
-        lines.append("**升级提示**　1.3.0 起使用明文 JSON，不迁移 1.2.x 的加密数据。请先备份重要资料，勿分享含 API Key 的配置文件。")
+        lines.append("**升级提示**　请先备份重要资料，勿分享含 API Key 的明文配置文件。")
     lines.extend(["", "### 下载", "", downloads.table(repo, tag, commit)])
     lines.extend(["", f"[SHA-256 校验清单]({base}{CHECKS})", "",
                   "Android 使用项目发布签名。Windows 未做代码签名，macOS 使用临时签名，未做 Apple 公证。",
-                  "", f"源代码提交 [{commit[:10]}](https://github.com/{repo}/commit/{commit})"])
+                  "", f"[对应源码及构建脚本](https://github.com/{repo}/archive/{commit}.zip) · "
+                  "[AIMux 0.8.1 源码](https://github.com/arcships/aimux/archive/edbc075bcf88dd0fed25d0784368961c33c054ce.zip) · "
+                  "[Prism UI 0.2.0 源码](https://pub.dev/api/archives/prism_ui-0.2.0.tar.gz) · "
+                  f"源代码提交 [{commit[:10]}](https://github.com/{repo}/commit/{commit})"])
     return "\n".join(lines)
 
 
@@ -110,7 +115,7 @@ def verify_assets(release, expected, already_public=False):
 
 def validate_release(release, tag, commit, draft):
     if (release["tag_name"] != tag or release["target_commitish"] != commit
-            or release["draft"] is not draft or release["prerelease"] is not False):
+            or release["draft"] is not draft or release["prerelease"] != tag.startswith("v0.")):
         raise RuntimeError(f"Release {tag} has a conflicting target or status")
 
 
@@ -163,6 +168,8 @@ def main():
     version = versions[0]
     number = 100 + int(os.environ["GITHUB_RUN_NUMBER"])
     tag = f"v{version}+{number}"
+    unstable = version.startswith("0.")
+    channel = f"prerelease={str(unstable).lower()}"
     title = f"Luma {version} · 构建 {number}"
     dist = Path("dist")
     expected = prepare_assets(dist)
@@ -183,7 +190,7 @@ def main():
             return
     notes = release_notes(repo, tag, commit, title, version)
     if not matches:
-        release = api(endpoint, "-X", "POST", "-F", "draft=true", "-f", f"tag_name={tag}",
+        release = api(endpoint, "-X", "POST", "-F", "draft=true", "-F", channel, "-f", f"tag_name={tag}",
                       "-f", f"target_commitish={commit}", "-f", f"name={title}", "-f", f"body={notes}")
     validate_release(release, tag, commit, True)
     upload_draft(repo, release, expected, dist)
@@ -192,8 +199,8 @@ def main():
     validate_release(draft, tag, commit, True)
     verify_assets(draft, expected)
     check_tag(repo, tag, commit)
-    latest = api(f"repos/{repo}/commits/master")["sha"] == commit
-    result = api(target, "-X", "PATCH", "-F", "draft=false", "-f", f"make_latest={str(latest).lower()}",
+    latest = not unstable and api(f"repos/{repo}/commits/master")["sha"] == commit
+    result = api(target, "-X", "PATCH", "-F", "draft=false", "-F", channel, "-f", f"make_latest={str(latest).lower()}",
                  "-f", f"name={title}", "-f", f"body={notes}")
     validate_release(result, tag, commit, False)
     check_tag(repo, tag, commit, required=True)

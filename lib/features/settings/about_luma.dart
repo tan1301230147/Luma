@@ -8,7 +8,7 @@ import '../../style.dart';
 class AboutLuma extends StatelessWidget {
   const AboutLuma({super.key});
 
-  static const version = '2.1.0';
+  static const version = '0.2.2';
 
   @override
   Widget build(BuildContext context) => ReadingPage('关于 Luma', [
@@ -32,18 +32,20 @@ class AboutLuma extends StatelessWidget {
     ),
     const SizedBox(height: 20),
     Group([
-      ListTile(
+      LumaRow(
         leading: const Icon(Icons.description_outlined),
         title: const Text('开源许可'),
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: () => showLicensePage(
           context: context,
           applicationName: 'Luma',
+          applicationLegalese:
+              'Luma 自有代码采用 MIT 许可。含 Prism UI 的组合应用按 GNU GPL v3 分发。',
           applicationVersion: version,
         ),
       ),
       for (final link in ProjectLink.values)
-        ListTile(
+        LumaRow(
           leading: Icon(link.icon),
           title: Text(link.label),
           trailing: const Icon(Icons.open_in_new_rounded, size: 18),

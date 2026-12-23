@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data.dart';
@@ -111,7 +112,7 @@ class _PricingPageState extends State<PricingPage> {
     final book = widget.read();
     return ReadingPage('模型价格', [
       Group([
-        ListTile(
+        LumaRow(
           title: Text('CC Switch 参考价', style: context.strong),
           subtitle: Text(
             '${p.values.length} 个模型 · ${p.updated == null ? '内置数据' : p.updated.toString().substring(0, 16)}',
@@ -123,19 +124,19 @@ class _PricingPageState extends State<PricingPage> {
             icon: syncing
                 ? const SizedBox.square(
                     dimension: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: prism.ActivityIndicator(size: 18),
                   )
                 : const Icon(Icons.sync_rounded),
           ),
         ),
-        ListTile(
+        LumaRow(
           leading: const Icon(Icons.speed_rounded),
           title: const Text('下载加速地址'),
           subtitle: Text(p.prefix, style: context.small),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: syncing ? null : source,
         ),
-        ListTile(
+        LumaRow(
           leading: const Icon(Icons.search_rounded),
           title: const Text('查找全部参考价'),
           trailing: const Icon(Icons.chevron_right_rounded),
@@ -252,7 +253,7 @@ class _PriceSearchState extends State<PriceSearch> {
                       ? const Center(child: Text('未找到该模型'))
                       : ListView.builder(
                           itemCount: ids.length,
-                          itemBuilder: (_, i) => ListTile(
+                          itemBuilder: (_, i) => LumaRow(
                             title: Text(ids[i]),
                             subtitle: _PriceGrid(data[ids[i]]),
                           ),
@@ -322,7 +323,7 @@ class _SourceDialogState extends State<SourceDialog> {
         onPressed: () => Navigator.pop(context),
         child: const Text('取消'),
       ),
-      FilledButton(
+      prism.FilledButton(
         onPressed: () {
           final prefix = Prices.normalize(controller.text);
           if (prefix == null) {

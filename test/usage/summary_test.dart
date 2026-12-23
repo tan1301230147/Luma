@@ -882,11 +882,11 @@ void main() {
         bottom: size.width > 500 ? 220 : 300,
       );
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField).first, '-1');
+      await tester.enterText(find.byType(LumaField).first, '-1');
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(storage.saved, isNull);
-      await tester.enterText(find.byType(TextFormField).first, '0.2');
+      await tester.enterText(find.byType(LumaField).first, '0.2');
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(storage.saved, {'turn': .2, 'session': null});

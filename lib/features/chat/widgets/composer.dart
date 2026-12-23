@@ -37,134 +37,136 @@ extension _Composer on _ChatPageState {
       final height = font * (style.height ?? 1.5) + padding.vertical;
       fieldHeight = BoxConstraints(maxHeight: height < 48 ? 48 : height);
     }
-    return Container(
-      margin: floating
+    return Padding(
+      padding: floating
           ? const EdgeInsets.fromLTRB(15, 8, 15, 10)
           : EdgeInsets.zero,
-      padding: tight
-          ? const EdgeInsets.symmetric(horizontal: 8)
-          : const EdgeInsets.fromLTRB(12, 3, 10, 10),
-      decoration: BoxDecoration(
-        color: context.card,
-        borderRadius: BorderRadius.circular(floating ? 27 : 0),
-        border: floating
-            ? Border.all(color: context.line)
-            : Border(top: BorderSide(color: context.line)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0f134035),
-            blurRadius: 24,
-            offset: Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          if (files.isNotEmpty && !compact)
-            AttachmentStrip(
-              files,
-              onRemove: active
-                  ? null
-                  : (v) {
-                      if (view == _view && !chat.busy) {
-                        chat.updateAttachments([...files]..remove(v));
-                      }
-                    },
-            ),
-          TextField(
-            controller: input,
-            contextMenuBuilder: editingToolbar,
-            onChanged: chat.updateDraft,
-            focusNode: focus,
-            minLines: 1,
-            // maxLines: 1 filters every newline on the next IME update,
-            // including line breaks already present in a quoted draft.
-            maxLines: oneLine ? null : visibleLines,
-            textInputAction: TextInputAction.newline,
-            decoration: InputDecoration(
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              filled: false,
-              contentPadding: padding,
-              constraints: fieldHeight,
-              hintText: '给 Luma 发消息…',
-            ),
-          ),
-          Row(
+      child: LumaGlass(
+        radius: floating ? 27 : 0,
+        enabled: floating,
+        child: Padding(
+          padding: tight
+              ? const EdgeInsets.symmetric(horizontal: 8)
+              : const EdgeInsets.fromLTRB(12, 3, 10, 10),
+          child: Column(
             children: [
-              IconButton(
-                tooltip: '切换模型 · ${gateway.provider} · ${gateway.model}',
-                onPressed: choose,
-                icon: Brand(gateway.provider, size: 25),
+              if (files.isNotEmpty && !compact)
+                AttachmentStrip(
+                  files,
+                  onRemove: active
+                      ? null
+                      : (v) {
+                          if (view == _view && !chat.busy) {
+                            chat.updateAttachments([...files]..remove(v));
+                          }
+                        },
+                ),
+              TextField(
+                controller: input,
+                contextMenuBuilder: editingToolbar,
+                onChanged: chat.updateDraft,
+                focusNode: focus,
+                minLines: 1,
+                // maxLines: 1 filters every newline on the next IME update,
+                // including line breaks already present in a quoted draft.
+                maxLines: oneLine ? null : visibleLines,
+                textInputAction: TextInputAction.newline,
+                decoration: InputDecoration(
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                  contentPadding: padding,
+                  constraints: fieldHeight,
+                  hintText: '给 Luma 发消息…',
+                ),
               ),
-              if (effort.isEmpty && !supportsSearch)
-                const Spacer()
-              else
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Tooltip(
-                      message: [
-                        if (effort.isEmpty) '对话选项' else '推理强度',
-                        if (supportsSearch)
-                          gateway.uses('web_search') ? '联网搜索已开启' : '联网搜索已关闭',
-                      ].join(' · '),
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(48, 48),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                        ),
-                        onPressed: showChatOptions,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (effort.isEmpty)
-                              const Icon(Icons.tune_rounded, size: 21)
-                            else
-                              Flexible(
-                                child: Text(
-                                  efforts[effort]!,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+              Row(
+                children: [
+                  prism.IconButton(
+                    style: prism.ButtonStyle.from(
+                      minimumSize: const Size.square(48),
+                      padding: EdgeInsets.zero,
+                    ),
+                    tooltip: '切换模型 · ${gateway.provider} · ${gateway.model}',
+                    onPressed: choose,
+                    icon: Brand(gateway.provider, size: 25),
+                  ),
+                  if (effort.isEmpty && !supportsSearch)
+                    const Spacer()
+                  else
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: prism.Tooltip(
+                          message: [
+                            if (effort.isEmpty) '对话选项' else '推理强度',
+                            if (supportsSearch)
+                              gateway.uses('web_search')
+                                  ? '联网搜索已开启'
+                                  : '联网搜索已关闭',
+                          ].join(' · '),
+                          child: prism.TextButton(
+                            style: prism.ButtonStyle.from(
+                              minimumSize: const Size(48, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
                               ),
-                            const Icon(Icons.expand_more_rounded, size: 17),
-                          ],
+                            ),
+                            onPressed: showChatOptions,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (effort.isEmpty)
+                                  const Icon(Icons.tune_rounded, size: 21)
+                                else
+                                  Flexible(
+                                    child: Text(
+                                      efforts[effort]!,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                const Icon(Icons.expand_more_rounded, size: 17),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
+                  prism.IconButton(
+                    tooltip: '添加附件',
+                    onPressed: active ? null : attachments,
+                    style: prism.ButtonStyle.from(
+                      minimumSize: const Size.square(48),
+                    ),
+                    icon: const Icon(Icons.add_rounded),
                   ),
-                ),
-              IconButton(
-                tooltip: '添加附件',
-                onPressed: active ? null : attachments,
-                style: IconButton.styleFrom(minimumSize: const Size.square(48)),
-                icon: const Icon(Icons.add_rounded),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                tooltip: active ? '停止生成' : '发送',
-                style: IconButton.styleFrom(
-                  minimumSize: Size(48, 48),
-                  backgroundColor: context.accent,
-                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                ),
-                onPressed: () {
-                  if (view != _view) return;
-                  if (active) {
-                    chat.stop();
-                  } else {
-                    send();
-                  }
-                },
-                icon: Icon(
-                  active ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                  size: 25,
-                ),
+                  const SizedBox(width: 8),
+                  prism.IconButton.filled(
+                    tooltip: active ? '停止生成' : '发送',
+                    style: prism.ButtonStyle.from(
+                      minimumSize: Size(48, 48),
+                      backgroundColor: context.accent,
+                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                    ),
+                    onPressed: () {
+                      if (view != _view) return;
+                      if (active) {
+                        chat.stop();
+                      } else {
+                        send();
+                      }
+                    },
+                    icon: Icon(
+                      active ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+                      size: 25,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }

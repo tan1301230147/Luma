@@ -5,6 +5,50 @@ import '../../../services/agent/activity.dart' show searchSourceTitle;
 import '../../../shared/markdown/view.dart';
 import '../../../style.dart';
 
+/// Counts only observed requests. Further calls may still be issued.
+class ToolProgress extends StatelessWidget {
+  final List<ConversationData> items;
+  final String? status;
+  const ToolProgress(this.items, this.status, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final done = items.where((e) => e['status'] == 'completed').length;
+    final failed = items.where((e) => e['status'] == 'failed').length;
+    final waiting = status == '待回答' || status == '待确认';
+    final stage = waiting
+        ? status!
+        : items.any((e) => e['status'] == 'running')
+        ? '正在使用工具'
+        : '正在生成回复';
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        children: [
+          if (!waiting)
+            const Padding(
+              padding: EdgeInsets.only(right: 10),
+              child: SizedBox(
+                width: 32,
+                child: LinearProgressIndicator(minHeight: 3),
+              ),
+            ),
+          Expanded(
+            child: Text(
+              [
+                stage,
+                if (done > 0) '已完成 $done 项',
+                if (failed > 0) '失败 $failed 项',
+              ].join(' · '),
+              style: context.small,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class ToolActivityCard extends StatefulWidget {
   final ConversationData item;
   final bool waiting;
@@ -98,6 +142,11 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
         Icons.check_circle_outline_rounded,
         context.accent,
       ),
+      'running' when widget.waiting && item['type'] == 'ask_user' => (
+        '待回答',
+        Icons.forum_outlined,
+        context.accent,
+      ),
       'running' when widget.waiting => (
         '进行中',
         Icons.schedule_rounded,
@@ -142,7 +191,18 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
                       Row(
                         spacing: 8,
                         children: [
-                          Icon(icon, size: 18, color: color),
+                          if (item['status'] == 'running' &&
+                              widget.waiting &&
+                              item['type'] != 'ask_user')
+                            SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: color,
+                              ),
+                            )
+                          else
+                            Icon(icon, size: 18, color: color),
                           Expanded(
                             child: Wrap(
                               alignment: WrapAlignment.spaceBetween,
@@ -156,6 +216,11 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
                                 Text(
                                   [
                                     status,
+                                    if (item['durationMs'] case final int ms
+                                        when ms >= 0)
+                                      ms < 1000
+                                          ? '$ms 毫秒'
+                                          : '${(ms / 1000).toStringAsFixed(1)} 秒',
                                     if (sources.isNotEmpty)
                                       '${sources.length} 个来源',
                                   ].join(' · '),

@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'data.dart';
 import 'file_vault.dart';
@@ -7,6 +10,11 @@ export 'app/app.dart' show Luma;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const [
+      'prism_ui',
+    ], await rootBundle.loadString('notices/prism_ui-NOTICE.txt'));
+  });
   final dir = Platform.isAndroid
       ? Directory((await Vault.channel.invokeMethod<String>('directory'))!)
       : desktopDirectory();

@@ -11,11 +11,14 @@ import '../../reading/reader.dart';
 import '../../usage/summary.dart';
 import 'reasoning_summary.dart';
 import 'tool_activity_card.dart';
+import 'result_card.dart';
+import '../../../services/agent/interactive_tools.dart';
 import 'version_comparison.dart';
 
 class Exchange extends StatefulWidget {
   final Turn t;
   final bool waiting, busy;
+  final String? runStatus;
   final Thread? thread;
   final Ledger? ledger;
   final VoidCallback? retry,
@@ -45,6 +48,7 @@ class Exchange extends StatefulWidget {
     this.onQuote,
     this.onTrace,
     this.busy = false,
+    this.runStatus,
   });
 
   @override
@@ -369,7 +373,38 @@ class _ExchangeState extends State<Exchange> {
       }
       if (end > start) yield segment(end, false);
       start = end;
-      yield step;
+      final card =
+          step.item['type'] == 'show_result' &&
+              step.item['status'] == 'completed'
+          ? ResultData.parse(step.item['card'])
+          : null;
+      if (card == null) {
+        yield step;
+      } else {
+        final rawChecks = step.item['checked'];
+        yield ResultCard(
+          card,
+          key: step.key,
+          checked: rawChecks is List
+              ? rawChecks
+                    .whereType<int>()
+                    .where((i) => i >= 0 && i < card.rows.length)
+                    .toSet()
+              : const {},
+          onChecked: widget.onChanged == null
+              ? null
+              : (values) {
+                  if (t.current != answer) return;
+                  final index = answer.tools.indexOf(step.item);
+                  if (index < 0) return;
+                  setState(
+                    () =>
+                        answer.tools[index] = {...step.item, 'checked': values},
+                  );
+                  widget.onChanged?.call();
+                },
+        );
+      }
     }
     if (start < text.length || widget.waiting) {
       yield segment(text.length, widget.waiting);
@@ -406,12 +441,14 @@ class _ExchangeState extends State<Exchange> {
             child: AttachmentStrip(t.current.images),
           ),
         if (widget.waiting)
-          const Padding(
-            padding: EdgeInsets.only(top: 12),
-            child: SizedBox(
-              width: 48,
-              child: LinearProgressIndicator(minHeight: 3),
-            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: t.tools.isEmpty || t.continuing
+                ? const SizedBox(
+                    width: 48,
+                    child: LinearProgressIndicator(minHeight: 3),
+                  )
+                : ToolProgress(t.tools, widget.runStatus),
           ),
         if (t.error.isNotEmpty)
           Padding(

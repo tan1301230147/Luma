@@ -2,7 +2,7 @@ part of 'tool_executor.dart';
 
 // Shared with core/src/tool_policy.rs. Each route is also a declaration bit.
 const _calculate = 1, _time = 2, _script = 4, _searchRoute = 8, _mcp = 16;
-const _budget = 32;
+const _budget = 32, _ask = 64, _show = 128;
 const _maxWords = 262144;
 const _invalidMcp = Problem('MCP 工具配置无效，或未提供审批入口', code: 'mcp');
 const _limit = Problem('已达到工具调用限制', code: 'tool_limit');
@@ -14,6 +14,7 @@ int _requestFlags(
   bool probe,
   SkillPython? python,
   McpCaller? approval,
+  bool canAsk,
 ) {
   if (test) return 1;
   return (probe ? 2 : 0) |
@@ -22,7 +23,9 @@ int _requestFlags(
       (g.uses('skill_python') ? 16 : 0) |
       (python != null && python.entries.isNotEmpty ? 32 : 0) |
       (g.kimiSearch ? 64 : 0) |
-      (approval != null ? 128 : 0);
+      (approval != null ? 128 : 0) |
+      (canAsk && g.uses('ask_user') ? 256 : 0) |
+      (g.uses('show_result') ? 512 : 0);
 }
 
 final class _ToolPlan extends Struct {
@@ -33,20 +36,26 @@ final class _ToolPlan extends Struct {
 }
 
 final _select = openCore()
-    .lookupFunction<Uint8 Function(Uint8, Int64), int Function(int, int)>(
-      'luma_tool_select_v2',
+    .lookupFunction<Uint8 Function(Uint16, Int64), int Function(int, int)>(
+      'luma_tool_select_v3',
       isLeaf: true,
     );
 
 final _plan = openCore()
     .lookupFunction<
-      _ToolPlan Function(Uint8, Int64, Pointer<Uint16>, UintPtr),
+      _ToolPlan Function(Uint16, Int64, Pointer<Uint16>, UintPtr),
       _ToolPlan Function(int, int, Pointer<Uint16>, int)
-    >('luma_tool_plan_v2');
+    >('luma_tool_plan_v3');
 
 // Only shape information crosses FFI. Script authorization depends on live
 // skill state and is checked again by SkillPython before/after approval.
 int _shape(ToolCall call, SkillPython? python, int flags, int step) {
+  if (call.name == 'ask_user' || call.name == 'show_result') {
+    final valid = call.name == 'ask_user'
+        ? Question.parse(call.input) != null
+        : ResultData.parse(call.input) != null;
+    return valid ? 8 : 0;
+  }
   if (call.name == 'skill_python' &&
       python != null &&
       _select(flags, step) & _script != 0) {

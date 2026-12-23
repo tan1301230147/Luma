@@ -1,3 +1,4 @@
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 import '../../data.dart';
 import '../../style.dart';
@@ -32,11 +33,9 @@ class _CatalogPageState extends State<CatalogPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TextField(
-                    decoration: const InputDecoration(
-                      labelText: '搜索模型 ID',
-                      prefixIcon: Icon(Icons.search_rounded),
-                    ),
+                  prism.SearchField(
+                    height: 48,
+                    hintText: '搜索模型 ID',
                     onChanged: (v) =>
                         setState(() => query = v.trim().toLowerCase()),
                   ),
@@ -103,7 +102,7 @@ class _CatalogPageState extends State<CatalogPage> {
                   if (MediaQuery.viewInsetsOf(context).bottom == 0)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: FilledButton(
+                      child: prism.FilledButton(
                         onPressed: chosen.isEmpty
                             ? null
                             : () =>
