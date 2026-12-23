@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data.dart';
@@ -76,7 +80,7 @@ class _ConfigPageState extends State<ConfigPage> {
         book = parseConfig(raw);
       } else {
         final raw = widget.useFilePicker
-            ? await Vault.channel.invokeMethod<String>('importConfig')
+            ? await _pickConfig()
             : await (widget.vault as FileVault).file('gateway').readAsString();
         if (raw == null) return;
         book = checkConfigText(raw);
@@ -91,13 +95,30 @@ class _ConfigPageState extends State<ConfigPage> {
     }
   }
 
+  Future<String?> _pickConfig() async {
+    if (!Platform.isIOS) {
+      return Vault.channel.invokeMethod<String>('importConfig');
+    }
+    final file = await FilePicker.pickFile(dialogTitle: '导入配置');
+    if (file == null) return null;
+    return readConfigStream(file.readAsByteStream());
+  }
+
   Future<void> export() async {
     if (busy) return;
     setState(() => busy = true);
     try {
-      final ok = await Vault.channel.invokeMethod<bool>('exportConfig', {
-        'json': configEncoder.convert(widget.read().toJson()),
-      });
+      final json = configEncoder.convert(widget.read().toJson());
+      final ok = Platform.isIOS
+          ? await FilePicker.saveFile(
+                  fileName: 'config.json',
+                  mimeType: 'application/json',
+                  bytes: utf8.encode(json),
+                ) !=
+                null
+          : await Vault.channel.invokeMethod<bool>('exportConfig', {
+              'json': json,
+            });
       if (ok == true && mounted) toast(context, '已导出配置');
     } catch (_) {
       if (mounted) toast(context, '导出失败');

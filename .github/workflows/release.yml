@@ -103,6 +103,30 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: python3 tool/ci/checks.py gate
 
+  ios-check:
+    name: Verify unsigned IPA
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/ios-')
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      PLATFORM: ios
+      ARCH: arm64
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: bash tool/ci/setup.sh
+      - run: bash tool/ci/ios.sh
+      - run: python3 tool/ci/downloads.py --version-dist dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-unsigned-preview
+          path: dist/*.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   package:
     needs: gate
     if: >-
@@ -123,7 +147,7 @@ jobs:
           - {platform: macos, arch: x64, runner: macos-15-intel, timeout: 75}
           - {platform: macos, arch: arm64, runner: macos-15}
           - {platform: linux, arch: x64, runner: ubuntu-24.04}
-          - {platform: linux, arch: arm64, runner: ubuntu-24.04-arm, timeout: 75}
+          - {platform: ios, arch: arm64, runner: macos-26, timeout: 75}
     env:
       PLATFORM: ${{ matrix.platform }}
       ARCH: ${{ matrix.arch }}
@@ -147,9 +171,12 @@ jobs:
         shell: bash
         run: bash tool/ci/setup.sh
       - name: Prepare desktop AIMux SDK and bridge
-        if: matrix.platform != 'android'
+        if: matrix.platform != 'android' && matrix.platform != 'ios'
         shell: bash
         run: bash tool/ci/aimux.sh
+      - name: Unsigned iPhone and iPad IPA
+        if: matrix.platform == 'ios'
+        run: bash tool/ci/ios.sh
       - name: Android APK
         if: matrix.platform == 'android'
         run: bash tool/ci/android.sh
@@ -194,7 +221,7 @@ jobs:
         run: echo "$PLATFORM · $ARCH · ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    name: Verify 14 packages and publish
+    name: Verify 12 packages and publish
     needs: [gate, package]
     if: >-
       github.repository == 'tan1301230147/Luma' && github.ref == 'refs/heads/master' &&

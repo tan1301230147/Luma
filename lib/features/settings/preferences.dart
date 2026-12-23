@@ -51,7 +51,7 @@ class _PreferencesState extends State<Preferences> {
   @override
   Widget build(BuildContext context) {
     final b = widget.read();
-    final useFilePicker = Platform.isAndroid;
+    final useFilePicker = Platform.isAndroid || Platform.isIOS;
     final assistants = widget.assistants;
     final skills = widget.skills;
     final ledger = widget.ledger;

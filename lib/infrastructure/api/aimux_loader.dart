@@ -3,6 +3,12 @@ import 'package:aimux/aimux.dart' show Aimux;
 
 /// Native libraries are shipped per ABI. All clients use the same SDK.
 Future<Aimux> openAimux() {
+  if (Platform.isIOS) {
+    return Aimux.open(
+      libraryPath: 'aimux_ffi.framework/aimux_ffi',
+      bridgePath: 'aimux_dart.framework/aimux_dart',
+    );
+  }
   if (Platform.isAndroid) return Aimux.open();
   final exe = File(Platform.resolvedExecutable).parent;
   final directory = Platform.environment.containsKey('FLUTTER_TEST')

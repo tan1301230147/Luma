@@ -21,7 +21,7 @@ def check_docs():
     errors = []
     for name in tracked:
         path = Path(name)
-        if path.name not in ("README.md", "AGENTS.md", "CHANGELOG.md") and not name.startswith("docs/"):
+        if path.name not in ("Sideloadly.md", "README.md", "AGENTS.md", "CHANGELOG.md") and not name.startswith("docs/"):
             continue
         text = path.read_text(encoding="utf-8")
         print(f"Checking {name}")

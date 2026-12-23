@@ -22,7 +22,7 @@ Directory desktopDirectory() {
   final home = env['HOME'] ?? env['USERPROFILE']!;
   final base = Platform.isWindows
       ? env['APPDATA'] ?? home
-      : Platform.isMacOS
+      : Platform.isMacOS || Platform.isIOS
       ? '$home/Library/Application Support'
       : env['XDG_CONFIG_HOME'] ?? '$home/.config';
   return Directory('$base/Luma');

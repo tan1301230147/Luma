@@ -13,13 +13,14 @@ PLATFORMS = {
         ("arm64-v8a.apk", "APK", "ARMv8", "#147749"),
         ("armeabi-v7a.apk", "APK", "ARMv7", "#218550"),
     ],
+    "iOS": [("arm64-unsigned.ipa", "IPA", "ARM64", "#246698")],
     "Windows": [(f"{arch}-{ext}", label, cpu, color)
                 for arch, cpu in (("x64", "x64"), ("arm64", "ARM64"))
                 for ext, label, color in (("setup.exe", "安装版", "#126aa5"),
                                           ("portable.zip", "便携版", "#087d90"))],
     "macOS": [("arm64.dmg", "DMG", "Apple 芯片", "#20242b"), ("x64.dmg", "DMG", "Intel x64", "#176ba0")],
     "Linux": [(f"{arch}.{ext}", label, cpu, color)
-              for arch, cpu in (("x64", "x64"), ("arm64", "ARM64"))
+              for arch, cpu in (("x64", "x64"),)
               for ext, label, color in (("AppImage", "AppImage", "#c04421"),
                                         ("deb", "DEB", "#b24e16"), ("rpm", "RPM", "#93600a"))],
 }
@@ -31,6 +32,7 @@ ICONS = {
         '<path stroke="#71edaf" stroke-linecap="round" d="m3 2 2 3m8-3-2 3"/>'
         '<g fill="#37424d"><circle cx="5" cy="8" r=".9"/><circle cx="11" cy="8" r=".9"/></g>'
     ),
+    "iOS": '<rect x="3" width="10" height="16" rx="2"/><path stroke="#414b56" d="M6 14h4M6 2h4"/>',
     "Windows": '<path fill="#90d9ff" d="M2 2h5.5v5.5H2zm6.5 0H14v5.5H8.5zM2 8.5h5.5V14H2zm6.5 0H14V14H8.5z"/>',
     "macOS": (
         '<path d="M8 4Q8 1 11.5.5Q11 4 8 4M13.6 5.8Q10.8 2.9 8 5C3 2.6.3 8.1 4.3 13.6'
@@ -51,7 +53,7 @@ def packages():
 
 
 def badge(system, label, cpu, color):
-    split = {"Android": 56, "Windows": 68, "macOS": 60, "Linux": 90}[system]
+    split = {"iOS": 56, "Android": 56, "Windows": 68, "macOS": 60, "Linux": 90}[system]
     width = split + (84 if system == "macOS" else 60)
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="24" viewBox="0 0 {width} 24" role="img" aria-label="{system} {label} {cpu}">
   <title>{system} {label} · {cpu}</title>
@@ -99,6 +101,7 @@ def table(repo, tag, commit):
     for name, system, label, cpu, _ in packages():
         image = f"{images}{DIRECTORY.as_posix()}/{name}.svg"
         rows[system].append(f"[![{system} {label} · {cpu}]({image})]({base}{asset_name(name, tag)})")
+    rows["iOS"][0] += f" 未签名 · [Sideloadly 自签名安装](https://github.com/{repo}/blob/{commit}/Sideloadly.md)"
     lines = ["| 平台 | 下载 |", "| --- | --- |"]
     lines.extend(f"| {system} | {'<br>'.join(links)} |" for system, links in rows.items())
     return "\n".join(lines)

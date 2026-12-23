@@ -14,11 +14,11 @@ JOBS = ("docs", "ci", "rust", "flutter")
 # also run the Flutter suite, which loads the Rust library through FFI.
 RULES = (
     (("docs/*", "screenshots/*.png", "screenshots/*.gif", "screenshots/download/*.svg",
-      "README.md", "CHANGELOG.md", "AGENTS.md", "*/AGENTS.md", "*/README.md"), ("docs",)),
+      "Sideloadly.md", "README.md", "CHANGELOG.md", "AGENTS.md", "*/AGENTS.md", "*/README.md"), ("docs",)),
     (("tool/ci/aimux.sh", "tool/ci/aimux.lock", "tool/ci/verify_aimux.dart"), ("ci", "flutter")),
     (("tool/ci/*", ".github/workflows/*", "tool/*.ps1", "scripts/*.ps1"), ("ci",)),
     (("core/*", "lib/native_core.dart"), ("rust", "flutter")),
-    (("android/*", "windows/*", "macos/*", "linux/*"), ("ci", "flutter")),
+    (("ios/*", "android/*", "windows/*", "macos/*", "linux/*"), ("ci", "flutter")),
     (("lib/*", "test/*", "assets/*", "vendor/aimux/*", "analysis_options.yaml",
       "pubspec.yaml", "pubspec.lock", "config.example.json"), ("flutter",)),
 )

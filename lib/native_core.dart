@@ -6,6 +6,9 @@ final _core = _loadCore();
 DynamicLibrary openCore() => _core;
 
 DynamicLibrary _loadCore() {
+  if (Platform.isIOS) {
+    return DynamicLibrary.open('luma_core.framework/luma_core');
+  }
   if (Platform.isAndroid) return DynamicLibrary.open('libluma_core.so');
   final root = File(Platform.resolvedExecutable).parent;
   final file = Platform.isWindows

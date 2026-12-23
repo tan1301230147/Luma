@@ -26,7 +26,8 @@ BASE_NAMES = {
     "Luma-Android-arm64-v8a.apk", "Luma-Android-armeabi-v7a.apk",
     "Luma-macOS-arm64.dmg", "Luma-macOS-x64.dmg",
     *(f"Luma-Windows-{arch}-{kind}" for arch in ("arm64", "x64") for kind in ("setup.exe", "portable.zip")),
-    *(f"Luma-Linux-{arch}.{ext}" for arch in ("arm64", "x64") for ext in ("AppImage", "deb", "rpm")),
+    "Luma-iOS-arm64-unsigned.ipa",
+    *(f"Luma-Linux-x64.{ext}" for ext in ("AppImage", "deb", "rpm")),
 }
 PACKAGES = {name.replace("Luma-", "Luma-v1.4.0-build123-") for name in BASE_NAMES}
 
@@ -43,7 +44,8 @@ class ReleaseNotesTest(unittest.TestCase):
         jobs = re.findall(r"platform: (\w+), arch: ([\w-]+)", workflow)
         self.assertCountEqual(jobs, [
             ("android", "arm64-v8a"), ("android", "armeabi-v7a"),
-            *((system, arch) for system in ("windows", "macos", "linux") for arch in ("x64", "arm64")),
+            ("ios", "arm64"), ("linux", "x64"),
+            *((system, arch) for system in ("windows", "macos") for arch in ("x64", "arm64")),
         ])
         self.assertEqual({name for name, *_ in downloads.packages()}, BASE_NAMES)
 
@@ -53,7 +55,10 @@ class ReleaseNotesTest(unittest.TestCase):
         notes = publish.release_notes(REPO, TAG, SHA, "Luma 1", "1.4.0")
         self.assertIn("| 平台 | 下载 |", notes)
         self.assertIn("x64 安装版", notes)
-        for system, count in (("Android", 2), ("Windows", 4), ("macOS", 2), ("Linux", 6)):
+        self.assertIn(f"https://github.com/{REPO}/blob/{SHA}/Sideloadly.md", notes)
+        self.assertIn("未签名", notes)
+        self.assertNotIn("Linux-arm64", notes)
+        for system, count in (("Android", 2), ("Windows", 4), ("macOS", 2), ("Linux", 3), ("iOS", 1)):
             rows = [line for line in notes.splitlines() if line.startswith(f"| {system} |")]
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0].count("<br>"), count - 1)
@@ -119,7 +124,7 @@ class PublishTest(unittest.TestCase):
         if path == "graphql":
             self.assertFalse(self.release["draft"])
             self.assertEqual(self.tag_sha, SHA)
-            self.assertEqual(len(self.release["assets"]), 15)
+            self.assertEqual(len(self.release["assets"]), 13)
             body = json.loads(options["input"])
             data = body["variables"]["input"]
             self.assertEqual(data["branch"], {"repositoryNameWithOwner": REPO, "branchName": "master"})
@@ -182,9 +187,9 @@ class PublishTest(unittest.TestCase):
             publish.main()
             self.assertFalse(self.release["prerelease"])
             self.assertEqual(self.latest, "true")
-            self.assertIn("未稳定版本", self.title)
-            self.assertIn("未稳定版本", self.notes)
-            self.assertNotRegex(self.notes, "测试版|预发布")
+            self.assertEqual(self.title, "Luma 0.2.2 · Build 123")
+            self.assertTrue(self.notes.startswith(f"## {self.title}\n"))
+            self.assertNotRegex(self.notes, "测试版|预发布|未稳定|主版本")
             self.assertIn("v2", self.notes)
             publish.main()
 
@@ -194,8 +199,8 @@ class PublishTest(unittest.TestCase):
         self.assertNotIn("上次的功能", self.notes)
         self.assertNotIn("Astra", self.notes)
         self.assertIn("本次更新", self.notes)
-        self.assertIn("构建", self.title)
-        self.assertIn("主版本", self.title)
+        self.assertEqual(self.title, "Luma 1.4.0 · Build 123")
+        self.assertTrue(self.notes.startswith(f"## {self.title}\n"))
 
     def test_archive_after_publication_and_retry_after_interrupted_writeback(self):
         self.block_archive = True

@@ -69,7 +69,7 @@ def manifest(packages):
 def prepare_assets(dist, tag):
     names = {downloads.asset_name(name, tag) for name, *_ in downloads.packages()}
     actual = {path.name for path in dist.iterdir()} - {CHECKS}
-    if len(names) != 14 or actual != names:
+    if len(names) != 12 or actual != names:
         raise RuntimeError(f"Unexpected assets: {actual ^ names}")
     packages = {}
     for name in sorted(names):
@@ -168,8 +168,7 @@ def main():
     commit = os.environ["GITHUB_SHA"]
     version, number = downloads.release_version()
     tag = f"v{version}+{number}"
-    category = "未稳定版本" if version.startswith("0.") else "主版本"
-    title = f"Luma {version} · {category} · 构建 {number}"
+    title = f"Luma {version} · Build {number}"
     dist = Path("dist")
     expected = prepare_assets(dist, tag)
     archive = changelog.archive(tag)

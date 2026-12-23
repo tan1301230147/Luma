@@ -11,6 +11,19 @@ class ConfigIssue implements Exception {
   const ConfigIssue(this.message, [this.offset]);
 }
 
+Future<String> readConfigStream(Stream<List<int>> chunks) async {
+  var size = 0;
+  return utf8.decoder
+      .bind(
+        chunks.map((chunk) {
+          size += chunk.length;
+          if (size > 4 * 1024 * 1024) throw const ConfigIssue('配置文件超过 4 MB');
+          return chunk;
+        }),
+      )
+      .join();
+}
+
 dynamic decodeConfigText(String text) {
   try {
     return jsonDecode(text);
