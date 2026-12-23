@@ -4,9 +4,11 @@ import 'package:aimux/aimux.dart' show Aimux;
 /// Native libraries are shipped per ABI. All clients use the same SDK.
 Future<Aimux> openAimux() {
   if (Platform.isIOS) {
+    final frameworks =
+        '${File(Platform.resolvedExecutable).parent.path}/Frameworks';
     return Aimux.open(
-      libraryPath: 'aimux_ffi.framework/aimux_ffi',
-      bridgePath: 'aimux_dart.framework/aimux_dart',
+      libraryPath: '$frameworks/aimux_ffi.framework/aimux_ffi',
+      bridgePath: '$frameworks/aimux_dart.framework/aimux_dart',
     );
   }
   if (Platform.isAndroid) return Aimux.open();

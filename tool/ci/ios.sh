@@ -5,7 +5,7 @@ tmp=$(mktemp -d "${RUNNER_TEMP:-$TMPDIR}/luma-ios.XXXXXX")
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
 target=aarch64-apple-ios
 rustup target add "$target"
-cargo build --locked --release --manifest-path core/Cargo.toml --target "$target"
+RUSTFLAGS="-C link-arg=-Wl,-headerpad_max_install_names" cargo build --locked --release --manifest-path core/Cargo.toml --target "$target"
 curl -fsSL --retry 4 --retry-all-errors --max-time 180 \
   https://github.com/arcships/aimux/releases/download/v0.8.1/aimux_ffi.xcframework.zip -o "$tmp/sdk.zip"
 echo "dbdf6e28f1ea30d86ce533dc4682b3154634200de8cb7974132afec918ec185b  $tmp/sdk.zip" | shasum -a 256 -c -
@@ -18,7 +18,7 @@ fw="$app/Frameworks"
 cp "$tmp/aimux_ffi.xcframework/ios-arm64/aimux_ffi.framework/aimux_ffi" "$tmp/aimux_ffi"
 cp "core/target/$target/release/libluma_core.dylib" "$tmp/luma_core"
 xcrun --sdk iphoneos clang -isysroot "$sdk" -target arm64-apple-ios15.0 -O2 \
-  -dynamiclib -fvisibility=hidden vendor/aimux/native/aimux_dart.c -o "$tmp/aimux_dart"
+  -dynamiclib -Wl,-headerpad_max_install_names -fvisibility=hidden vendor/aimux/native/aimux_dart.c -o "$tmp/aimux_dart"
 for name in aimux_ffi aimux_dart luma_core; do
   folder="$fw/$name.framework"
   mkdir "$folder"

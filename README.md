@@ -2,7 +2,7 @@
 
 [第一次对话](#第一次对话) · [English](#english) · [版本记录](CHANGELOG.md)
 
-Luma 是一款在自己设备上运行的 AI 聊天助手，支持 Android、Windows、macOS 和 Linux。用自己的供应商账号提问、阅读文档、比较不同版本的回答。Rust 核心在本机处理上下文选择、请求调度、Markdown 解析、用量计算和文件读写。
+Luma 是一款在自己设备上运行的 AI 聊天助手，支持 Android、Windows、macOS 和 Linux x64。iPhone 和 iPad 用户请参阅 [Sideloadly 自签名指南](Sideloadly.md)。用自己的供应商账号提问、阅读文档、比较不同版本的回答。Rust 核心在本机处理上下文选择、请求调度、Markdown 解析、用量计算和文件读写。
 
 **长文读到哪里，就停在哪里。** 生成中向上翻阅，后续文字会在下方继续追加。想看最新内容时，点一次向下箭头即可。宽窗口还能并排查看会话、回答和预览。
 
@@ -50,7 +50,7 @@ Luma 是一款在自己设备上运行的 AI 聊天助手，支持 Android、Win
 
 ## English
 
-Luma is a personal chat app for **Android, Windows, macOS and Linux**. Its Rust core handles context selection, request scheduling, Markdown parsing, usage accounting and storage on your device. Flutter renders the interface. [AIMux](https://github.com/arcships/aimux) connects to your chosen model provider.
+Luma is a personal chat app for **Android, Windows, macOS and Linux x64**. The iPhone and iPad build requires [personal signing with Sideloadly](Sideloadly.md). Its Rust core handles context selection, request scheduling, Markdown parsing, usage accounting and storage on your device. Flutter renders the interface. [AIMux](https://github.com/arcships/aimux) connects to your chosen model provider.
 
 1. Open provider setup on the welcome screen. Select a preset, check the destination and enter your own API key.
 2. For a custom provider, choose OpenAI (Chat Completions or Responses), Claude or Gemini, enter the base URL including its version path and choose or type a model ID. The loopback address in the demo is a local test fixture.

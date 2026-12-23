@@ -106,7 +106,7 @@ jobs:
   ios-check:
     name: Verify unsigned IPA
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/ios-')
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     env:
       PLATFORM: ios
@@ -147,7 +147,7 @@ jobs:
           - {platform: macos, arch: x64, runner: macos-15-intel, timeout: 75}
           - {platform: macos, arch: arm64, runner: macos-15}
           - {platform: linux, arch: x64, runner: ubuntu-24.04}
-          - {platform: ios, arch: arm64, runner: macos-26, timeout: 75}
+          - {platform: ios, arch: arm64, runner: macos-26-intel, timeout: 75}
     env:
       PLATFORM: ${{ matrix.platform }}
       ARCH: ${{ matrix.arch }}

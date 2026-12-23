@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import sys
 
@@ -48,7 +49,8 @@ def verify(app):
         path = folder / name
         if not os.access(path, os.X_OK) or output("lipo", "-archs", path).strip() != "arm64":
             raise ValueError(f"Invalid device binary: {path}")
-        if "platform IOS" not in output("xcrun", "vtool", "-show-build", path).replace("IOSSIMULATOR", ""):
+        build = output("xcrun", "vtool", "-show-build", path)
+        if not re.search(r"^\s*platform\s+IOS\s*$", build, re.MULTILINE):
             raise ValueError(f"Expected iOS device platform: {path}")
         if symbol and symbol not in output("nm", "-gU", path).split():
             raise ValueError(f"Missing {symbol}")

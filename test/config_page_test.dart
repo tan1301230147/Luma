@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/config_page.dart';
 import 'package:luma_agent/data.dart';
+import 'package:luma_agent/features/settings/config_document.dart';
 import 'package:luma_agent/file_vault.dart';
 
 import 'support/test_page.dart';
@@ -24,6 +25,28 @@ class _ConfigVault extends FileVault {
 
 void main() {
   setUpMobileViewport();
+
+  test('配置导入能读取跨分片的中文并拒绝超限或损坏内容', () async {
+    const text = '{"name":"测试"}';
+    final bytes = utf8.encode(text);
+    expect(
+      await readConfigStream(Stream.fromIterable(bytes.map((b) => [b]))),
+      text,
+    );
+    await expectLater(
+      readConfigStream(Stream.value([0xff])),
+      throwsFormatException,
+    );
+    await expectLater(
+      readConfigStream(
+        Stream.fromIterable([
+          List.filled(4194304, 32),
+          [32],
+        ]),
+      ),
+      throwsA(isA<ConfigIssue>()),
+    );
+  });
   final vault = _ConfigVault();
   final path = vault.file('gateway').path;
 
