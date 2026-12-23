@@ -47,11 +47,12 @@ def verify(app):
     }.items():
         folder = app if name == "Runner" else app / "Frameworks" / f"{name}.framework"
         path = folder / name
-        if not os.access(path, os.X_OK) or output("lipo", "-archs", path).strip() != "arm64":
-            raise ValueError(f"Invalid device binary: {path}")
+        archs = output("lipo", "-archs", path).split()
+        if not os.access(path, os.X_OK) or archs != ["arm64"]:
+            raise ValueError(f"Invalid device binary: {path} {archs} {oct(path.stat().st_mode)}")
         build = output("xcrun", "vtool", "-show-build", path)
-        if not re.search(r"^\s*platform\s+IOS\s*$", build, re.MULTILINE):
-            raise ValueError(f"Expected iOS device platform: {path}")
+        if not re.search(r"^\s*(?:platform\s+IOS|cmd LC_VERSION_MIN_IPHONEOS)\s*$", build, re.MULTILINE):
+            raise ValueError(f"Expected iOS device platform: {path} {build}")
         if symbol and symbol not in output("nm", "-gU", path).split():
             raise ValueError(f"Missing {symbol}")
         if subprocess.run(["codesign", "-d", path], capture_output=True, timeout=30).returncode == 0:

@@ -34,7 +34,10 @@ cp LICENSE "$app/Luma-LICENSE"
 # Xcode may ad-hoc sign nested frameworks even for an unsigned device build.
 for folder in "$app" "$fw"/*.framework; do
   binary="$folder/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$folder/Info.plist")"
+  chmod 755 "$binary"
+  echo "$binary: $(lipo -archs "$binary")"
   if codesign -d "$binary" 2>/dev/null; then codesign --remove-signature "$binary"; fi
+  chmod 755 "$binary"
 done
 python3 tool/ci/ios.py verify "$app"
 out="$PWD/dist/Luma-iOS-arm64-unsigned.ipa"
