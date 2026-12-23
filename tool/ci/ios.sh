@@ -13,7 +13,9 @@ unzip -q "$tmp/sdk.zip" 'aimux_ffi.xcframework/ios-arm64/*' -d "$tmp"
 flutter build ios --release --no-codesign --no-pub --build-number "$BUILD_NO"
 app="$tmp/Payload/Runner.app"
 mkdir -p "$tmp/Payload" dist
-cp -R build/ios/iphoneos/Runner.app "$app"
+# Prebuilt frameworks can retain stale signature metadata.
+mkdir "$app"
+rsync -a --exclude='_CodeSignature' build/ios/iphoneos/Runner.app/ "$app/"
 fw="$app/Frameworks"
 cp "$tmp/aimux_ffi.xcframework/ios-arm64/aimux_ffi.framework/aimux_ffi" "$tmp/aimux_ffi"
 cp "core/target/$target/release/libluma_core.dylib" "$tmp/luma_core"
@@ -30,10 +32,10 @@ done
 cp vendor/aimux/LICENSE "$app/AIMux-LICENSE"
 cp LICENSE "$app/Luma-LICENSE"
 # Xcode may ad-hoc sign nested frameworks even for an unsigned device build.
-while IFS= read -r -d '' binary; do
+for folder in "$app" "$fw"/*.framework; do
+  binary="$folder/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$folder/Info.plist")"
   if codesign -d "$binary" 2>/dev/null; then codesign --remove-signature "$binary"; fi
-done < <(find "$fw" -type d -name '*.framework' -print0)
-if codesign -d "$app" 2>/dev/null; then codesign --remove-signature "$app"; fi
+done
 python3 tool/ci/ios.py verify "$app"
 out="$PWD/dist/Luma-iOS-arm64-unsigned.ipa"
 test ! -e "$out"
