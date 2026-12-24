@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 移除 GitHub Actions 中独立的 IPA 预览任务，保留发布矩阵中的 iOS 打包和校验。
+
 ## v0.3.0+118
 
 - GitHub 发布页标题统一使用 Luma 版本号 · Build 构建号。

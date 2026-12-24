@@ -103,30 +103,6 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: python3 tool/ci/checks.py gate
 
-  ios-check:
-    name: Verify unsigned IPA
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/ios-')
-    runs-on: macos-26-intel
-    timeout-minutes: 60
-    env:
-      PLATFORM: ios
-      ARCH: arm64
-      FLUTTER_SUPPRESS_ANALYTICS: 'true'
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - run: bash tool/ci/setup.sh
-      - run: bash tool/ci/ios.sh
-      - run: python3 tool/ci/downloads.py --version-dist dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: ios-unsigned-preview
-          path: dist/*.ipa
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
   package:
     needs: gate
     if: >-
