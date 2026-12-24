@@ -121,7 +121,6 @@ jobs:
           - {platform: windows, arch: x64, runner: windows-2025}
           - {platform: windows, arch: arm64, runner: windows-11-arm, timeout: 75}
           - {platform: macos, arch: x64, runner: macos-15-intel, timeout: 75}
-          - {platform: macos, arch: arm64, runner: macos-15}
           - {platform: linux, arch: x64, runner: ubuntu-24.04}
           - {platform: ios, arch: arm64, runner: macos-26-intel, timeout: 75}
     env:
@@ -197,7 +196,7 @@ jobs:
         run: echo "$PLATFORM · $ARCH · ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    name: Verify 12 packages and publish
+    name: Verify 11 packages and publish
     needs: [gate, package]
     if: >-
       github.repository == 'tan1301230147/Luma' && github.ref == 'refs/heads/master' &&

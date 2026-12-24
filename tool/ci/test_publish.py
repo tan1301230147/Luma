@@ -24,7 +24,7 @@ APK = "Luma-v1.4.0-build123-Android-arm64-v8a.apk"
 RELEASES = f"repos/{REPO}/releases"
 BASE_NAMES = {
     "Luma-Android-arm64-v8a.apk", "Luma-Android-armeabi-v7a.apk",
-    "Luma-macOS-arm64.dmg", "Luma-macOS-x64.dmg",
+    "Luma-macOS-x64.dmg",
     *(f"Luma-Windows-{arch}-{kind}" for arch in ("arm64", "x64") for kind in ("setup.exe", "portable.zip")),
     "Luma-iOS-arm64-unsigned.ipa",
     *(f"Luma-Linux-x64.{ext}" for ext in ("AppImage", "deb", "rpm")),
@@ -45,7 +45,7 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertCountEqual(jobs, [
             ("android", "arm64-v8a"), ("android", "armeabi-v7a"),
             ("ios", "arm64"), ("linux", "x64"),
-            *((system, arch) for system in ("windows", "macos") for arch in ("x64", "arm64")),
+            ("windows", "x64"), ("windows", "arm64"), ("macos", "x64"),
         ])
         self.assertEqual({name for name, *_ in downloads.packages()}, BASE_NAMES)
 
@@ -58,7 +58,8 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertIn(f"https://github.com/{REPO}/blob/{SHA}/Sideloadly.md", notes)
         self.assertIn("未签名", notes)
         self.assertNotIn("Linux-arm64", notes)
-        for system, count in (("Android", 2), ("Windows", 4), ("macOS", 2), ("Linux", 3), ("iOS", 1)):
+        self.assertNotIn("macOS-arm64", notes)
+        for system, count in (("Android", 2), ("Windows", 4), ("macOS", 1), ("Linux", 3), ("iOS", 1)):
             rows = [line for line in notes.splitlines() if line.startswith(f"| {system} |")]
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0].count("<br>"), count - 1)
@@ -124,7 +125,7 @@ class PublishTest(unittest.TestCase):
         if path == "graphql":
             self.assertFalse(self.release["draft"])
             self.assertEqual(self.tag_sha, SHA)
-            self.assertEqual(len(self.release["assets"]), 13)
+            self.assertEqual(len(self.release["assets"]), 12)
             body = json.loads(options["input"])
             data = body["variables"]["input"]
             self.assertEqual(data["branch"], {"repositoryNameWithOwner": REPO, "branchName": "master"})

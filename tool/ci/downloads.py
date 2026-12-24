@@ -18,7 +18,7 @@ PLATFORMS = {
                 for arch, cpu in (("x64", "x64"), ("arm64", "ARM64"))
                 for ext, label, color in (("setup.exe", "安装版", "#126aa5"),
                                           ("portable.zip", "便携版", "#087d90"))],
-    "macOS": [("arm64.dmg", "DMG", "Apple 芯片", "#20242b"), ("x64.dmg", "DMG", "Intel x64", "#176ba0")],
+    "macOS": [("x64.dmg", "DMG", "Intel x64", "#176ba0")],
     "Linux": [(f"{arch}.{ext}", label, cpu, color)
               for arch, cpu in (("x64", "x64"),)
               for ext, label, color in (("AppImage", "AppImage", "#c04421"),
