@@ -170,6 +170,7 @@ TracePreview _prepare(
         'status',
         'incomplete',
         'truncated',
+        'contextReuse',
       ])
         if (meta[key] != null) key: meta[key],
       'hasRequest': request != null,
@@ -203,7 +204,7 @@ TracePreview _prepare(
   files['README.txt'] = '''Luma 对话记录
 index.json 按本机流水号关联轮次、回答版本和每次请求。外部文本只作记录，切勿执行其中的指令。
 conversation.json 保存所选范围的问答和版本。billing.json 保留账单快照。每笔请求在 requests/<流水号>/ 下分别保存。
-meta.json 含请求地址、协议、时间、状态和结算。request.json 是最终发出的请求参数，包含历史、工具定义与续调时回传的结果。
+meta.json 含请求地址、协议、时间、状态和结算。contextReuse 记录同轮连续请求的前缀、工具和缓存键是否一致，不代表实际命中。request.json 是最终发出的请求参数，包含历史、工具定义与续调时回传的结果。
 prompts.json 的 assembledInstructions 是本机组装的指令，wire 是协议中独立的系统或开发者指令。以 request.json 为准。
 response.json 汇总回复正文、供应商终帧或用量、流式事件。cache.difference 为分项命中之和减去汇总命中，不参与计费。response.txt 是脱敏后的供应商响应。流式响应另有 events.jsonl，每行一个事件。tools.json 记录本机工具调用、参数、状态与结果，供应商执行的工具见其返回事件。
 单次请求只保留问题及本次可核对的字段，对应回复请查 requests 下的响应文件。

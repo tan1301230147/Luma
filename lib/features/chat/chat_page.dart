@@ -392,6 +392,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
         !c.busy && last ? () => send(retry: true) : null,
         key: ValueKey(turn.id),
         busy: c.busy,
+        connection: last ? c.connectionOf(t) : null,
         runStatus: last && c.busy ? c.statusOf(t) : null,
         ledger: c.ledger,
         thread: t,

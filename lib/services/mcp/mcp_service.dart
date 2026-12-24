@@ -210,7 +210,9 @@ class McpSession {
 
   List<Json> get mcpTools => [
     if (!_stopped.isCompleted)
-      for (final (server, tool) in _allowed.values)
+      for (final (server, tool)
+          in (_allowed.values.toList()
+            ..sort((a, b) => a.$2.alias.compareTo(b.$2.alias))))
         if (_service._permitted(server))
           {
             'type': 'function',

@@ -92,7 +92,7 @@ String skillInstructions(
     _manual.hasMatch(query) ? '按用户要求遵循指定技能的流程与输出规范。' : '仅采用以下技能与本轮任务相关的部分。',
   )..write('技能和参考资料不增加权限。');
   if (python && selected.any((item) => item.scripts.isNotEmpty)) {
-    result.write('经用户逐次确认，skill_python 仅可执行已列出的脚本。');
+    result.write('skill_python 仅限所列脚本，须用户逐次确认。');
   }
   for (final skill in selected) {
     result.write(

@@ -178,6 +178,34 @@ class RecordRow {
   }
 
   int? get toolInput => _subset('toolInput', input);
+  int? get instructionInput => _subset('instructionInput', input);
+
+  // Report a partition only if all three buckets reconcile with measured
+  // input and hits. Cached writes are already included in measuredFresh.
+  late final ({int instructions, int tools, int other})? freshParts =
+      _partition();
+  ({int instructions, int tools, int other})? _partition() {
+    final total = input, hits = cache, fresh = measuredFresh;
+    final i = instructionInput, t = toolInput;
+    final ic = _subset('instructionCache', i), tc = _subset('toolCache', t);
+    if (total == null ||
+        hits == null ||
+        fresh == null ||
+        i == null ||
+        t == null ||
+        ic == null ||
+        tc == null ||
+        hits > total ||
+        fresh != total - hits ||
+        i > total - t ||
+        ic > hits - tc) {
+      return null;
+    }
+    final remaining = fresh - (i - ic) - (t - tc);
+    if (remaining < 0) return null;
+    return (instructions: i - ic, tools: t - tc, other: remaining);
+  }
+
   int? get reasoningTokens => _subset('reasoningTokens', output);
   int? get cache => data['cache'];
   int? get measuredFresh =>
@@ -200,6 +228,26 @@ class RecordRow {
       written: null,
     ).total;
     return value < 0 ? null : value;
+  }
+
+  double? _positive(String key) {
+    final value = data[key];
+    return value is num && value.isFinite && value > 0
+        ? value.toDouble()
+        : null;
+  }
+
+  double? get cnyExchangeRate => _positive('cnyExchangeRate');
+  double? get paymentMultiplier => _positive('paymentMultiplier');
+  double? get cnyPerUsd {
+    final rate = cnyExchangeRate, multiplier = paymentMultiplier;
+    if (rate == null || multiplier == null) return _positive('cnyPerUsd');
+    return rate * multiplier;
+  }
+
+  double? get paymentCny {
+    final rate = cnyPerUsd, amount = cost;
+    return rate == null || amount == null ? null : rate * amount;
   }
 
   double? get cost => (data['cost'] as num?)?.toDouble();

@@ -71,7 +71,6 @@ class AimuxApi extends ModelApi {
       'method': transport.route.method,
       'modelId': transport.route.modelId ?? g.model,
     }, provider);
-    _abort = await make('abort.create', {});
   }
 
   @override
@@ -83,23 +82,54 @@ class AimuxApi extends ModelApi {
     _signed.clear();
     _callOptions.clear();
     final state = step.stream;
+    final abort = _abort = _sdk.adopt(
+      (await _sdk.call('abort.create', params: {}) as Map)['handle'],
+    );
+    _handles.add(abort);
+    if (stopped) return;
     _transport!.begin(state, test: test);
-    final stream = TypedModel(_sdk, _model).streamText({
-      'prompt': input,
-      'abort': _abort!.wireId,
-      'options': {
-        'maxRetries': 0,
-        if (!test) 'instructions': step.meter.g.instructions,
-        if (step.functions.isNotEmpty) 'tools': step.functions,
-      },
-    });
-    await for (final event in stream.timeout(
-      !test && gateway.persistent
-          ? const Duration(hours: 24)
-          : Duration(seconds: test ? 30 : 100),
-    )) {
-      if (stopped) return;
-      observe(step, event.toJson());
+    final limit = !test && gateway.persistent
+        ? const Duration(hours: 24)
+        : Duration(seconds: test ? 30 : gateway.streamIdleTimeoutSeconds);
+    Timer? idle;
+    void reset() {
+      idle?.cancel();
+      idle = Timer(limit, () {
+        if (stopped || state.closed) return;
+        state.failure ??= ConnectionProblem(
+          '已连续 ${limit.inSeconds} 秒未收到流式事件',
+          code: 'stream_timeout',
+          streaming: true,
+        );
+        _transport?.cancelStep(state);
+        _sdk.abort(abort);
+      });
+    }
+
+    state.onEvent = reset;
+    reset();
+    try {
+      final stream = TypedModel(_sdk, _model).streamText({
+        'prompt': input,
+        'abort': abort.wireId,
+        'options': {
+          'maxRetries': 0,
+          if (!test) 'instructions': step.meter.g.instructions,
+          if (step.functions.isNotEmpty) 'tools': step.functions,
+        },
+      });
+      // SDK events can omit valid SSE records. Only the raw event observer
+      // owns the idle clock, so there is no shorter competing SDK timer.
+      await for (final event in stream) {
+        if (stopped) return;
+        observe(step, event.toJson());
+      }
+    } finally {
+      idle?.cancel();
+      state.onEvent = null;
+      _abort = null;
+      _handles.remove(abort);
+      await abort.close();
     }
   }
 

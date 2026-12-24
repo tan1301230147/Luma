@@ -1,6 +1,45 @@
 import '../../data.dart';
 import '../../infrastructure/api/tool_budget.dart';
 
+// Only omit hosted search for self-contained requests. Unknown intents,
+// explicit lookups and time-sensitive tasks keep the configured capability.
+final _needsSources = RegExp(
+  r'https?://|www\.|搜索|查找|查询|查一下|查下|搜一下|搜搜|搜下|联网|上网|检索|核实|查证|出处|来源|引用|链接|官网|实时|最新|新闻|天气|股价|价格|今日|今天|最近|现在|当前|今年|近期|热搜|\d{4}年|'
+  r'\b(web|browse|search|sources?|news|latest|today|current|online|verify|fetch|url)\b',
+  caseSensitive: false,
+);
+final _localOnly = RegExp(
+  r'^(?:请|麻烦)?(?:只|仅)(?:需|要)?(?:回复|输出|回答|返回)\s*(?:ok|好的|收到|你好|[0-9]{1,8}|[“「][^”」]{1,24}[”」])[。！!]?\s*$|'
+  r'^(?:请)?(?:翻译|改写|润色|校对|总结|提取|整理)(?:下面|以下|这段|这篇|如下)[^：:\n]{0,30}[：:\n]|'
+  r'^(?:hi|hello|你好|您好|早安|晚安|谢谢|多谢)[！!。,.，\s]*$',
+  caseSensitive: false,
+);
+final _display = RegExp(r'genui|结果卡片|图表|清单|表格|时间线|对比图', caseSensitive: false);
+final _example = RegExp(
+  r'示例|举例|例子|演示|样例|示范|简单的对比图|demo|example',
+  caseSensitive: false,
+);
+
+Gateway toolsForQuestion(Gateway g, String question) {
+  if (!g.responses ||
+      !g.active.openAI ||
+      !g.uses('web_search') ||
+      g.persistent ||
+      g.active.searchOnly ||
+      _needsSources.hasMatch(question)) {
+    return g;
+  }
+  if (!_localOnly.hasMatch(question) &&
+      !(g.uses('show_result') &&
+          _display.hasMatch(question) &&
+          _example.hasMatch(question))) {
+    return g;
+  }
+  return g.withTools(
+    g.enabledTools.where((tool) => tool != 'web_search').toList(),
+  );
+}
+
 typedef RequestPlan = ({List<Json> messages, String? warning});
 
 /// Select complete pairs using metadata before loading any binary data.

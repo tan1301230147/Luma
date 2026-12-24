@@ -322,6 +322,10 @@ void main() {
       220,
       scrollable: find.byType(Scrollable).first,
     );
+    await w.pumpAndSettle();
+    await w.ensureVisible(find.text('保存配置'));
+    await w.pumpAndSettle();
+    expect(find.text('保存配置').hitTestable(), findsOneWidget);
     await page.tap(find.text('保存配置'));
     await w.pumpAndSettle();
     expect(parseConfig(page.vault.values['gateway']).active.label, '新的名称');

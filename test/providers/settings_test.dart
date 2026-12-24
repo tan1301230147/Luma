@@ -27,6 +27,142 @@ Future<void> settings(WidgetTester t) async {
 
 void main() {
   setUpMobileViewport();
+  testWidgets('人民币换算默认关闭，切换保留成本', (t) async {
+    await settings(t);
+    final toggle = find.text('启用人民币换算');
+    final field = find.ancestor(
+      of: find.text('折扣倍率'),
+      matching: find.byType(LumaField),
+    );
+    expect(field, findsNothing);
+    await t.tapVisible(toggle);
+    await t.ensureVisible(field);
+    await t.enterText(field, '0.11');
+    await t.tapVisible(toggle);
+    expect(field, findsNothing);
+    await t.tapVisible(toggle);
+    expect(t.widget<LumaField>(field).controller.text, '0.11');
+  });
+  testWidgets('编辑重试次数后放弃，重新进入保留原值', (t) async {
+    final ledger = Ledger(Memory());
+    Gateway? result;
+    await t.pumpWidget(
+      TestPage(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                result = await Navigator.of(context).push<Gateway>(
+                  MaterialPageRoute(builder: (_) => Settings(_value, ledger)),
+                );
+              },
+              child: const Text('配置'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tapVisible(find.text('配置'));
+    final field = find.ancestor(
+      of: find.text('连接失败重试（次）'),
+      matching: find.byType(LumaField),
+    );
+    await t.ensureVisible(field);
+    await t.pumpAndSettle();
+    await t.enterText(field, '2');
+    await t.pumpAndSettle();
+    expect(t.widget<LumaField>(field).controller.text, '2');
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await t.tapVisible(find.text('放弃'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(result, isNull);
+    expect(find.byType(Settings), findsNothing);
+    await t.tapVisible(find.text('配置'));
+    await t.ensureVisible(field);
+    await t.pumpAndSettle();
+    expect(t.widget<LumaField>(field).controller.text, '5');
+  });
+  for (final size in Viewports.all) {
+    testWidgets('供应商连接参数支持校验与保存 $size', (t) async {
+      t.useViewport(size);
+      Gateway? saved;
+      await t.pumpWidget(
+        TestPage(
+          home: Settings(
+            _value,
+            Ledger(Memory()),
+            onStart: (g) async {
+              saved = g;
+              return false;
+            },
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      Future<void> change(String label, String text) async {
+        final field = find.ancestor(
+          of: find.text(label),
+          matching: find.byType(LumaField),
+        );
+        await t.ensureVisible(field);
+        await t.pumpAndSettle();
+        await t.enterText(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+          text,
+        );
+        await t.pumpAndSettle();
+      }
+
+      Future<void> save() async {
+        final button = find.text('保存配置');
+        await t.ensureVisible(button);
+        await t.pumpAndSettle();
+        await t.tap(button);
+        await t.pumpAndSettle();
+      }
+
+      final toggle = find.text('启用人民币换算');
+      await t.tapVisible(toggle);
+      await change('折扣倍率', '0');
+      await save();
+      expect(saved, isNull);
+      expect(find.text('请输入大于 0 的折扣倍率'), findsOneWidget);
+      expect(find.text('请输入大于 0 的美元兑人民币汇率'), findsOneWidget);
+      await change('美元兑人民币汇率', '7.2');
+      await change('折扣倍率', '0.11');
+      expect(find.text('每 1 美元额度实际支付 ¥0.792'), findsOneWidget);
+      await save();
+      expect(saved?.cnyEnabled, isTrue);
+      expect(saved?.paymentMultiplier, 0.11);
+      expect(saved?.cnyExchangeRate, 7.2);
+      saved = null;
+      await t.tapVisible(toggle);
+      await change('流式空闲超时（秒）', '29');
+      await save();
+      expect(saved, isNull);
+      expect(find.text('请输入 30～1800 的整数'), findsOneWidget);
+      await change('流式空闲超时（秒）', '45');
+      await change('连接失败重试（次）', '0');
+      await change('流式中断重试（次）', '7');
+      await save();
+      expect(saved?.streamIdleTimeoutSeconds, 45);
+      expect(saved?.requestMaxRetries, 0);
+      expect(saved?.streamMaxRetries, 7);
+      expect(saved?.cnyEnabled, isFalse);
+      expect(saved?.paymentMultiplier, 0.11);
+      expect(saved?.cnyExchangeRate, 7.2);
+      await t.pumpWidget(const SizedBox.shrink());
+      final reopened = parseConfig(Book([saved!]).toJson()).active;
+      await t.pumpWidget(TestPage(home: Settings(reopened, Ledger(Memory()))));
+      await t.pumpAndSettle();
+      expect(find.text('折扣倍率'), findsNothing);
+      await t.tapVisible(toggle);
+      expect(find.text('0.11'), findsOneWidget);
+      expect(find.text('7.2'), findsOneWidget);
+    });
+  }
   testWidgets('Chat cannot enable search disabled in the model', (t) async {
     await t.pumpWidget(
       TestPage(
@@ -283,6 +419,7 @@ void main() {
       final key = find.widgetWithText(LumaField, 'API Key');
       await t.enterText(key, 'replacement');
       await t.enterText(key, ' ${_value.key} ');
+      await t.pumpAndSettle();
       await t.tapVisible(find.text('能力测试'));
       expect(find.text('确认更换供应商'), findsOneWidget);
       await t.tapVisible(find.text('取消'));

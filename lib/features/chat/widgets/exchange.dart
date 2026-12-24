@@ -19,6 +19,7 @@ class Exchange extends StatefulWidget {
   final Turn t;
   final bool waiting, busy;
   final String? runStatus;
+  final ValueNotifier<String?>? connection;
   final Thread? thread;
   final Ledger? ledger;
   final VoidCallback? retry,
@@ -49,6 +50,7 @@ class Exchange extends StatefulWidget {
     this.onTrace,
     this.busy = false,
     this.runStatus,
+    this.connection,
   });
 
   @override
@@ -94,11 +96,11 @@ class _ExchangeState extends State<Exchange> {
     if (mounted && t == turn && index != null) select(index);
   }
 
-  Future<void> copy({bool plain = false}) async {
+  Future<void> copy(String text, String label, {bool plain = false}) async {
     try {
-      final text = plain ? await plainReply(t.answer) : t.answer;
-      await Clipboard.setData(ClipboardData(text: text));
-      if (mounted) toast(context, plain ? '已复制纯文本' : '已复制 Markdown');
+      final content = plain ? await plainReply(text) : text;
+      await Clipboard.setData(ClipboardData(text: content));
+      if (mounted) toast(context, label);
     } catch (_) {
       if (mounted) toast(context, '复制失败，请重试');
     }
@@ -147,7 +149,11 @@ class _ExchangeState extends State<Exchange> {
 
     final options = <(String, IconData, VoidCallback)>[
       if (turn.answer.isNotEmpty) ...[
-        ('复制纯文本', Icons.text_snippet_outlined, () => copy(plain: true)),
+        (
+          '复制纯文本',
+          Icons.text_snippet_outlined,
+          () => copy(t.answer, '已复制纯文本', plain: true),
+        ),
         if (!locked && widget.onQuote != null)
           (
             '引用回复',
@@ -212,6 +218,7 @@ class _ExchangeState extends State<Exchange> {
             if (t.question.isNotEmpty)
               SelectableText(
                 t.question,
+                contextMenuBuilder: questionSelectionToolbar,
                 style: const TextStyle(fontSize: 16, height: 1.55),
               ),
           ],
@@ -219,6 +226,48 @@ class _ExchangeState extends State<Exchange> {
       ),
     ),
   );
+
+  Widget timestamp(DateTime time) {
+    final local = time.toLocal().toString();
+    return Tooltip(
+      message: local.substring(0, 16),
+      child: Text(
+        local.substring(11, 16),
+        style: TextStyle(
+          color: context.secondary,
+          fontSize: 12,
+          height: 1.3,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+
+  Widget questionFooter() {
+    final compact = context.compactDesktopControls;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        timestamp(t.versions.first.time),
+        if (t.question.isNotEmpty) ...[
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: '复制提问',
+            style: IconButton.styleFrom(
+              minimumSize: Size.square(compact ? 30 : 48),
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.standard,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              foregroundColor: context.secondary,
+            ),
+            icon: const ActionIcon(ActionGlyph.copy, size: 18),
+            onPressed: () => copy(t.question, '已复制提问'),
+          ),
+        ] else
+          const SizedBox(height: 30, width: 8),
+      ],
+    );
+  }
 
   Widget heading() => Row(
     children: [
@@ -297,7 +346,7 @@ class _ExchangeState extends State<Exchange> {
           if (t.answer.isNotEmpty)
             IconButton(
               tooltip: '复制回复',
-              onPressed: copy,
+              onPressed: () => copy(t.answer, '已复制 Markdown'),
               icon: const ActionIcon(ActionGlyph.copy),
             ),
           if (widget.retry != null)
@@ -326,12 +375,19 @@ class _ExchangeState extends State<Exchange> {
                       widget.onEdit != null ||
                       widget.onBranch != null ||
                       widget.onCompare != null)))
-            Builder(
-              builder: (anchor) => IconButton(
-                tooltip: '更多操作',
-                onPressed: () => more(anchor),
-                icon: const ActionIcon(ActionGlyph.more),
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Builder(
+                  builder: (anchor) => IconButton(
+                    tooltip: '更多操作',
+                    onPressed: () => more(anchor),
+                    icon: const ActionIcon(ActionGlyph.more),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                timestamp(t.current.finishedAt ?? t.current.time),
+              ],
             ),
           if (widget.onContinue != null && t.canContinue)
             TextButton(
@@ -418,7 +474,8 @@ class _ExchangeState extends State<Exchange> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         question(),
-        const SizedBox(height: 18),
+        questionFooter(),
+        const SizedBox(height: 6),
         heading(),
         if (t.current.reasoningSummaries.isNotEmpty)
           ReasoningSummaryView(
@@ -435,6 +492,26 @@ class _ExchangeState extends State<Exchange> {
             ),
           ),
         ..._timeline(locked),
+        if (widget.waiting && widget.connection != null)
+          ValueListenableBuilder<String?>(
+            valueListenable: widget.connection!,
+            builder: (context, message, _) => message == null
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        message,
+                        style: context.small.copyWith(
+                          color: message == '已重新连接'
+                              ? context.accent
+                              : Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
         if (t.current.images.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 10),

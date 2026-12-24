@@ -3,6 +3,31 @@ import 'package:luma_agent/data.dart';
 import 'package:luma_agent/features/chat/request_plan.dart';
 
 void main() {
+  test('仅明确的本地任务省略联网，不影响搜索意图、未知意图和关闭设置', () {
+    const g = Gateway();
+    for (final text in ['只回复OK', '你好', '请翻译以下内容：测试', '请用 GenUI 演示图表']) {
+      expect(
+        toolsForQuestion(g, text).uses('web_search'),
+        isFalse,
+        reason: text,
+      );
+      expect(g.uses('web_search'), isTrue);
+    }
+    for (final text in [
+      '搜一下表格示例',
+      '只回复比赛冠军',
+      '今天热搜清单示例',
+      '帮我继续',
+      'https://example.com 图表演示',
+      'search GenUI example',
+    ]) {
+      expect(toolsForQuestion(g, text), same(g), reason: text);
+    }
+    final disabled = g.withTools([]);
+    expect(toolsForQuestion(disabled, '请联网'), same(disabled));
+    final persistent = g.tune('persistent');
+    expect(toolsForQuestion(persistent, '你好'), same(persistent));
+  });
   test('跨轮同 ID 只保留最近的时间，其他调用和历史正文不变', () {
     const g = Gateway(apiTools: ['function', 'local_time']);
     final thread = Thread('clock');

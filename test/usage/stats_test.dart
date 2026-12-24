@@ -26,6 +26,22 @@ Future<void> showStats(WidgetTester tester, List<RecordRow> rows) async {
 
 void main() {
   setUpMobileViewport();
+  testWidgets('人民币成本卡片和图表排除未换算的美元流水', (tester) async {
+    final now = DateTime.now();
+    await showStats(tester, [
+      request(now, {
+        'id': '1',
+        'cost': 0.0006329,
+        'cnyExchangeRate': 7.2,
+        'paymentMultiplier': 0.11,
+      }),
+      request(now, {'id': '2', 'cost': 0.058}),
+    ]);
+    expect(find.text('已换算成本'), findsOneWidget);
+    expect(find.text('≈ ¥0.0005012568'), findsWidgets);
+    expect(find.textContaining('另有 1 笔请求未换算'), findsOneWidget);
+    expect(find.textContaining(' · \$0.0580'), findsNothing);
+  });
   testWidgets('时段分组标注用量不全，点时段标签能取消柱形筛选', (tester) async {
     final today = DateUtils.dateOnly(DateTime.now());
     await showStats(tester, [

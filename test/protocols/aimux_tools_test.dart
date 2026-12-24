@@ -122,10 +122,11 @@ void main() {
         (terra, 1),
         (terra, 2),
       ]) {
-        final body = await send(g, pairs: pairs);
+        final body = await send(g, pairs: pairs, text: '解释机器学习');
         final input = body['input'] as List;
         expect(input, hasLength(2 + pairs * 2));
         final instruction = input.first['content'] as String;
+        expect(body['prompt_cache_key'], matches(r'^luma-[a-f0-9]{32}$'));
         if (g.enabledTools.isEmpty) {
           expect(
             instruction,
@@ -139,12 +140,38 @@ void main() {
             'show_result',
             'web_search',
           ]);
+          final local = (body['tools'] as List).take(3);
+          final descriptions = local.map((t) => t['description'] as String);
+          expect(
+            utf8.encode(descriptions.join()),
+            hasLength(lessThanOrEqualTo(400)),
+          );
         }
         int bytes(Object data) => utf8.encode(jsonEncode(data)).length;
         stdout.writeln(
           'Terra loopback pairs=$pairs instructions=${utf8.encode(instruction).length} tools=${body['tools'] == null ? 0 : bytes(body['tools'])} history=${pairs == 0 ? 0 : bytes(input.sublist(1, input.length - 1))} body=${bytes(body)}',
         );
       }
+      final custom = Gateway.from({
+        ...terra.toJson(),
+        'provider': '自定义',
+        'model': defaultModel,
+      });
+      final unknown = await send(custom.withTools([]));
+      expect(unknown.containsKey('prompt_cache_key'), isFalse);
+      final demo = await send(terra, text: 'genui 每种输出都输出简单的示例看一下');
+      expect((demo['tools'] as List).map((t) => t['name']), [
+        'local_time',
+        'ask_user',
+        'show_result',
+      ]);
+      expect(demo['input'].first['content'], isNot(contains('联网')));
+      final lookup = await send(terra, text: '请联网搜索最新信息并展示结果卡片', follow: true);
+      expect(lookup['tools'].last['type'], 'web_search');
+      expect(lookup['prompt_cache_key'], demo['prompt_cache_key']);
+      final newThread = await send(terra, text: '只回复ok');
+      expect(newThread['prompt_cache_key'], isNot(demo['prompt_cache_key']));
+      expect(newThread['tools'].last['type'], 'function');
       final web = await send(
         model.withTools(['web_search', 'local_time', 'tool_search']),
         text: '请联网搜索示例',

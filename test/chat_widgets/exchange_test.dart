@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/chat.dart';
@@ -28,6 +29,186 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
 
 void main() {
   setUpMobileViewport();
+  for (final size in Viewports.all) {
+    testWidgets('提问下方时间和复制常驻，回答时间紧随更多并随版本切换 $size', (w) async {
+      w.useViewport(size);
+      final data = makeTurn().toJson();
+      data['versions'][0]['time'] = '2026-12-24T08:04:00';
+      data['versions'][0]['finishedAt'] = '2026-12-24T08:07:00';
+      data['versions'][1]['time'] = '2026-12-24T09:03:00';
+      data['versions'][1]['finishedAt'] = '2026-12-24T09:06:00';
+      final turn = Turn.from(data);
+      final copied = <String>[];
+      final messenger = w.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add(call.arguments['text']);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await w.pumpWidget(screen(Exchange(turn, true, null)));
+      final input = find.byTooltip('复制提问');
+      expect(
+        w.getCenter(input).dy,
+        greaterThan(w.getBottomLeft(find.text('测试')).dy),
+      );
+      expect(
+        w.getCenter(find.text('08:04')).dx,
+        lessThan(w.getCenter(input).dx),
+      );
+      expect(find.text('09:06'), findsNothing);
+      await w.tap(input);
+      await w.pump();
+      expect(copied, ['测试']);
+      await w.pumpWidget(screen(Exchange(turn, false, null)));
+      final more = w.getCenter(find.byTooltip('更多操作'));
+      final stamp = w.getCenter(find.text('09:06'));
+      expect(stamp.dx, greaterThan(more.dx));
+      expect(stamp.dy, closeTo(more.dy, 1));
+      await tap(w, find.byTooltip('复制回复'));
+      expect(copied.last, '新的回答');
+      await tap(w, find.byTooltip('上一版'));
+      expect(find.text('08:07'), findsOneWidget);
+      expect(find.text('08:04'), findsOneWidget);
+      expect(find.text('09:06'), findsNothing);
+      expect(w.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+    testWidgets('问题右键复制菜单紧凑、避开选区并可以关闭 $size', (w) async {
+      w.useViewport(size);
+      const question = '选中这段文字复制';
+      String? copied;
+      final messenger = w.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await w.pumpWidget(
+        TestPage(
+          dark: size == Viewports.desktop,
+          home: Scaffold(
+            body: ListView(
+              children: [
+                SizedBox(height: size == Viewports.desktop ? 72 : 0),
+                Exchange(Turn(question, '模型')..answer = '回复', false, null),
+              ],
+            ),
+          ),
+        ),
+      );
+      final label = find.text(question);
+      await w.tap(label);
+      await w.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await w.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await w.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await w.pumpAndSettle();
+      final box = w.getRect(label);
+      Future<void> open() async {
+        await w.tapAt(
+          box.centerRight - const Offset(7, 0),
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await w.pumpAndSettle();
+      }
+
+      await open();
+      expect(find.text('复制'), findsOneWidget);
+      final panel = find.byKey(const ValueKey('question-selection-menu'));
+      final rect = w.getRect(panel);
+      expect(rect.width, inInclusiveRange(80, 158));
+      expect(rect.left, greaterThanOrEqualTo(8));
+      expect(rect.right, lessThanOrEqualTo(size.width - 8));
+      expect(rect.overlaps(box.inflate(4)), isFalse);
+      expect(rect.overlaps(w.getRect(find.byTooltip('复制提问'))), isFalse);
+      await w.tap(find.text('复制'));
+      await w.pumpAndSettle();
+      expect(copied, question);
+      expect(panel, findsNothing);
+      final field = w.widget<EditableText>(label);
+      field.controller.selection = const TextSelection(
+        baseOffset: 2,
+        extentOffset: 8,
+      );
+      await w.pumpAndSettle();
+      await open();
+      expect(find.text('全选'), findsOneWidget);
+      await w.tap(find.text('复制'));
+      await w.pumpAndSettle();
+      expect(copied, question.substring(2));
+      await open();
+      expect(panel, findsOneWidget);
+      await w.tapAt(const Offset(12, 310));
+      await w.pumpAndSettle();
+      expect(panel, findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+    testWidgets('历史记录缺少结束时间时沿用版本时间，滚动关闭选区菜单 $size', (w) async {
+      w.useViewport(size);
+      final json = makeTurn().toJson();
+      json['versions'][0]['time'] = '2026-12-24T08:04:00';
+      json['versions'][1]['time'] = '2026-12-24T10:35:00';
+      json['versions'][1].remove('finishedAt');
+      final turn = Turn.from(json);
+      await w.pumpWidget(
+        TestPage(
+          home: Scaffold(
+            body: ListView(
+              children: [
+                Exchange(turn, false, null),
+                const SizedBox(height: 1100),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.text('08:04'), findsOneWidget);
+      expect(find.text('10:35'), findsOneWidget);
+      final q = find.text(turn.question);
+      await w.tap(q);
+      await w.tapAt(
+        w.getCenter(q),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await w.pumpAndSettle();
+      final panel = find.byKey(const ValueKey('question-selection-menu'));
+      expect(panel, findsOneWidget);
+      await w.dragFrom(const Offset(42, 400), const Offset(0, -310));
+      await w.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(w.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+    testWidgets('重试进度原位更新且不写入正文 $size', (w) async {
+      w.useViewport(size);
+      final turn = Turn('测试', '模型')..answer = '已有回复';
+      final status = ValueNotifier<String?>(null);
+      await w.pumpWidget(
+        screen(Exchange(turn, true, null, connection: status)),
+      );
+      status.value = '连接失败，正在重试 1/5 · 1 秒后重新连接';
+      await w.pump();
+      final hint = find.text(status.value!);
+      expect(hint, findsOneWidget);
+      expect(w.getRect(hint).bottom, lessThan(size.height));
+      expect(
+        w.getRect(hint).top,
+        greaterThan(w.getRect(find.byKey(ValueKey(turn.current.id))).top),
+      );
+      status.value = '已重新连接';
+      await w.pump();
+      expect(hint, findsNothing);
+      expect(find.text('已重新连接'), findsOneWidget);
+      expect(turn.toJson().toString(), isNot(contains('重新连接')));
+      status.value = null;
+      await w.pump();
+      expect(find.text('已重新连接'), findsNothing);
+    });
+  }
   testWidgets('网页步骤跟随已有正文并显示完整地址', (w) async {
     final t = Turn('问题', '模型')
       ..answer = '先核实。已查证。'

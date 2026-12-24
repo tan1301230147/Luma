@@ -48,7 +48,7 @@ class SessionUsage extends StatelessWidget {
         label: '会话用量',
         values: [
           '会话 ${total.tokensSummary} Tokens',
-          limit == null
+          limit == null || total.hasCny
               ? total.costSummary
               : '${total.costSummary} / ${money(limit)}',
         ],
@@ -152,7 +152,7 @@ class _SummaryPanel extends StatelessWidget {
               if (summary.known < summary.count)
                 Text('仅 ${summary.known} 次请求返回完整用量', style: context.small),
               const SizedBox(height: 16),
-              CostLines(summary.breakdown),
+              PaymentLines(summary),
               const SizedBox(height: 16),
               Text('最近一次请求', style: context.strong),
               const SizedBox(height: 6),

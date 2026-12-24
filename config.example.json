@@ -3,6 +3,12 @@
   "items": [
     {
       "id": "openai-personal",
+      "streamIdleTimeoutSeconds": 300,
+      "requestMaxRetries": 5,
+      "streamMaxRetries": 5,
+      "cnyEnabled": false,
+      "cnyExchangeRate": 7.2,
+      "paymentMultiplier": 0.11,
       "provider": "OpenAI",
       "label": "",
       "url": "https://api.openai.com/v1",
@@ -34,6 +40,9 @@
     },
     {
       "id": "claude-personal",
+      "streamIdleTimeoutSeconds": 300,
+      "requestMaxRetries": 5,
+      "streamMaxRetries": 5,
       "provider": "Anthropic",
       "label": "Claude",
       "protocol": "anthropic",
@@ -51,6 +60,9 @@
     },
     {
       "id": "gemini-personal",
+      "streamIdleTimeoutSeconds": 300,
+      "requestMaxRetries": 5,
+      "streamMaxRetries": 5,
       "provider": "Gemini",
       "protocol": "gemini",
       "url": "https://generativelanguage.googleapis.com/v1beta",

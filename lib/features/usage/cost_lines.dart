@@ -13,9 +13,25 @@ String usd(double? v) => v == null
           ? 6
           : 4)}';
 
+class PaymentLines extends StatelessWidget {
+  final Totals totals;
+  const PaymentLines(this.totals, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (totals.hasCny) CostLines(totals.cny, cny: true),
+      if (totals.mixed) Text('未换算的请求', style: context.small),
+      if (!totals.hasCny || totals.mixed) CostLines(totals.unconverted),
+    ],
+  );
+}
+
 /// A provider's bill is independent of the rate-card breakdown.
 class CostLines extends StatelessWidget {
-  const CostLines(this.amounts, {super.key, this.request});
+  const CostLines(this.amounts, {super.key, this.request, this.cny = false});
+  final bool cny;
   final CostBreakdown amounts;
   final RecordRow? request;
 
@@ -31,8 +47,13 @@ class CostLines extends StatelessWidget {
         part.title,
         style: total ? context.strong : context.small,
       );
-      final value =
-          '${estimate ? '≈ ' : ''}${usd(amount)}${partial ? '（部分）' : ''}';
+      final formatted = switch (amount) {
+        null => '—',
+        _ when cny => yuan(amount),
+        _ when request?.cnyPerUsd != null => exactAmount(amount),
+        _ => usd(amount),
+      };
+      final value = '${estimate ? '≈ ' : ''}$formatted${partial ? '（部分）' : ''}';
       final number = Text(
         value,
         textAlign: TextAlign.end,

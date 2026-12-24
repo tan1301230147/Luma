@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
 import '../../data.dart';
 import '../../meter.dart';
 import '../../services/diagnostics/trace_store.dart';
@@ -44,6 +46,18 @@ Future<HttpClientResponse> sendBody(
       applyGeminiOptions(body, g, test);
     default:
       g.applyOptions(body, test: test);
+  }
+  // Only the app's random conversation IDs are eligible, never user text.
+  final session = meter.sessionId;
+  if (!test &&
+      !meter.test &&
+      g.protocol == 'responses' &&
+      g.provider == 'OpenAI' &&
+      session != null &&
+      RegExp(r'^[0-9a-f]{32}$').hasMatch(session)) {
+    final scope = jsonEncode([g.id, cleanUrl(g.url), g.model, session]);
+    final key = sha256.convert(utf8.encode(scope)).toString().substring(0, 32);
+    body['prompt_cache_key'] = 'luma-$key';
   }
   final bytes = utf8.encode(jsonEncode(body));
   final trace = RequestTrace.of(meter);

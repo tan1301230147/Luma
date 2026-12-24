@@ -37,11 +37,13 @@ class CostBreakdown {
     hasEstimates = total != null && !billed;
   }
 
-  void add(CostBreakdown row) {
-    if (row.input case final value?) input = (input ?? 0) + value;
-    if (row.cache case final value?) cache = (cache ?? 0) + value;
-    if (row.output case final value?) output = (output ?? 0) + value;
-    if (row.total case final value?) total = (total ?? 0) + value;
+  void add(CostBreakdown row, {double multiplier = 1}) {
+    if (row.input case final value?) input = (input ?? 0) + value * multiplier;
+    if (row.cache case final value?) cache = (cache ?? 0) + value * multiplier;
+    if (row.output case final value?) {
+      output = (output ?? 0) + value * multiplier;
+    }
+    if (row.total case final value?) total = (total ?? 0) + value * multiplier;
     count += row.count;
     inputCount += row.inputCount;
     cacheCount += row.cacheCount;

@@ -226,8 +226,12 @@ class _Overview extends StatelessWidget {
                 ),
               ),
               headline(
-                '$fee · USD',
-                '${exactAmount(t.breakdown.total)}${partial(t.priced)}',
+                t.mixed
+                    ? '费用（分币种）'
+                    : t.hasCny
+                    ? (t.breakdown.hasEstimates ? '预估支付' : '实际支付')
+                    : '$fee · USD',
+                '${t.payment(exactAmount)}${partial(t.priced)}',
                 cost: true,
               ),
             ],
@@ -317,7 +321,22 @@ class _TokenBreakdown extends StatelessWidget {
 
     Widget line(CostPart part, {bool nested = false}) {
       final counts = rows.map(part.tokens).whereType<int>().toList();
-      final amounts = rows.map(part.amount).whereType<double>().toList();
+      double? cny, usd;
+      var priced = 0;
+      for (final row in rows) {
+        final amount = part.amount(row);
+        if (amount == null) continue;
+        priced++;
+        if (row.cnyPerUsd case final rate?) {
+          cny = (cny ?? 0) + amount * rate;
+        } else {
+          usd = (usd ?? 0) + amount;
+        }
+      }
+      final amounts = [
+        if (cny != null) yuan(cny),
+        if (usd != null) componentAmount(usd),
+      ].join(' · ');
       final count = counts.isEmpty
           ? '—'
           : '${tokenCount(counts.reduce((a, b) => a + b))}${partial(counts.length)}';
@@ -329,7 +348,7 @@ class _TokenBreakdown extends StatelessWidget {
       );
       final price = amounts.isEmpty
           ? '—'
-          : "${counts.length < amounts.length ? '≈ ' : ''}${componentAmount(amounts.reduce((a, b) => a + b))}${partial(amounts.length)}";
+          : "${counts.length < priced ? '≈ ' : ''}$amounts${partial(priced)}";
       return Padding(
         padding: EdgeInsets.only(top: nested ? 9 : 6),
         child: Column(
@@ -395,6 +414,9 @@ class _TokenBreakdown extends StatelessWidget {
     }
 
     final tools = completeSum((r) => r.toolInput);
+    final instructions = completeSum((r) => r.freshParts?.instructions);
+    final freshTools = completeSum((r) => r.freshParts?.tools);
+    final remaining = completeSum((r) => r.freshParts?.other);
     final reasoning = completeSum((r) => r.reasoningTokens);
     final hasRates = rows.any((r) => r.data['rates'] != null);
     final request = rows.singleOrNull;
@@ -440,6 +462,14 @@ class _TokenBreakdown extends StatelessWidget {
           note(
             '工具定义 ${tokenCount(tools)} · 其他输入 ${tokenCount(totals.input - tools)}',
           ),
+        if (expanded &&
+            rows.isNotEmpty &&
+            instructions != null &&
+            freshTools != null &&
+            remaining != null)
+          note(
+            '新增输入分布 · 供应商指令 ${digits(instructions)} · 工具定义 ${digits(freshTools)} · 其他 ${digits(remaining)}',
+          ),
         if (!expanded) ...[
           if (completeSum(CostPart.cache.tokens) case final hits?)
             note('其中缓存命中 ${tokenCount(hits)}'),
@@ -462,6 +492,10 @@ class _TokenBreakdown extends StatelessWidget {
           note('速度按可计时请求的输出量和首字后的用时合计计算'),
         if (expanded && rows.length > 1 && rows.first.firstToken == null)
           note('首次请求未记录首字等待时间'),
+        if (expanded && totals.hasCny)
+          for (final row in rows)
+            if (row.cnyPerUsd != null && row.cost != null)
+              note(paymentFormula(row)),
         if (expanded && request != null && estimate != null)
           Padding(
             padding: const EdgeInsets.only(top: 10),
@@ -568,10 +602,9 @@ class _Equation extends StatelessWidget {
         ? compact(t.tokens)
         : digits(t.tokens);
     final tokens = '$count Tokens${partial(t.known)}';
-    final money = footer
-        ? replyAmount(t.breakdown.total)
-        : exactAmount(t.breakdown.total);
-    final amount = '$money${partial(t.priced)}';
+    final money = t.payment(footer ? replyAmount : exactAmount);
+    final amount =
+        '${footer && t.hasCny && t.breakdown.hasEstimates ? '≈ ' : ''}$money${partial(t.priced)}';
     final duration = _duration(t.duration);
     final speed = replySpeed(rows)?.toStringAsFixed(1);
     if (footer) {

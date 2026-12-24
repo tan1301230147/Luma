@@ -78,6 +78,102 @@ Widget _reply(Ledger ledger, {String attempt = 'attempt'}) => TestPage(
 
 void main() {
   setUpMobileViewport();
+  testWidgets('汇率为 1 时原始计价分项、合计和换算公式保持相同精度', (tester) async {
+    final row = RecordRow({
+      ..._request('1', tokens: 4167, cost: 0.0006342),
+      'in': 4161,
+      'out': 6,
+      'fresh': 417,
+      'cache': 3744,
+      'billed': false,
+      'rates': [1, 5, 0.05, 1.25],
+      'cnyExchangeRate': 1,
+      'paymentMultiplier': 0.11,
+    });
+    await tester.pumpWidget(TestPage(home: RequestPage(row)));
+    final expand = find.text('展开原始计价');
+    await tester.ensureVisible(expand);
+    await tester.pumpAndSettle();
+    await tester.tap(expand);
+    await tester.pumpAndSettle();
+    expect(find.text(r'≈ $0.0006342'), findsOneWidget);
+    expect(find.text(r'≈ $0.0001872'), findsOneWidget);
+    expect(find.text('≈ ¥0.000069762'), findsOneWidget);
+    expect(
+      find.textContaining(r'原始估算 $0.0006342 × 1 × 0.11 = ¥0.000069762'),
+      findsOneWidget,
+    );
+  });
+  for (final size in Viewports.all) {
+    testWidgets('请求详情收起原始金额并保留换算结果 $size', (tester) async {
+      tester.useViewport(size);
+      final row = RecordRow({
+        ..._request('1', cost: 0.04),
+        'cnyExchangeRate': 7.2,
+        'paymentMultiplier': 0.11,
+        'rates': [1, 2, 0.5],
+      });
+      await tester.pumpWidget(TestPage(home: RequestPage(row)));
+      final expand = find.text('展开原始计价');
+      await tester.ensureVisible(expand);
+      await tester.pumpAndSettle();
+      expect(find.text('¥0.03168'), findsOneWidget);
+      expect(find.textContaining(r'$'), findsNothing);
+      await tester.tap(expand);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(r'原始扣费 $0.0400 × 7.2 × 0.11 = ¥0.03168'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('收起原始计价'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(r'$'), findsNothing);
+    });
+    testWidgets('新增输入来源在请求明细中可见且可关闭 $size', (tester) async {
+      tester.useViewport(size);
+      final row = RecordRow({
+        ..._request('1', tokens: 8871),
+        'cache': 3712,
+        'fresh': 5109,
+        'instructionInput': 4083,
+        'instructionCache': 0,
+        'toolInput': 4624,
+        'toolCache': 3712,
+      });
+      await tester.pumpWidget(
+        TestPage(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => requestDetails(context, row),
+                child: const Text('查看'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('查看'));
+      await tester.pumpAndSettle();
+      for (final (label, value) in [
+        ('供应商指令新增', '4,083 Tokens'),
+        ('工具定义新增', '912 Tokens'),
+        ('其他新增', '114 Tokens'),
+      ]) {
+        final target = _inRow(label, value);
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getRect(target).center.dy,
+          inInclusiveRange(0.0, size.height),
+        );
+        expect(tester.getRect(target).right, lessThanOrEqualTo(size.width));
+      }
+      await tester.tap(find.byTooltip('关闭请求详情'));
+      await tester.pumpAndSettle();
+      expect(find.text('请求详情'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
   for (final dark in [false, true]) {
     testWidgets(
       '手机回答用量精简、展开和收起 dark=$dark',
@@ -172,7 +268,16 @@ void main() {
       'total_tokens': 5696,
       'attribution': {
         'request_fields': {
-          'tools': {'input_tokens': 4475, 'cached_tokens': 3840},
+          'tools': {
+            'input_tokens': 4475,
+            'cached_tokens': 3840,
+            'cache_write_tokens': 0,
+          },
+          'instructions': {
+            'input_tokens': 408,
+            'cached_tokens': 0,
+            'cache_write_tokens': 0,
+          },
         },
       },
     };
@@ -188,6 +293,8 @@ void main() {
     final table = Map.fromIterables(header.split('\t'), values.split('\t'));
     expect(table['输入中的工具定义'], '4475');
     expect(table['输出中的推理'], '23');
+    expect(table['工具定义新增输入'], '635');
+    expect(table['供应商指令新增输入'], '408');
     final ledger = Ledger(_Storage())..rows = [row];
     await tester.pumpWidget(_reply(ledger));
     await tester.tap(find.text(r'$0.00978'));
@@ -203,6 +310,7 @@ void main() {
       '5,696 Tokens',
       r'$0.009776',
       '工具定义 4,475 Tokens · 其他输入 511 Tokens',
+      '新增输入分布 · 供应商指令 408 · 工具定义 635 · 其他 103',
       '推理 23 Tokens · 其他输出 687 Tokens',
       r'1,146 Tokens × $2 ÷ 1,000,000 Tokens',
       r'3,840 Tokens × $0.1 ÷ 1,000,000 Tokens',

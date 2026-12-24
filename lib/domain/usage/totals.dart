@@ -17,7 +17,20 @@ double? replySpeed(List<RecordRow> rows) {
 }
 
 class Totals {
+  // Original USD stays independent of the display currency and budget.
   final breakdown = CostBreakdown();
+  final cny = CostBreakdown();
+  final unconverted = CostBreakdown();
+  bool get hasCny => cny.count > 0;
+  bool get mixed => hasCny && unconverted.count > 0;
+  String payment(String Function(double) dollars) {
+    final values = [
+      if (cny.total case final value?) yuan(value),
+      if (unconverted.total case final value?) dollars(value),
+    ];
+    return values.isEmpty ? '—' : values.join(' · ');
+  }
+
   int count = 0,
       known = 0,
       elapsed = 0,
@@ -35,7 +48,13 @@ class Totals {
   Totals(Iterable<RecordRow> records) {
     for (final r in records) {
       count++;
-      breakdown.add(r.breakdown);
+      final charges = r.breakdown;
+      breakdown.add(charges);
+      if (r.cnyPerUsd case final rate?) {
+        cny.add(charges, multiplier: rate);
+      } else {
+        unconverted.add(charges);
+      }
       if (r.duration != null) {
         elapsed += r.duration!;
         measuredTimes++;
@@ -60,7 +79,7 @@ class Totals {
   }
   String get ratio =>
       eligible == 0 ? '—' : '${(hits * 100 / eligible).toStringAsFixed(1)}%';
-  String get cost => priced == 0 ? '—' : money(amount);
+  String get cost => payment(money);
   String get costSummary {
     if (priced == 0) return '费用未知';
     final prefix = reported == priced ? '' : '≈ ';
@@ -79,6 +98,14 @@ class Totals {
       ? '—'
       : '${digits(output)}${measuredOutputs == count ? '' : '+'}';
   int? get duration => measuredTimes == count ? elapsed : null;
+}
+
+String yuan(double value) {
+  if (value > 0 && value < 1e-10) return '¥$value';
+  final text = value
+      .toStringAsFixed(12)
+      .replaceFirstMapped(RegExp(r'(\.\d{2}\d*?)0+$'), (m) => m[1]!);
+  return '¥$text';
 }
 
 String money(double n) => n == 0
@@ -149,6 +176,13 @@ String usageTable(List<RecordRow> rows) {
     'contextWindow': '上下文窗口',
     'toolInput': '输入中的工具定义',
     'reasoningTokens': '输出中的推理',
+    'instructionFresh': '供应商指令新增输入',
+    'toolFresh': '工具定义新增输入',
+    'otherFresh': '其他新增输入',
+    'cnyExchangeRate': '美元兑人民币汇率',
+    'paymentMultiplier': '折扣倍率',
+    'cnyPerUsd': '每美元额度成本（元）',
+    'paymentCny': '换算金额（CNY）',
   };
   String cell(Object? v) {
     if (v == null) return '';
@@ -170,11 +204,16 @@ String usageTable(List<RecordRow> rows) {
             'cacheAmount' => b.cache,
             'outputAmount' => b.output,
             'cost' => b.total,
+            'cnyPerUsd' => row.cnyPerUsd,
+            'paymentCny' => row.paymentCny,
             'total' => row.total,
             'speed' => row.speed,
             'fresh' => row.measuredFresh,
             'toolInput' => row.toolInput,
             'reasoningTokens' => row.reasoningTokens,
+            'instructionFresh' => row.freshParts?.instructions,
+            'toolFresh' => row.freshParts?.tools,
+            'otherFresh' => row.freshParts?.other,
             _ => row.data[key],
           }),
         )

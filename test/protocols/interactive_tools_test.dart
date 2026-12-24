@@ -94,6 +94,8 @@ void main() {
         'rows': List.filled(31, ['a']),
       },
       {...card, 'action': 'open'},
+      {...card, 'final': 'true'},
+      {...card, 'final': null},
     ]) {
       expect(
         () => e.validate(0, [ask, ToolCall('c', 'show_result', bad)]),
@@ -116,6 +118,63 @@ void main() {
       }),
       isNull,
     );
+  });
+  test('纯展示完成后保存卡片并结束，不再请求总结', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final g = Gateway(
+      url: 'http://127.0.0.1:${server.port}/v1',
+      key: 'synthetic',
+    ).withTools(['function', 'show_result']);
+    var count = 0;
+    server.listen((req) async {
+      await req.drain<void>();
+      req.response.headers.contentType = ContentType(
+        'text',
+        'event-stream',
+        charset: 'utf-8',
+      );
+      req.response.add(
+        utf8.encode(
+          ++count == 1
+              ? sdkCall(
+                  'responses',
+                  g.model,
+                  name: 'show_result',
+                  arguments: jsonEncode({...card, 'final': true}),
+                )
+              : sdkReply('responses', g.model),
+        ),
+      );
+      await req.response.close();
+    });
+    final storage = Memory();
+    await storage.save('gateway', Book([g]).toJson());
+    final scope = ProviderContainer(
+      overrides: [vaultProvider.overrideWithValue(storage)],
+    );
+    addTearDown(scope.dispose);
+    final ready = Completer<void>();
+    scope.listen(chatProvider, (_, s) {
+      if (s.phase == ChatPhase.ready && !ready.isCompleted) ready.complete();
+    }, fireImmediately: true);
+    await ready.future.timeout(const Duration(seconds: 5));
+    final c = scope.read(chatProvider.notifier);
+    await c
+        .submit(
+          text: '展示清单',
+          approve: (_) async => false,
+          confirmTransfer: (_) async => true,
+          onSubmitted: () {},
+        )
+        .timeout(const Duration(seconds: 10));
+    expect(count, 1);
+    final turn = Thread.from(
+      jsonDecode(jsonEncode(c.current!.toJson())),
+    ).turns.single;
+    expect(turn.status.name, 'success');
+    expect(turn.tools.single['card'], card);
+    expect(turn.answer, isNotEmpty);
   });
   test('Responses 轮询问、切换会话、回答、卡片回传及停止', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

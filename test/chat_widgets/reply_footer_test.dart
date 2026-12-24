@@ -49,6 +49,34 @@ void main() {
     ),
   );
 
+  for (final size in Viewports.all) {
+    testWidgets('人民币回答仅在展开后显示原始扣费 $size', (w) async {
+      w.useViewport(size);
+      ledger.rows = [
+        row('1', output: 170)
+          ..data.addAll({
+            'cnyExchangeRate': 7.2,
+            'paymentMultiplier': 0.11,
+            'cost': 0.04004,
+            'rates': [1, 2, 0.5],
+          }),
+      ];
+      await w.pumpWidget(screen());
+      await w.tap(find.text('¥0.03171168'));
+      await w.pumpAndSettle();
+      expect(find.text('实际支付'), findsOneWidget);
+      expect(find.textContaining(r'$'), findsNothing);
+      final expand = find.text('展开计价与耗时明细');
+      await w.ensureVisible(expand);
+      await w.tap(expand);
+      await w.pumpAndSettle();
+      expect(
+        find.textContaining(r'原始扣费 $0.04004 × 7.2 × 0.11 = ¥0.03171168'),
+        findsOneWidget,
+      );
+    });
+  }
+
   testWidgets('桌面回答操作水平与纵向紧凑，金额和速度打开同一用量面板', (w) async {
     w.useViewport(Viewports.desktop);
     ledger.rows = [row('1', output: 170, first: 200, ms: 1200, speed: 170)];

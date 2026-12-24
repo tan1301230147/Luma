@@ -212,6 +212,106 @@ class _Placement extends SingleChildLayoutDelegate {
       old.inset != inset;
 }
 
+/// Preserve Flutter selection actions and dismissal, but anchor the desktop
+/// menu outside the selected lines instead of over the right-clicked glyph.
+Widget questionSelectionToolbar(BuildContext c, EditableTextState state) {
+  final render = state.renderEditable;
+  final pointer = render.lastSecondaryTapDownPosition;
+  if (!c.compactDesktopControls || pointer == null) {
+    return editingToolbar(c, state);
+  }
+  final items = state.contextMenuButtonItems;
+  if (items.isEmpty) return const SizedBox.shrink();
+  final boxes = render.getBoxesForSelection(state.textEditingValue.selection);
+  final area = boxes.isEmpty
+      ? Offset.zero & render.size
+      : boxes.map((b) => b.toRect()).reduce((a, b) => a.expandToInclude(b));
+  final media = MediaQuery.of(c);
+  final width = 108 + _extraWidth(media);
+  final top = render.localToGlobal(area.topLeft).dy;
+  final bottom = render.localToGlobal(area.bottomRight).dy;
+  final longSelection = bottom - top > media.size.height / 2;
+  final line = render.preferredLineHeight;
+  // Leave the trailing timestamp and copy action reachable below the bubble.
+  final right = render.localToGlobal(render.size.centerRight(Offset.zero)).dx;
+  final menuRight = math.min(
+    pointer.dx + width / 2,
+    right - 30 - media.textScaler.scale(42),
+  );
+  final target = Rect.fromLTRB(
+    menuRight - width,
+    longSelection ? pointer.dy - line : top - 8,
+    menuRight,
+    longSelection ? pointer.dy + line : bottom + 8,
+  );
+  return CustomSingleChildLayout(
+    delegate: _Placement(target, width, _menuInsets(media)),
+    child: TextFieldTapRegion(
+      child: Material(
+        key: const ValueKey('question-selection-menu'),
+        elevation: 8,
+        shadowColor: c.dark ? Colors.black54 : Colors.black26,
+        color: c.menuSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(13),
+          side: BorderSide(color: c.menuInk.withValues(alpha: .13)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final item in items)
+                InkWell(
+                  borderRadius: BorderRadius.circular(9),
+                  onTap: item.onPressed,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        if (item.kind == ContextMenuButtonKind.copy)
+                          ActionIcon(
+                            ActionGlyph.copy,
+                            color: c.menuInk,
+                            size: 18,
+                          )
+                        else if (item.kind == ContextMenuButtonKind.selectAll)
+                          Icon(
+                            Icons.select_all_rounded,
+                            color: c.menuInk,
+                            size: 18,
+                          ),
+                        const SizedBox(width: 9),
+                        Flexible(
+                          child: Text(
+                            AdaptiveTextSelectionToolbar.getButtonLabel(
+                              c,
+                              localizedTextAction(item),
+                            ),
+                            style: TextStyle(
+                              fontSize: 14,
+                              height: 1.35,
+                              color: c.menuInk,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class MenuRow extends StatelessWidget {
   final String label;
   final Widget? icon;

@@ -10,13 +10,14 @@ enum _Metric {
   const _Metric(this.label);
 
   num? value(Totals t) => switch (this) {
-    cost => t.breakdown.total,
+    cost => t.hasCny ? t.cny.total : t.breakdown.total,
     requests => t.count,
     tokens => t.known == 0 ? null : t.tokens,
     cache => t.eligible == 0 ? null : t.hits / t.eligible,
   };
 
   String format(Totals t) {
+    if (this == cost && t.hasCny) return t.costSummary;
     if (value(t) == null) return '—';
     return switch (this) {
       cost =>
@@ -73,6 +74,13 @@ class _StatsChartState extends State<_StatsChart>
   @override
   bool get wantKeepAlive => true;
 
+  String _format(_Metric item, Totals t) {
+    if (item != _Metric.cost || !trend.totals.hasCny) return item.format(t);
+    final b = t.cny;
+    if (b.total == null) return '—';
+    return '${b.hasEstimates ? '≈ ' : ''}${yuan(b.total!)}${b.totalCount < b.count ? '（部分）' : ''}';
+  }
+
   Widget _metric(_Metric item) {
     final active = metric == item;
     final radius = BorderRadius.circular(16);
@@ -100,7 +108,9 @@ class _StatsChartState extends State<_StatsChart>
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    item.label,
+                    item == _Metric.cost && trend.totals.mixed
+                        ? '已换算成本'
+                        : item.label,
                     style: context.small.copyWith(
                       color: active ? context.accent : context.secondary,
                       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
@@ -110,7 +120,7 @@ class _StatsChartState extends State<_StatsChart>
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      item.format(trend.totals),
+                      _format(item, trend.totals),
                       style: context.strong.copyWith(
                         color: active ? context.accent : context.ink,
                         fontSize: 22,
@@ -179,17 +189,22 @@ class _StatsChartState extends State<_StatsChart>
     });
   }
 
+  // Never compare dollar and yuan amounts on the same axis.
+  num? _barValue(Totals t) => metric == _Metric.cost && trend.totals.hasCny
+      ? t.cny.total
+      : metric.value(t);
+
   Widget _bar(int i, num peak) {
     final date = scale.at(i);
     if (date.isAfter(scale.end)) return const Spacer();
     final active = range.selected == i;
     final t = trend.at(i);
-    final value = metric.value(t);
+    final value = _barValue(t);
     return Expanded(
       child: Semantics(
         button: true,
         selected: active,
-        label: '${_label(i, full: true)}，${metric.label} ${metric.format(t)}',
+        label: '${_label(i, full: true)}，${metric.label} ${_format(metric, t)}',
         child: InkWell(
           key: ValueKey(date),
           onTap: () => _select(active ? null : date),
@@ -245,7 +260,7 @@ class _StatsChartState extends State<_StatsChart>
     for (int i = first; i <= last; i++) {
       final t = trend.at(i);
       if (t.count > 0) empty = false;
-      peak = math.max(peak, metric.value(t) ?? 0);
+      peak = math.max(peak, _barValue(t) ?? 0);
     }
     final span = last - first;
     final ticks = {
@@ -315,7 +330,7 @@ class _StatsChartState extends State<_StatsChart>
 
   Widget _selection(int index, int first, int last) {
     final title = _label(index, full: true);
-    final value = '${metric.label} ${metric.format(trend.at(index))}';
+    final value = '${metric.label} ${_format(metric, trend.at(index))}';
     return Semantics(
       liveRegion: true,
       child: Row(
@@ -410,6 +425,11 @@ class _StatsChartState extends State<_StatsChart>
                 ],
               ),
             ),
+            if (metric == _Metric.cost && trend.totals.mixed)
+              Text(
+                '另有 ${trend.totals.unconverted.count} 笔请求未换算，未计入人民币成本',
+                style: context.small,
+              ),
             _plot(first, last),
             if (pick != null)
               Padding(

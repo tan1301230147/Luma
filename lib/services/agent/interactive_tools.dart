@@ -12,7 +12,7 @@ const askDefinition = {
   'type': 'function',
   'name': 'ask_user',
   'description':
-      'Ask the user for missing preferences before proceeding. Never ask for secrets or permissions. Use 1-5 questions. Options (0-8) are optional, put a recommendation first and set recommended=true. Do not repeat skipped questions.',
+      'Preferences: 1-5 questions, 0-8 options. recommended=true marks first. No secrets or permissions. Never repeat skipped questions.',
   'inputSchema': {
     'type': 'object',
     'additionalProperties': false,
@@ -39,7 +39,7 @@ const resultDefinition = {
   'type': 'function',
   'name': 'show_result',
   'description':
-      'Display a useful native result card in the user language. Use up to 30 rows of plain strings. table: 2-6 columns and matching cells. checklist: one task per row. chart: label and nonnegative number string. timeline: time and event. For non-tables columns can be empty. Follow with a short text takeaway, do not repeat the card.',
+      '1-30 rows in user language. Table: match 2-6 columns. Checklist: task. Chart: label, nonnegative number. Timeline: time, event. Last card: final=true if done.',
   'inputSchema': {
     'type': 'object',
     'additionalProperties': false,
@@ -50,6 +50,7 @@ const resultDefinition = {
         'type': 'string',
         'enum': ['table', 'checklist', 'chart', 'timeline'],
       },
+      'final': {'type': 'boolean'},
       'columns': _strings,
       'rows': {'type': 'array', 'items': _strings},
     },
@@ -155,8 +156,10 @@ class ResultData {
   static ResultData? parse(Object? data) {
     if (data is! Map ||
         !_text(data['title'], 160) ||
+        (data.containsKey('final') && data['final'] is! bool) ||
         data.keys.any(
-          (k) => !const {'title', 'kind', 'columns', 'rows'}.contains(k),
+          (k) =>
+              !const {'title', 'kind', 'columns', 'rows', 'final'}.contains(k),
         )) {
       return null;
     }

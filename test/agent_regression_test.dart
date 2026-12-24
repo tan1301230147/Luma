@@ -98,6 +98,46 @@ void main() {
     expect(agent.unsaved, isFalse);
   }
 
+  test('末张卡片完成时整批只结算一次，混有时间查询仍回传全部结果', () async {
+    const g = Gateway(apiTools: ['function', 'local_time', 'show_result']);
+    Json card(String id, bool done) => {
+      'type': 'function_call',
+      'id': 'fc_$id',
+      'call_id': id,
+      'name': 'show_result',
+      'arguments': jsonEncode({
+        'kind': 'checklist',
+        'title': id,
+        'rows': [
+          ['abc'],
+        ],
+        'final': done,
+      }),
+    };
+    String finish(List<Json> items) => event({
+      'type': 'response.completed',
+      'response': {'output': items},
+    });
+    await run(g, [
+      finish([card('a', false), card('b', true)]),
+    ]);
+    expect(requests, hasLength(1));
+    expect(ledger.rows.single.state, '成功');
+    expect(text.join(), 'a、b');
+    await run(g, [
+      finish([
+        {...calculation, 'name': 'local_time', 'arguments': '{}'},
+        card('b', true),
+      ]),
+      event({'type': 'response.output_text.delta', 'delta': 'done'}) +
+          event({'type': 'response.completed'}),
+    ]);
+    expect(requests, hasLength(2));
+    expect(ledger.rows, hasLength(2));
+    expect(requests.last['input'].last['output'], 'ok');
+    expect(text.join(), 'done');
+  });
+
   test(
     'Persistent Responses replays complete output once before the tool result',
     () async {

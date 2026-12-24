@@ -8,7 +8,7 @@ import '../../style.dart';
 class AboutLuma extends StatelessWidget {
   const AboutLuma({super.key});
 
-  static const version = '0.3.0';
+  static const version = '0.4.0';
 
   @override
   Widget build(BuildContext context) => ReadingPage('关于 Luma', [
@@ -32,18 +32,6 @@ class AboutLuma extends StatelessWidget {
     ),
     const SizedBox(height: 20),
     Group([
-      LumaRow(
-        leading: const Icon(Icons.description_outlined),
-        title: const Text('开源许可'),
-        trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: () => showLicensePage(
-          context: context,
-          applicationName: 'Luma',
-          applicationLegalese:
-              'Luma 自有代码采用 MIT 许可。含 Prism UI 的组合应用按 GNU GPL v3 分发。',
-          applicationVersion: version,
-        ),
-      ),
       for (final link in ProjectLink.values)
         LumaRow(
           leading: Icon(link.icon),
@@ -52,8 +40,6 @@ class AboutLuma extends StatelessWidget {
           onTap: () => openProject(context, link),
         ),
     ]),
-    const SizedBox(height: 20),
-    const StarLink(),
     const SizedBox(height: 20),
     for (final item in [
       ('随身的 AI 助手', '连接你选择的模型服务，随时讨论问题、阅读长文和代码。你可以在对话中切换模型、调整推理强度，并按请求核对用量。'),
@@ -84,5 +70,21 @@ class AboutLuma extends StatelessWidget {
           ],
         ),
       ),
+    Center(
+      child: TextButton(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          foregroundColor: context.secondary,
+        ),
+        onPressed: () => showLicensePage(
+          context: context,
+          applicationName: 'Luma',
+          applicationLegalese:
+              'Luma 自有代码采用 MIT 许可。含 Prism UI 的组合应用按 GNU GPL v3 分发。',
+          applicationVersion: version,
+        ),
+        child: Text('开源许可', style: context.small),
+      ),
+    ),
   ]);
 }

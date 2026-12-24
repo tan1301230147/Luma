@@ -50,6 +50,30 @@ void main() {
     await service.put(server);
   });
 
+  test('MCP 清单按别名稳定声明并排除未授权工具', () async {
+    final entries = [
+      for (final name in ['b', 'c', 'a'])
+        McpTool(name: name, inputSchema: {'type': 'object'}),
+    ];
+    final target = McpServer(
+      name: '测试',
+      url: 'http://127.0.0.1:1/mcp',
+      enabled: true,
+      tools: entries,
+    );
+    await service.put(target);
+    final granted = entries.take(2).toList();
+    final expected = granted.map((t) => t.alias).toList()..sort();
+    for (final order in [granted, granted.reversed]) {
+      final chat = service.forChat(
+        serverIds: [target.id],
+        toolIds: order.map((t) => t.id).toList(),
+        onApproval: (_) async => false,
+      );
+      expect(chat.mcpTools.map((t) => t['name']), expected);
+    }
+  });
+
   test('精简模型工具说明，保留字段约束与本地完整定义', () async {
     final long = '具体说明' * 1200;
     tool = McpTool(
@@ -150,8 +174,9 @@ void main() {
       );
       final tools = chat.mcpTools;
       expect(tools.map((t) => t['name']).toSet(), {tool.alias, same.alias});
-      expect(tools.first['description'], contains('日历'));
-      expect(tools.last['description'], contains('地址簿'));
+      final labels = {for (final t in tools) t['name']: t['description']};
+      expect(labels[tool.alias], contains('日历'));
+      expect(labels[same.alias], contains('地址簿'));
       expect(jsonEncode(tools), isNot(contains('127.0.0.1')));
       expect(jsonEncode(tools), isNot(contains('synthetic-')));
     },

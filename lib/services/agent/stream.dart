@@ -16,6 +16,29 @@ class StreamState {
   final geminiUsage = <String, int>{};
   Problem? failure;
   bool ended = false;
+  // A retry is safe only before content, tool activity or other effects.
+  bool replayUnsafe = false;
+  void Function()? onEvent;
+  void Function()? onConnected;
+  void received(Json event) {
+    final type = event['type'];
+    if (type == 'ping' || type == 'heartbeat' || event.isEmpty) return;
+    onEvent?.call();
+    // Only known setup frames may be replayed. Unknown payloads can
+    // contain hosted tool calls, usage, signatures or assistant content.
+
+    if (type == 'response.created' || type == 'response.in_progress') {
+      final response = event['response'];
+      if (response is Map &&
+          (response['output'] == null ||
+              response['output'] is List &&
+                  (response['output'] as List).isEmpty)) {
+        return;
+      }
+    }
+    replayUnsafe = true;
+  }
+
   // A terminal frame can still be followed by usage. Seal only once the
   // adapter has finished this request, before dispatching any tools.
   bool _closed = false;

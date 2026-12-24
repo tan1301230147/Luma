@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../meter.dart';
 import '../../style.dart';
 
-import 'cost_formula.dart' show tokenCount;
+import 'cost_formula.dart' show tokenCount, paymentFormula;
 import 'cost_lines.dart';
 export 'cost_lines.dart' show usd;
 
@@ -168,6 +168,11 @@ class RequestPage extends StatelessWidget {
               '输入': tokenCount(r.input),
               if (r.toolInput != null) '其中工具定义': tokenCount(r.toolInput),
               '新增输入': tokenCount(r.measuredFresh),
+              if (r.freshParts case final parts?) ...{
+                '供应商指令新增': tokenCount(parts.instructions),
+                '工具定义新增': tokenCount(parts.tools),
+                '其他新增': tokenCount(parts.other),
+              },
               '缓存命中': tokenCount(r.cache),
               '缓存写入': tokenCount(d['write']),
               '命中率': Totals([r]).ratio,
@@ -182,12 +187,17 @@ class RequestPage extends StatelessWidget {
                   ? '<0.1%'
                   : '${(fraction * 100).toStringAsFixed(1)}%',
             }),
-            Text('费用明细 · USD', style: context.strong),
+            Text(
+              r.cnyPerUsd == null ? '费用明细 · USD' : '费用明细 · CNY',
+              style: context.strong,
+            ),
             const SizedBox(height: 9),
             Group([
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: CostLines(r.breakdown, request: r),
+                child: r.cnyPerUsd == null
+                    ? CostLines(r.breakdown, request: r)
+                    : _RequestPayment(r),
               ),
             ]),
             const SizedBox(height: 8),
@@ -222,6 +232,42 @@ class RequestPage extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _RequestPayment extends StatefulWidget {
+  final RecordRow row;
+  const _RequestPayment(this.row);
+  @override
+  State<_RequestPayment> createState() => _RequestPaymentState();
+}
+
+class _RequestPaymentState extends State<_RequestPayment> {
+  bool expanded = false;
+  @override
+  Widget build(BuildContext context) {
+    final row = widget.row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PaymentLines(Totals([row])),
+        Semantics(
+          expanded: expanded,
+          child: LumaRow(
+            contentPadding: EdgeInsets.zero,
+            title: Text(expanded ? '收起原始计价' : '展开原始计价'),
+            trailing: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+            onTap: () => setState(() => expanded = !expanded),
+          ),
+        ),
+        if (expanded) ...[
+          if (row.cnyExchangeRate != null)
+            Text('按请求时的汇率和折扣倍率计算', style: context.small),
+          if (row.cost != null) Text(paymentFormula(row), style: context.small),
+          CostLines(row.breakdown, request: row),
+        ],
+      ],
     );
   }
 }

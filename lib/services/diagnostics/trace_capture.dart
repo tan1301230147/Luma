@@ -215,9 +215,17 @@ final class RequestTrace {
               return;
             }
             if (input == null) await store._list();
-            final content = input == null
-                ? jsonEncode({..._identity, 'incomplete': true})
-                : await _encodeTrace(input);
+            final String content;
+            if (input == null) {
+              content = jsonEncode({..._identity, 'incomplete': true});
+            } else {
+              final (encoded, prefix) = await _encodeTrace(
+                input,
+                _run._previous,
+              );
+              _run._previous = prefix;
+              content = encoded;
+            }
             if (_run._active) await store._disk.saveEncoded(_key, content);
           })
           .catchError((Object _) {
@@ -284,15 +292,60 @@ class _TraceInput {
   );
 }
 
-Future<String> _encodeTrace(_TraceInput input) =>
-    Isolate.run(() => _encode(input));
+// In-memory, per-run comparisons. Neither keys nor fingerprints go to disk.
+typedef _Prefix = ({
+  int length,
+  Digest input,
+  Digest tools,
+  Digest? requestKey,
+  Digest? responseKey,
+});
+Digest _digest(Object? value) => sha256.convert(utf8.encode(jsonEncode(value)));
 
-String _encode(_TraceInput input) {
+Future<(String, _Prefix?)> _encodeTrace(_TraceInput input, _Prefix? previous) =>
+    Isolate.run(() => _encode(input, previous));
+
+(String, _Prefix?) _encode(_TraceInput input, _Prefix? previous) {
+  _Prefix? current;
+  Digest? responseKey;
+  final comparison = <String, dynamic>{};
+  Object? cleanFrame(Object? frame, _Scrubber scrub) {
+    if (frame is Map) {
+      final response = frame['response'] ?? frame;
+      if (response is Map && response['prompt_cache_key'] is String) {
+        responseKey = _digest(response['prompt_cache_key']);
+      }
+    }
+    return scrub.clean(frame);
+  }
+
   final scrub = _Scrubber([input.secret]);
   final trace = scrub.clean(input.meta) as Json;
   final request = input.request;
   if (request != null) {
     final decoded = jsonDecode(utf8.decode(request));
+    if (decoded case {'input': final List messages}) {
+      final key = decoded['prompt_cache_key'];
+      final tools = _digest(decoded['tools']);
+      final requestKey = key is String ? _digest(key) : null;
+      current = (
+        length: messages.length,
+        input: _digest(messages),
+        tools: tools,
+        requestKey: requestKey,
+        responseKey: null,
+      );
+      comparison['requestKeySent'] = requestKey != null;
+      if (previous != null) {
+        comparison['sameTools'] = tools == previous.tools;
+        comparison['sameInputPrefix'] =
+            messages.length >= previous.length &&
+            _digest(messages.sublist(0, previous.length)) == previous.input;
+        if (requestKey != null && previous.requestKey != null) {
+          comparison['sameRequestKey'] = requestKey == previous.requestKey;
+        }
+      }
+    }
     input.attachments.omitBodies(decoded, scrub);
     trace['request'] = scrub.clean(decoded);
   }
@@ -315,7 +368,7 @@ String _encode(_TraceInput input) {
       value = data;
     } else {
       try {
-        value = scrub.clean(jsonDecode(data));
+        value = cleanFrame(jsonDecode(data), scrub);
       } on FormatException {
         if (data.contains('\n')) {
           for (final line in const LineSplitter().convert(data)) {
@@ -365,7 +418,7 @@ String _encode(_TraceInput input) {
     }
   } else if (raw.isNotEmpty) {
     try {
-      body.write(jsonEncode(scrub.clean(jsonDecode(raw))));
+      body.write(jsonEncode(cleanFrame(jsonDecode(raw), scrub)));
     } on FormatException {
       if (raw.trimLeft().startsWith('{') || raw.trimLeft().startsWith('[')) {
         body.write('[不完整的 JSON 已省略]');
@@ -377,15 +430,33 @@ String _encode(_TraceInput input) {
   }
   final response = body.toString();
   final requestBody = trace.remove('request');
-  return const JsonEncoder.withIndent('  ').convert({
-    'request': ?requestBody,
-    'providerResponse': scrub.clean(
-      providerResponse(response, events, trace['billing']),
-    ),
-    ...trace,
-    'response': response,
-    'events': events,
-    'chunks': input.chunks.map((c) => [c.$1, c.$2]).toList(),
-    'redacted': scrub.count,
-  });
+  if (current != null && trace['incomplete'] == false) {
+    if (responseKey != null && previous?.responseKey != null) {
+      comparison['sameResponseKey'] = responseKey == previous!.responseKey;
+    }
+    current = (
+      length: current.length,
+      input: current.input,
+      tools: current.tools,
+      requestKey: current.requestKey,
+      responseKey: responseKey,
+    );
+    trace['contextReuse'] = comparison;
+  } else {
+    current = null;
+  }
+  return (
+    const JsonEncoder.withIndent('  ').convert({
+      'request': ?requestBody,
+      'providerResponse': scrub.clean(
+        providerResponse(response, events, trace['billing']),
+      ),
+      ...trace,
+      'response': response,
+      'events': events,
+      'chunks': input.chunks.map((c) => [c.$1, c.$2]).toList(),
+      'redacted': scrub.count,
+    }),
+    current,
+  );
 }

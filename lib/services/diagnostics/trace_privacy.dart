@@ -71,7 +71,7 @@ class _Scrubber {
     caseSensitive: false,
   );
   static final _auth = RegExp(
-    r'''(?:\b(?:bearer|basic)\s+[\w/+=.-]+|\bsk-[a-zA-Z0-9_-]{6,}|(?:authorization|api[_-]?key|password|token|cookie|signature|secret|credential)["']?\s*[:=]\s*["']?[^"'\s,}&;]+)''',
+    r'''(?:\b(?:bearer|basic)\s+[\w/+=.-]+|\bsk-[a-zA-Z0-9_-]{6,}|(?:authorization|prompt[_-]?cache[_-]?key|api[_-]?key|password|token|cookie|signature|secret|credential)["']?\s*[:=]\s*["']?[^"'\s,}&;]+)''',
     caseSensitive: false,
   );
   static final _privateKey = RegExp(
@@ -151,6 +151,7 @@ class _Scrubber {
           const {
             'key',
             'usedkey',
+            'promptcachekey',
             'path',
             'filepath',
             'localpath',

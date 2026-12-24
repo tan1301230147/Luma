@@ -75,6 +75,15 @@ enum CostPart {
   }
 }
 
+String paymentFormula(RecordRow row) {
+  String factor(double? value) =>
+      value.toString().replaceFirst(RegExp(r'\.0$'), '');
+  final factors = row.cnyExchangeRate != null && row.paymentMultiplier != null
+      ? '${factor(row.cnyExchangeRate)} × ${factor(row.paymentMultiplier)}'
+      : '${row.cnyPerUsd}';
+  return '${row.billed ? '原始扣费' : '原始估算'} ${exactAmount(row.cost)} × $factors = ${yuan(row.paymentCny!)}';
+}
+
 String replyAmount(double? value) {
   if (value == null) return '—';
   if (value > 0 && value < .0001) return exactAmount(value);

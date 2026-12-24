@@ -86,6 +86,7 @@ class ChatController extends Notifier<ChatState> {
   SidebarSections? _sections;
   bool _visible = true;
   int _submission = 0;
+  ValueNotifier<String?>? connectionOf(Thread t) => _runs[t.id]?.connection;
   bool get busy => _runs.containsKey(current?.id);
   Iterable<Thread> get visibleThreads sync* {
     if (current case final t? when t.temporary) yield t;
@@ -810,6 +811,14 @@ class ChatController extends Notifier<ChatState> {
     final selected = more
         ? const <LumaSkill>[]
         : skills.match(question, skillIds: profile.skillIds);
+    if (!more &&
+        override == null &&
+        selected.isEmpty &&
+        mcpTools.isEmpty &&
+        files.isEmpty &&
+        profile.prompt == defaultPrompt) {
+      g = toolsForQuestion(g, question);
+    }
     if (approveScript != null &&
         g.uses('skill_python') &&
         selected.any((skill) => skill.scripts.isNotEmpty)) {
@@ -967,6 +976,17 @@ class ChatController extends Notifier<ChatState> {
         }
       }
 
+      agent.onConnection = (message) {
+        if (!accepting()) return;
+        run.hideConnection?.cancel();
+        run.connection.value = message;
+        if (message == '已重新连接') {
+          run.hideConnection = Timer(
+            const Duration(seconds: 2),
+            () => run.connection.value = null,
+          );
+        }
+      };
       agent.onReasoningSummary = (requestId, text) {
         if (!accepting()) return;
         version.reasoningSummaries[requestId] = text;

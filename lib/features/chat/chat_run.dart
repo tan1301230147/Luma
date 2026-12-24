@@ -23,7 +23,8 @@ class _Approval {
 class _ChatRun {
   final Thread thread;
   final Agent agent;
-  Timer? repaint, partial;
+  Timer? repaint, partial, hideConnection;
+  final connection = ValueNotifier<String?>(null);
   _Approval? approval;
   UserPrompt? prompt;
   bool finished = false;
@@ -50,6 +51,8 @@ class _ChatRun {
 
   void finish() {
     finished = true;
+    hideConnection?.cancel();
+    connection.value = null;
     repaint?.cancel();
     partial?.cancel();
     approval?.resolve(false);

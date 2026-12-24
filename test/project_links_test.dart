@@ -18,13 +18,34 @@ void main() {
     expect(find.textContaining(version), findsOneWidget);
   });
 
+  for (final size in Viewports.all) {
+    testWidgets('关于页仅在介绍末尾提供开源许可入口 $size', (w) async {
+      w.useViewport(size);
+      await w.pumpWidget(const TestPage(home: AboutLuma()));
+      expect(find.textContaining('作者 ·'), findsNothing);
+      expect(find.text('在 GitHub 上点个 Star'), findsNothing);
+      final license = find.text('开源许可');
+      await w.ensureVisible(license);
+      await w.pumpAndSettle();
+      expect(
+        w.getTopLeft(license).dy,
+        greaterThan(w.getBottomLeft(find.textContaining('参考价来自')).dy),
+      );
+      await w.tap(license);
+      await w.pumpAndSettle();
+      expect(find.textContaining('Luma 自有代码采用 MIT'), findsOneWidget);
+      await w.binding.handlePopRoute();
+      await w.pumpAndSettle();
+      expect(license.hitTestable(), findsOneWidget);
+    });
+  }
+
   testWidgets('Project links are fixed and failed launches offer a copy', (
     w,
   ) async {
     const repo = 'https://github.com/tan1301230147/Luma';
     expect(ProjectLink.values.map((value) => value.url), [
       repo,
-      'https://github.com/tan1301230147',
       '$repo/issues',
       '$repo/releases/latest',
     ]);
@@ -38,7 +59,6 @@ void main() {
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
     await w.pumpWidget(const TestPage(home: AboutLuma()));
-    expect(find.text('在 GitHub 上点个 Star'), findsOneWidget);
     for (final link in ProjectLink.values) {
       expect(find.text(link.label), findsOneWidget);
     }

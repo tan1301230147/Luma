@@ -150,7 +150,7 @@ void main() {
         ('技能', '技能'),
         ('MCP 服务器', 'MCP 服务器'),
         ('配置文件', '编辑 JSON'),
-        ('关于 Luma', '在 GitHub 上点个 Star'),
+        ('关于 Luma', 'GitHub 项目'),
       ]) {
         final entry = find.text(page.$1);
         await w.scrollUntilVisible(

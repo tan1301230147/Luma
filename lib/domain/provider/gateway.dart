@@ -120,7 +120,17 @@ class Gateway {
   final String url, model, key, prompt;
   bool get tools => localTools;
   bool get responses => protocol == 'responses';
+  final bool cnyEnabled;
+  final double? cnyExchangeRate, paymentMultiplier;
+  final int streamIdleTimeoutSeconds, requestMaxRetries, streamMaxRetries;
   const Gateway({
+    this.cnyEnabled = false,
+    this.cnyExchangeRate,
+    this.paymentMultiplier,
+    this.streamIdleTimeoutSeconds = 300,
+    this.requestMaxRetries = 5,
+    this.streamMaxRetries = 5,
+
     String? id,
     String? protocol,
     this.modelOptions = const {},
@@ -163,6 +173,14 @@ class Gateway {
   bool get ready => hasCredentials && model.isNotEmpty && checkUrl(url) == null;
   Json toJson() => {
     'id': id,
+    if (cnyEnabled || cnyExchangeRate != null || paymentMultiplier != null)
+      'cnyEnabled': cnyEnabled,
+    if (cnyExchangeRate != null) 'cnyExchangeRate': cnyExchangeRate,
+    if (paymentMultiplier != null) 'paymentMultiplier': paymentMultiplier,
+    'streamIdleTimeoutSeconds': streamIdleTimeoutSeconds,
+    'requestMaxRetries': requestMaxRetries,
+    'streamMaxRetries': streamMaxRetries,
+
     if (_protocol != null || protocol == 'anthropic' || protocol == 'gemini')
       'protocol': protocol,
     'modelOptions': _savedOptions,
@@ -287,6 +305,16 @@ class Gateway {
       url: j['url'],
       model: j['model'],
       key: j['key'] ?? '',
+      cnyEnabled: j['cnyEnabled'] == true,
+      // The previous single field was an all-in cost. Keep its effective value.
+      cnyExchangeRate: ((j['cnyExchangeRate'] ?? j['cnyPerUsd']) as num?)
+          ?.toDouble(),
+      paymentMultiplier:
+          (j['paymentMultiplier'] as num?)?.toDouble() ??
+          (j['cnyPerUsd'] == null ? null : 1.0),
+      streamIdleTimeoutSeconds: j['streamIdleTimeoutSeconds'] ?? 300,
+      requestMaxRetries: j['requestMaxRetries'] ?? 5,
+      streamMaxRetries: j['streamMaxRetries'] ?? 5,
       prompt: j['prompt'] ?? '',
       responses: j['responses'] ?? false,
     );

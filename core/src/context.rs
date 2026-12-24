@@ -57,11 +57,17 @@ fn select(
         if spare < 64 {
             return plan;
         }
-        while plan.keep > 0 && left < spare + 12 {
+        // A recent full answer larger than the entire excerpt budget
+        // cannot be replaced faithfully by its own excerpt.
+        let floor = i64::from(plan.keep > 0 && pairs[0] > spare);
+        while plan.keep > floor && left < spare + 12 {
             plan.keep -= 1;
             left += pairs[plan.keep as usize];
         }
-        spare
+        if left < 76 {
+            return plan;
+        }
+        spare.min(left - 12)
     } else {
         summary
     };
@@ -122,6 +128,15 @@ mod tests {
         );
         let manual = select(&[1, 1], 1, 80, 8, 0, 64);
         assert_eq!((manual.keep, manual.excerpts, manual.share), (1, 1, 45));
+    }
+
+    #[test]
+    fn excerpt_yields_to_the_latest_large_answer() {
+        let p = select(&[7900, 1200], 2, 8192, 120, 64, -1);
+        assert_eq!((p.keep, p.excerpts, p.notice), (1, 1, 2));
+        assert!(p.share <= 96);
+        let full = select(&[8008, 1200], 2, 8192, 120, 64, -1);
+        assert_eq!((full.keep, full.notice), (1, 1));
     }
 
     #[test]

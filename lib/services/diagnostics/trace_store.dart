@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import '../../data.dart';
 import '../../file_vault.dart';
 import '../../infrastructure/storage/native_storage.dart';
@@ -118,6 +119,7 @@ final class TraceStore {
 }
 
 final class TraceRun {
+  _Prefix? _previous;
   TraceRun._(this._store, this._thread, this._generation);
   final TraceStore _store;
   final Thread _thread;

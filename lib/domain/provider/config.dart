@@ -107,6 +107,36 @@ Json _trimIds(Json raw, String path) {
 }
 
 Gateway _readGateway(Json item, String path) {
+  if (item.containsKey('cnyEnabled') && item['cnyEnabled'] is! bool) {
+    throw FormatException('$path.cnyEnabled 应为布尔值');
+  }
+  final legacy = item.containsKey('cnyPerUsd');
+  if (legacy &&
+      (item.containsKey('cnyExchangeRate') ||
+          item.containsKey('paymentMultiplier'))) {
+    throw FormatException('$path.cnyPerUsd 不能与汇率或折扣倍率同时配置');
+  }
+  for (final key
+      in legacy
+          ? const ['cnyPerUsd']
+          : const ['cnyExchangeRate', 'paymentMultiplier']) {
+    final value = item[key];
+    if ((item['cnyEnabled'] == true || item.containsKey(key)) &&
+        (value is! num || !value.isFinite || value <= 0)) {
+      throw FormatException('$path.$key 应为大于 0 的数字');
+    }
+  }
+  for (final (key, min, max) in const [
+    ('streamIdleTimeoutSeconds', 30, 1800),
+    ('requestMaxRetries', 0, 10),
+    ('streamMaxRetries', 0, 10),
+  ]) {
+    final value = item[key];
+    if (item.containsKey(key) &&
+        (value is! int || value < min || value > max)) {
+      throw FormatException('$path.$key 应为 $min～$max 的整数');
+    }
+  }
   Never fail(String field, String message) =>
       throw FormatException('$path.$field $message');
   for (final key in [

@@ -37,6 +37,43 @@ void main() {
     turnId: t.turns.last.id,
     attemptId: t.turns.last.current.id,
   );
+  test('缓存诊断只保留同轮前缀和键的比较，导出不含缓存键', () async {
+    final run = store.forThread(a)!;
+    for (var step = 0; step < 2; step++) {
+      final m = meter(a);
+      final capture = run.begin(m, step)!;
+      capture.sent(
+        utf8.encode(
+          jsonEncode({
+            'input': [
+              {'role': 'user', 'content': 'test'},
+              if (step > 0) {'type': 'function_call'},
+            ],
+            'tools': [],
+            'prompt_cache_key': 'synthetic-cache-raw',
+          }),
+        ),
+      );
+      capture.receive(
+        utf8.encode(
+          'data: {"type":"response.completed","response":{"prompt_cache_key":"response-key-$step"}}\n\n',
+        ),
+      );
+      capture.end();
+      capture.finish(m.finish('成功').data);
+    }
+    final traces = await store.read(a.id);
+    final last = traces.singleWhere((t) => t['step'] == 1);
+    expect(last['contextReuse'], containsPair('sameInputPrefix', true));
+    expect(last['contextReuse'], containsPair('sameTools', true));
+    expect(last['contextReuse'], containsPair('sameRequestKey', true));
+    expect(last['contextReuse'], containsPair('sameResponseKey', false));
+    expect(jsonEncode(traces), isNot(contains('synthetic-cache-raw')));
+    expect(jsonEncode(traces), isNot(contains('response-key-')));
+    final pack = await store.preview(a, []);
+    expect(jsonEncode(pack.files), isNot(contains('response-key-')));
+    expect(pack.files['index.json'], contains('sameInputPrefix'));
+  });
   test('保存每次请求的可读响应，分开保留缓存汇总与归因', () async {
     final m = meter(a);
     final trace = store.forThread(a)!.begin(m, 0)!;

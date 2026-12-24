@@ -104,10 +104,12 @@ class _Continuation {
   final String error;
   int matched = 0;
   bool replayChecked = false;
-  _Continuation(this.offset, this.status, this.error);
+  final DateTime? finishedAt;
+  _Continuation(this.offset, this.status, this.error, this.finishedAt);
 
   ConversationData toJson() => {
     'offset': offset,
+    if (finishedAt != null) 'finishedAt': finishedAt!.toIso8601String(),
     'status': status.name,
     'error': error,
   };
@@ -137,7 +139,7 @@ class _Continuation {
         (offset >= before || answer.substring(offset, before).trim().isEmpty)) {
       throw const FormatException();
     }
-    return _Continuation(offset, status, error);
+    return _Continuation(offset, status, error, _finishedAt(data));
   }
 }
 
@@ -149,11 +151,17 @@ class ReadingAnchor {
   ConversationData toJson() => {'turnId': turnId, 'offset': offset};
 }
 
+DateTime? _finishedAt(ConversationData data) {
+  final value = data['finishedAt'];
+  return value is String ? DateTime.tryParse(value) : null;
+}
+
 class AnswerVersion {
   final String id, model, endpoint, provider;
   final String? providerId, protocol;
   final bool? usedKey;
   final DateTime time;
+  DateTime? finishedAt;
   final List<ConversationData> tools = [], usage = [], images = [];
   // Session-only, never serialized with a saved conversation.
   ({String id, String output})? initialClock;
@@ -261,6 +269,7 @@ class AnswerVersion {
     if (_undoContinuation != null)
       'undoContinuation': _undoContinuation!.toJson(),
     'time': time.toIso8601String(),
+    if (finishedAt != null) 'finishedAt': finishedAt!.toIso8601String(),
     'status': status.name,
     'answer': _savedText,
     if (reasoningSummaries.isNotEmpty)
@@ -285,6 +294,7 @@ class AnswerVersion {
             time: DateTime.parse(data['time']),
             status: AnswerStatus.values.byName(data['status']),
           )
+          ..finishedAt = _finishedAt(data)
           ..answer = data['answer']
           ..reasoningSummaries.addAll(
             Map<String, String>.from(data['reasoningSummaries'] ?? const {}),
@@ -377,7 +387,12 @@ class Turn {
     _approvedEndpoint = null;
     _lastRequestIndex = _index;
     current
-      .._continuation = _Continuation(answer.length, status, error)
+      .._continuation = _Continuation(
+        answer.length,
+        status,
+        error,
+        current.finishedAt,
+      )
       .._status = AnswerStatus.streaming
       ..error = '';
   }
@@ -387,6 +402,7 @@ class Turn {
     final previous = current._undoContinuation!;
     current
       ..answer = answer.substring(0, previous.offset)
+      ..finishedAt = previous.finishedAt
       .._status = previous.status
       ..error = previous.error
       .._undoContinuation = null;
@@ -430,7 +446,9 @@ class Turn {
       endpoint.isNotEmpty && endpoint != target && _approvedEndpoint != target;
 
   void finish({String error = '', bool stopped = false}) {
+    final continuing = current._continuation != null;
     final textError = current._finishText();
+    if (!continuing || textError.isEmpty) current.finishedAt = DateTime.now();
     if (error.isEmpty) error = textError;
     current.error = stopped ? '已停止生成' : error;
     current._status = stopped

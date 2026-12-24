@@ -30,7 +30,39 @@ class Agent {
   String Function()? instructionsWithoutFunctions;
   void Function(String requestId, String text)? onReasoningSummary;
   ({String id, String output})? initialClock;
+  void Function(String?)? onConnection;
   bool unsaved = false;
+
+  Future<void> _backoff(
+    ConnectionProblem failure,
+    int number,
+    int limit,
+  ) async {
+    final delay = failure.retryAfter ?? (1 << (number - 1));
+    final action = failure.streaming ? '重连' : '重试';
+    final label = '${failure.message}，正在$action $number/$limit';
+    if (delay > 0 && !stopped) {
+      final clock = Stopwatch()..start();
+      final ready = Completer<void>();
+      onConnection?.call('$label · $delay 秒后重新连接');
+      final timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        final left = delay - clock.elapsed.inSeconds;
+        if (left <= 0) {
+          timer.cancel();
+          ready.complete();
+        } else if (!stopped) {
+          onConnection?.call('$label · $left 秒后重新连接');
+        }
+      });
+      try {
+        await Future.any([_cancelled.future, ready.future]);
+      } finally {
+        timer.cancel();
+      }
+    }
+    if (!stopped) onConnection?.call('$label…');
+  }
+
   bool stopped = false;
   ModelApi? _api;
   KimiSearch? _kimi;
@@ -159,6 +191,26 @@ class Agent {
       void Function()? imageLabel;
       List<ToolCall> calls = const [];
       late List<String> results;
+      Future<ModelStep> reserve() async {
+        final meter = Meter(
+          target,
+          test || probe,
+          sessionId: sessionId,
+          turnId: turnId,
+          attemptId: attemptId,
+        );
+        final next = ModelStep(
+          meter,
+          activity,
+          schedule.step,
+          functions,
+          delta,
+          onReasoningSummary: onReasoningSummary,
+        );
+        await _save(meter, '进行中');
+        return next;
+      }
+
       try {
         while (true) {
           switch (schedule.action) {
@@ -173,30 +225,70 @@ class Agent {
               }
               await check(functions: functions);
             case _Action.reserve:
-              final meter = Meter(
-                target,
-                test || probe,
-                sessionId: sessionId,
-                turnId: turnId,
-                attemptId: attemptId,
-              );
-              request = ModelStep(
-                meter,
-                activity,
-                schedule.step,
-                functions,
-                delta,
-                onReasoningSummary: onReasoningSummary,
-              );
-              await _save(meter, '进行中');
+              request = await reserve();
             case _Action.send:
-              _activeStep = (schedule, request!);
-              dispatched = request.meter;
-              capture = trace?.begin(dispatched, schedule.step);
-              dispatched.clock
-                ..reset()
-                ..start();
-              await api.send(request);
+              // One counter per step prevents a reconnect from starting a
+              // second nested retry loop. Never rerun earlier tool steps.
+              var retries = 0;
+              while (!stopped) {
+                final current = request!;
+                _activeStep = (schedule, current);
+                dispatched = current.meter;
+                capture = trace?.begin(dispatched, schedule.step);
+                dispatched.clock
+                  ..reset()
+                  ..start();
+                if (retries > 0) {
+                  current.stream.onConnected = () =>
+                      onConnection?.call('已重新连接');
+                }
+                try {
+                  await api.send(current);
+                } catch (_) {
+                  if (current.stream.failure is! ConnectionProblem) rethrow;
+                }
+                final failure = current.stream.failure;
+                if (failure is! ConnectionProblem || stopped || test || probe) {
+                  break;
+                }
+                final limit = failure.streaming
+                    ? g.streamMaxRetries
+                    : g.requestMaxRetries;
+                final unsafe =
+                    current.stream.replayUnsafe ||
+                    current.stream.ended ||
+                    current.output.isNotEmpty ||
+                    current.calls.isNotEmpty ||
+                    current.stream.images.isNotEmpty;
+                if (unsafe || retries >= limit) {
+                  current.stream.failure = Problem(
+                    [
+                      failure.message,
+                      if (retries > 0) '已重试 $retries 次',
+                      if (unsafe) '已保留收到的内容，未自动重发',
+                    ].join('，'),
+                    code: failure.code,
+                  );
+                  break;
+                }
+                current.stream.close();
+                _activeStep = null;
+                await _save(dispatched, '失败', reason: failure.code);
+                dispatched = null;
+                await _backoff(failure, ++retries, limit);
+                if (stopped) return;
+                await check(functions: functions);
+                if (stopped) return;
+                request = await reserve();
+                if (stopped) {
+                  try {
+                    await ledger?.discardUnsent(request.meter.id);
+                  } catch (_) {
+                    unsaved = true;
+                  }
+                  return;
+                }
+              }
             case _Action.seal:
               // No adapter events may alter a batch while we await storage.
               _activeStep = null;
@@ -225,6 +317,22 @@ class Agent {
                 onStart: capture?.toolStarted,
                 onComplete: capture?.toolCompleted,
               );
+              // A terminal display batch has no external result to interpret.
+              // Save, validation and all card callbacks have already completed.
+              if (!stopped &&
+                  results.length == calls.length &&
+                  calls.isNotEmpty &&
+                  calls.last.input['final'] == true &&
+                  calls.every((call) => call.name == 'show_result')) {
+                if (request!.output.toString().trim().isEmpty) {
+                  delta(
+                    calls
+                        .map((call) => call.input['title'] as String)
+                        .join('、'),
+                  );
+                }
+                return;
+              }
             case _Action.append:
               api.appendResults(request!, calls, results);
               if (schedule.step == 0 &&

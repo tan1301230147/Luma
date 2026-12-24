@@ -28,7 +28,7 @@ class SkillPython {
     'type': 'function',
     'name': 'skill_python',
     'description':
-        'Run a listed Python skill script offline in isolated CPython. Pass individual CLI arguments and stdin. Only bundled scripts and reference files are readable. No network, pip, or writes.',
+        'Offline Python. One string per CLI argument. Read bundled scripts and references only. No pip or writes.',
     'inputSchema': {
       'type': 'object',
       'properties': {

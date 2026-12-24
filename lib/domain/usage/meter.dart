@@ -12,7 +12,7 @@ class Meter {
   String? responseId, requestId, returnedModel;
 
   NativeUsage? _usage;
-  int? _toolInput, _reasoning;
+  int? _toolInput, _reasoning, _instructionInput, _instructionCache, _toolCache;
   int? get input => count(_usage?.input);
   int? get output => count(_usage?.output);
   int? get cache => count(_usage?.cache);
@@ -59,10 +59,15 @@ class Meter {
 
   void raw(Map u) {
     // Attribution is a subset of the cumulative counters, never a charge.
-    if (u['attribution'] case {
-      'request_fields': {'tools': {'input_tokens': final n}},
-    }) {
-      _toolInput = count(n);
+    if (u['attribution'] case {'request_fields': final Map fields}) {
+      if (fields['tools'] case final Map tools) {
+        _toolInput = count(tools['input_tokens']);
+        _toolCache = count(tools['cached_tokens']);
+      }
+      if (fields['instructions'] case final Map instructions) {
+        _instructionInput = count(instructions['input_tokens']);
+        _instructionCache = count(instructions['cached_tokens']);
+      }
     }
     if (u['output_tokens_details'] case {'reasoning_tokens': final n}) {
       _reasoning = count(n);
@@ -167,6 +172,12 @@ class Meter {
       'effort': test && g.persistent ? null : efforts[g.effort],
       'rateSource': _price.source,
       'rates': _price.rates,
+      if (g.cnyEnabled &&
+          g.cnyExchangeRate != null &&
+          g.paymentMultiplier != null) ...{
+        'cnyExchangeRate': g.cnyExchangeRate,
+        'paymentMultiplier': g.paymentMultiplier,
+      },
       'write': written,
       if (!valid) 'cacheConflict': true,
       'fresh': fresh ?? (cache == null ? null : charges.fresh),
@@ -189,6 +200,18 @@ class Meter {
       'out': output,
       if (_toolInput != null && _toolInput! <= (input ?? -1))
         'toolInput': _toolInput,
+      if (_instructionInput != null && _instructionInput! <= (input ?? -1))
+        'instructionInput': _instructionInput,
+      if (valid &&
+          _toolCache != null &&
+          _toolCache! <= (cache ?? -1) &&
+          _toolCache! <= (_toolInput ?? -1))
+        'toolCache': _toolCache,
+      if (valid &&
+          _instructionCache != null &&
+          _instructionCache! <= (cache ?? -1) &&
+          _instructionCache! <= (_instructionInput ?? -1))
+        'instructionCache': _instructionCache,
       if (_reasoning != null && _reasoning! <= (output ?? -1))
         'reasoningTokens': _reasoning,
       'cache': cache,

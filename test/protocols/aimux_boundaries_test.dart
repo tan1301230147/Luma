@@ -143,26 +143,25 @@ void main() {
       },
     );
 
-    test(
-      'provider HTTP errors never echo a secret or trigger retries',
-      () async {
-        await expectLater(
-          run((response) async {
-            response.statusCode = 429;
-            response.write('{"error":{"message":"synthetic-secret"}}');
-            await response.close();
-          }),
-          throwsA(
-            isA<Problem>().having(
-              (e) => e.message,
-              'message',
-              allOf(contains('429'), isNot(contains('synthetic-secret'))),
-            ),
+    test('exhausted quota never echoes a secret or triggers retries', () async {
+      await expectLater(
+        run((response) async {
+          response.statusCode = 429;
+          response.write(
+            '{"error":{"code":"insufficient_quota","message":"synthetic-secret"}}',
+          );
+          await response.close();
+        }),
+        throwsA(
+          isA<Problem>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('429'), isNot(contains('synthetic-secret'))),
           ),
-        );
-        expect(ledger.rows.single.state, '失败');
-        expect(count, 1);
-      },
-    );
+        ),
+      );
+      expect(ledger.rows.single.state, '失败');
+      expect(count, 1);
+    });
   }, skip: sdk ? false : 'Requires native AIMux libraries (LUMA_TEST_AIMUX=1)');
 }

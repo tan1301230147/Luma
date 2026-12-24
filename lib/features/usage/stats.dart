@@ -522,7 +522,7 @@ class _StatsState extends State<Stats> {
                             style: context.small,
                           ),
                           const SizedBox(height: 10),
-                          CostLines(v.breakdown),
+                          PaymentLines(v),
                         ],
                       ),
                     ),
@@ -553,7 +553,7 @@ Widget _request(BuildContext context, RecordRow r) => Padding(
           );
           if (r.cost == null) return title;
           final amount = Text(
-            '${r.data['billed'] == true ? '' : '≈ '}${money(r.cost!)}',
+            '${r.data['billed'] == true ? '' : '≈ '}${r.paymentCny == null ? money(r.cost!) : yuan(r.paymentCny!)}',
             style: ctx.small.copyWith(
               fontWeight: FontWeight.w600,
               color: ctx.ink,

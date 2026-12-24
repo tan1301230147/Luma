@@ -5,6 +5,38 @@ import 'package:luma_agent/meter.dart';
 Meter _meter() => Meter(const Gateway(), false);
 
 void main() {
+  test('指令与工具归因只展示可对账的新增部分，冲突时不改变账单', () {
+    final row =
+        (_meter()..raw({
+              'input_tokens': 8821,
+              'output_tokens': 260,
+              'input_tokens_details': {
+                'cached_tokens': 3712,
+                'cache_write_tokens': 0,
+              },
+              'attribution': {
+                'request_fields': {
+                  'tools': {'input_tokens': 4624, 'cached_tokens': 3712},
+                  'instructions': {'input_tokens': 4083, 'cached_tokens': 0},
+                },
+              },
+            }))
+            .finish('成功');
+    expect(row.freshParts, (instructions: 4083, tools: 912, other: 114));
+    for (final patch in [
+      {'instructionCache': null},
+      {'toolCache': -1},
+      {'toolCache': 3713},
+      {'instructionInput': 5000},
+      {'cacheConflict': true},
+      {'instructionCache': 1},
+      {'toolCache': 3000},
+    ]) {
+      final restored = RecordRow.restore({...row.data, ...patch})!;
+      expect(restored.freshParts, isNull);
+      expect(restored.total, 9081);
+    }
+  });
   test('归因计数超出总量或缺失时仍保留原账，实报零不丢失', () {
     for (final value in [null, -1, 21, '10', 0]) {
       final meter = _meter()

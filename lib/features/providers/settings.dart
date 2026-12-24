@@ -30,6 +30,35 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
   String? catalogError;
   late String boundKey = widget.value.key.trim();
   late String keyAddress = cleanUrl(widget.value.url);
+  late bool cnyEnabled = widget.value.cnyEnabled;
+  late final cnyRate = TextEditingController(
+    text: widget.value.cnyExchangeRate?.toString() ?? '',
+  );
+  late final multiplier = TextEditingController(
+    text: widget.value.paymentMultiplier?.toString() ?? '',
+  );
+  double? paymentNumber(TextEditingController field) {
+    final value = double.tryParse(field.text.trim());
+    return value != null && value.isFinite && value > 0 ? value : null;
+  }
+
+  late final connectionFields = [
+    for (final (label, value, low, high) in [
+      ('流式空闲超时（秒）', widget.value.streamIdleTimeoutSeconds, 30, 1800),
+      ('连接失败重试（次）', widget.value.requestMaxRetries, 0, 10),
+      ('流式中断重试（次）', widget.value.streamMaxRetries, 0, 10),
+    ])
+      (
+        label: label,
+        controller: TextEditingController(text: '$value'),
+        low: low,
+        high: high,
+        fallback: value,
+      ),
+  ];
+  int connectionValue(int index) =>
+      int.tryParse(connectionFields[index].controller.text, radix: 10) ??
+      connectionFields[index].fallback;
   final manual = TextEditingController();
   bool get manualEntry => first && ids.isEmpty;
   String get model => manualEntry ? manual.text.trim() : selected;
@@ -105,6 +134,9 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
     setState(() {
       changed = true;
       provider = v;
+      cnyEnabled = false;
+      cnyRate.clear();
+      multiplier.clear();
       key.clear();
       boundKey = '';
       manual.clear();
@@ -276,7 +308,15 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     catalog.close();
-    for (final c in [url, nickname, key, manual]) {
+    for (final c in [
+      url,
+      nickname,
+      key,
+      manual,
+      cnyRate,
+      multiplier,
+      for (final field in connectionFields) field.controller,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -324,6 +364,13 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
     }
     return Gateway(
       id: widget.value.id,
+      cnyEnabled: cnyEnabled,
+      cnyExchangeRate: paymentNumber(cnyRate),
+      paymentMultiplier: paymentNumber(multiplier),
+      streamIdleTimeoutSeconds: connectionValue(0),
+      requestMaxRetries: connectionValue(1),
+      streamMaxRetries: connectionValue(2),
+
       protocol: protocol,
       modelOptions: modelOptions,
       favorites: favorites,
@@ -722,6 +769,88 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                           style: context.small,
                         ),
                       ),
+                    const SizedBox(height: 16),
+                    label('实际支付'),
+                    LumaSwitchRow(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('启用人民币换算'),
+                      value: cnyEnabled,
+                      onChanged: busy
+                          ? null
+                          : (value) => setState(() {
+                              changed = true;
+                              cnyEnabled = value;
+                            }),
+                    ),
+                    if (cnyEnabled) ...[
+                      for (final (field, name, hint) in [
+                        (cnyRate, '美元兑人民币汇率', '例如 1'),
+                        (multiplier, '折扣倍率', '例如 0.11，无折扣填 1'),
+                      ]) ...[
+                        const SizedBox(height: 12),
+                        LumaField(
+                          controller: field,
+                          enabled: !busy,
+                          onChanged: (value) => setState(() {
+                            changed = true;
+                            catalogError = null;
+                          }),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          autovalidateMode:
+                              AutovalidateMode.onUserInteractionIfError,
+                          validator: (_) => paymentNumber(field) == null
+                              ? '请输入大于 0 的$name'
+                              : null,
+                          decoration: InputDecoration(
+                            labelText: name,
+                            hintText: hint,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Text(switch ((
+                        paymentNumber(cnyRate),
+                        paymentNumber(multiplier),
+                      )) {
+                        (final rate?, final discount?) =>
+                          '每 1 美元额度实际支付 ${yuan(rate * discount)}',
+                        _ => '人民币费用 = 美元金额 × 汇率 × 折扣倍率',
+                      }, style: context.small),
+                      Text('仅影响新请求，预算仍按美元计算。', style: context.small),
+                    ],
+                    const SizedBox(height: 16),
+                    label('连接与重试'),
+                    for (final field in connectionFields)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: LumaField(
+                          controller: field.controller,
+                          enabled: !busy,
+                          onChanged: markEdited,
+                          keyboardType: TextInputType.number,
+                          autovalidateMode:
+                              AutovalidateMode.onUserInteractionIfError,
+                          validator: (text) {
+                            final value = int.tryParse(text ?? '', radix: 10);
+                            return value != null &&
+                                    value >= field.low &&
+                                    value <= field.high
+                                ? null
+                                : '请输入 ${field.low}～${field.high} 的整数';
+                          },
+                          decoration: InputDecoration(
+                            labelText: field.label,
+                            hintText: '${field.low}～${field.high}',
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '每次收到有效事件后重新计时，范围 30～1800 秒。持续模式保持 24 小时。重试可设 0～10 次，0 表示关闭。已有正文或工具活动时不会自动重发。',
+                      style: context.small,
+                    ),
                     const SizedBox(height: 16),
                     LayoutBuilder(
                       builder: (context, constraints) {

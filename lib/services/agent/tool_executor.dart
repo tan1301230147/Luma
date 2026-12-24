@@ -50,8 +50,7 @@ const _localTime = {
   'type': 'function',
   'name': 'local_time',
   'description':
-      'Get the current device date, time, weekday and UTC offset when needed. '
-      'Reuse a prior result for the same date reference. Refresh for current time or when the date may have changed.',
+      'Device date/time, weekday, UTC offset. Reuse for same date only. Refresh for current time.',
   'inputSchema': {
     'type': 'object',
     'properties': <String, dynamic>{},
@@ -332,7 +331,7 @@ class ToolExecutor {
             results.add(reply);
             summary = reply == '{"skipped":true}' ? '已跳过提问' : '已提交回答';
           case 'show_result':
-            results.add('Card displayed. Summarize the takeaway in text.');
+            results.add('ok');
             summary = call.input['title'];
           case 'local_time':
             final now = DateTime.now();
@@ -356,7 +355,9 @@ class ToolExecutor {
           label: summary ?? label,
           summary: summary,
           sources: sources,
-          card: type == 'show_result' ? call.input : null,
+          card: type == 'show_result'
+              ? ({...call.input}..remove('final'))
+              : null,
         );
       } catch (error) {
         if (!stopped()) {

@@ -4,6 +4,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 
 void main() {
+  test('回答结束时间落盘，续写撤销恢复原时间，旧记录兼容', () {
+    final t = Turn('q', 'm')
+      ..answer = 'a'
+      ..finish(stopped: true);
+    final data = jsonDecode(jsonEncode(t.toJson()));
+    expect(data['versions'][0]['finishedAt'], isA<String>());
+    data['versions'][0]['finishedAt'] = '2026-01-01T01:02:03.000';
+    final next = Turn.from(data)
+      ..beginContinuation()
+      ..answer = 'abc'
+      ..finish();
+    final restored = Turn.from(jsonDecode(jsonEncode(next.toJson())))
+      ..undoContinuation();
+    expect(
+      restored.toJson()['versions'][0]['finishedAt'],
+      '2026-01-01T01:02:03.000',
+    );
+    data['versions'][0].remove('finishedAt');
+    expect(Turn.from(data).answer, 'a');
+  });
   test(
     'Resuming a partial answer from another provider needs confirmation',
     () {

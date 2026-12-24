@@ -27,7 +27,7 @@ class Transport {
   final String token;
   final void Function(String)? note;
   static final HttpClient _pool = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 18)
+    ..connectionTimeout = const Duration(seconds: 30)
     ..idleTimeout = const Duration(seconds: 30);
   _Transfer? _transfer;
   bool closed = false;
@@ -41,6 +41,12 @@ class Transport {
     if (closed) throw const Problem('传输已关闭');
     _transfer?.cancel();
     _transfer = _Transfer(state, test);
+  }
+
+  void cancelStep(StreamState state) {
+    if (_transfer?.state != state) return;
+    _transfer?.cancel();
+    _transfer = null;
   }
 
   String get url => 'http://127.0.0.1:${server.port}/v1';
@@ -102,11 +108,26 @@ class Transport {
       if (!exchange.forward(reply.statusCode)) {
         final raw = await exchange.diagnostic(reply, trace: trace);
         if (!active()) return;
-        final problem = state.failure = httpProblemText(
-          raw,
-          reply.statusCode,
-          gateway,
-        );
+        final cause = httpProblemText(raw, reply.statusCode, gateway);
+        final status = reply.statusCode;
+        final reason = switch (status) {
+          408 => '请求超时',
+          429 => '请求受限',
+          500 => '供应商服务异常',
+          502 => '供应商连接异常',
+          503 => '供应商服务暂时不可用',
+          504 => '供应商响应超时',
+          _ => null,
+        };
+        final problem = state.failure = reason != null && cause.code == 'http'
+            ? ConnectionProblem(
+                'HTTP $status · $reason',
+                code: 'http',
+                retryAfter: retryDelay(
+                  reply.headers['retry-after']?.firstOrNull,
+                ),
+              )
+            : cause;
         res.headers.contentType = ContentType.json;
         res.write(
           jsonEncode({
@@ -115,6 +136,7 @@ class Transport {
         );
         return;
       }
+      state.onConnected?.call();
       res.headers.contentType =
           reply.headers.contentType ?? ContentType('text', 'event-stream');
       res.bufferOutput = false;
@@ -128,19 +150,43 @@ class Transport {
       }
 
       try {
-        await res.addStream(
-          reply.map((chunk) {
-            trace?.receive(chunk);
-            if (chunk.isNotEmpty) observe(chunk);
-            return chunk;
-          }),
-        );
+        final reader = transfer.reader = StreamIterator(reply);
+        while (await reader.moveNext() && active()) {
+          final chunk = reader.current;
+          trace?.receive(chunk);
+          if (chunk.isNotEmpty) observe(chunk);
+          res.add(chunk);
+          await res.flush();
+        }
         trace?.end();
       } finally {
         observe(const []);
       }
+      if (active() && !state.ended) {
+        state.failure ??= const ConnectionProblem(
+          '流式连接已中断',
+          streaming: true,
+          code: 'incomplete',
+        );
+      }
     } catch (error) {
-      if (active()) state.failure ??= error is Problem ? error : incomplete;
+      if (active()) {
+        state.failure ??= switch (error) {
+          Problem() => error,
+          SocketException() || HttpException() => ConnectionProblem(
+            state.meter.status != null
+                ? '流式连接已中断'
+                : error.toString().toLowerCase().contains('timed out')
+                ? '连接供应商超时'
+                : error.toString().contains('Failed host lookup')
+                ? '无法解析供应商地址'
+                : '无法连接到供应商服务器',
+            streaming: state.meter.status != null,
+          ),
+          HandshakeException() => const Problem('安全连接失败，请检查供应商地址和证书'),
+          _ => incomplete,
+        };
+      }
       transfer.request?.abort();
       try {
         res.statusCode = 502;
@@ -149,8 +195,9 @@ class Transport {
       try {
         await res.close();
       } catch (_) {}
-      transfer.exchange.close();
       if (_transfer == transfer) _transfer = null;
+      transfer.exchange.close();
+      await transfer.reader?.cancel();
     }
   }
 
@@ -170,8 +217,10 @@ class _Transfer {
   final bool test;
   final exchange = NativeExchange();
   HttpClientRequest? request;
+  StreamIterator<List<int>>? reader;
   _Transfer(this.state, this.test);
   void cancel() {
+    unawaited(reader?.cancel());
     request?.abort();
     exchange.close();
   }
@@ -201,6 +250,7 @@ void _observe(String data, StreamState state, ProviderReplay replay) {
     return;
   }
   if (value is! Json) return;
+  state.received(value);
   switch (state.meter.g.protocol) {
     case 'gemini':
       observeGeminiEvent(value, state);

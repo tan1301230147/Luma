@@ -12,6 +12,30 @@ class Problem implements Exception {
   String toString() => message;
 }
 
+class ConnectionProblem extends Problem {
+  final bool streaming;
+  final int? retryAfter;
+  const ConnectionProblem(
+    super.message, {
+    this.streaming = false,
+    this.retryAfter,
+    super.code = 'connection',
+  });
+}
+
+int? retryDelay(String? header) {
+  if (header == null) return null;
+  final seconds = int.tryParse(header);
+  if (seconds != null) return seconds >= 0 ? seconds : null;
+  try {
+    return (HttpDate.parse(header).difference(DateTime.now()).inMilliseconds /
+            1000)
+        .ceil();
+  } on Exception {
+    return null;
+  }
+}
+
 String describe(Object error) {
   if (error is BudgetExceeded) return error.message;
   if (error is Problem) return error.message;
@@ -49,6 +73,20 @@ Problem providerProblem(Object? error, {int? status}) {
   final prefix = status == null ? '' : 'HTTP $status · ';
   final details = error is Map ? error : const {};
   final code = details['code'] ?? details['type'];
+  if (status == 429 &&
+      (const {
+            'insufficient_quota',
+            'billing_hard_limit_reached',
+            'quota_exceeded',
+            'insufficient_balance',
+            'credit_balance_too_low',
+          }.contains(code) ||
+          RegExp(
+            r'insufficient.quota|exceeded your current quota|insufficient.balance|credit balance|余额不足|额度耗尽',
+            caseSensitive: false,
+          ).hasMatch('${details['message'] ?? error}'))) {
+    return Problem('$prefix供应商账户额度不足', code: 'quota');
+  }
   if (status == 413 ||
       code == 'image_too_large' ||
       code == 'request_too_large') {
