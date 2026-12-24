@@ -2,8 +2,13 @@
 
 ## 未发布
 
+## v0.3.0+118
+
 - GitHub 发布页标题统一使用 Luma 版本号 · Build 构建号。
 - 新增 iPhone 和 iPad 未签名 IPA 及 Sideloadly 安装指南，Linux 保留 x64 的 AppImage、DEB 和 RPM，停止发布 Linux ARM64 包。
+- 使用 Intel Mac 交叉构建 iPhone 包，验证配置导入和真机包元数据
+- 排除 Flutter 框架签名残留并逐一核对可执行文件
+- 确保 IPA 内 Flutter 框架有执行权限并兼容 iPhoneOS 最低版本标记
 
 ## v0.2.3+113
 
