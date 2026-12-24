@@ -457,15 +457,12 @@ Future<T?> panel<T>(
   double maxHeightFactor = .78,
   bool fitContent = false,
 }) {
-  // Prism detents set a fixed height. Content-sized sheets need a loose cap.
-  if (!fitContent &&
-      context.getInheritedWidgetOfExactType<prism.ViewScope>() != null) {
+  // On mobile Prism also uses the first detent as a minimum height.
+  final scope = context.getInheritedWidgetOfExactType<prism.ViewScope>();
+  if (!fitContent && scope != null && !scope.isMobile) {
     return prism.showFormSheet<T>(
       context: context,
-      props: prism.SheetProps(
-        backgroundColor: context.card,
-        detents: [maxHeightFactor],
-      ),
+      props: prism.SheetProps(backgroundColor: context.card),
       builder: (ctx) => Material(
         type: MaterialType.transparency,
         child: SafeArea(
@@ -502,8 +499,58 @@ Future<T?> snapPanel<T>(
   BuildContext context,
   Widget Function(ScrollController?) builder,
 ) {
-  if (context.getInheritedWidgetOfExactType<prism.ViewScope>() == null) {
+  final scope = context.getInheritedWidgetOfExactType<prism.ViewScope>();
+  if (scope == null) {
     return panel<T>(context, builder(null));
+  }
+  if (scope.isMobile) {
+    // Keep the drag stops as height limits. Only paint the shrink-wrapped
+    // list, leaving the space above a short list tappable like the scrim.
+    const initial = 9 / 16;
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      enableDrag: false,
+      showDragHandle: false,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: MediaQuery.removeViewInsets(
+          context: ctx,
+          removeBottom: true,
+          child: DraggableScrollableSheet(
+            expand: false,
+            minChildSize: 0,
+            initialChildSize: initial,
+            maxChildSize: .9,
+            snap: true,
+            snapSizes: const [initial],
+            builder: (ctx, controller) => Stack(
+              alignment: Alignment.bottomCenter,
+              children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
+                    onTap: () => Navigator.pop(ctx),
+                  ),
+                ),
+                Material(
+                  color: ctx.card,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(30),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: builder(controller),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
   return prism.showSnapSheet<T>(
     context,
