@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../style.dart';
 import 'assistant_store.dart';
@@ -72,9 +73,7 @@ class AssistantTile extends StatelessWidget {
       selected: selected,
 
       leading: Icon(
-        selected
-            ? Icons.check_circle_outline_rounded
-            : Icons.person_outline_rounded,
+        selected ? LumaIcons.success : LumaIcons.profile,
         size: 20,
         color: selected ? context.accent : context.secondary,
         semanticLabel: selected ? (trailing == null ? '当前助手' : '默认助手') : null,

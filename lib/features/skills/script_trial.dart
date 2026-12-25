@@ -67,7 +67,7 @@ class _TrialState extends State<_ScriptTrial> {
     const SizedBox(height: 12),
     prism.FilledButton.icon(
       onPressed: running ? null : run,
-      icon: const Icon(Icons.play_arrow_rounded),
+      icon: const Icon(LumaIcons.play),
       label: Text(running ? '运行中…' : '本地试运行'),
     ),
     if (result != null) ...[

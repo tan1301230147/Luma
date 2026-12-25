@@ -1,3 +1,4 @@
+import '../support/rollout_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -169,9 +170,7 @@ void main() {
         )
         .timeout(const Duration(seconds: 10));
     expect(count, 1);
-    final turn = Thread.from(
-      jsonDecode(jsonEncode(c.current!.toJson())),
-    ).turns.single;
+    final turn = restartSession(c.current!).turns.single;
     expect(turn.status.name, 'success');
     expect(turn.tools.single['card'], card);
     expect(turn.answer, isNotEmpty);
@@ -253,7 +252,7 @@ void main() {
       ['清单'],
     );
     expect(requests[2]['input'].last['call_id'], 'call_card');
-    final restored = Thread.from(jsonDecode(jsonEncode(thread.toJson())));
+    final restored = restartSession(thread);
     final events = restored.turns.single.tools;
     expect(events.first['status'], 'completed');
     expect(events.first['durationMs'], isA<int>());

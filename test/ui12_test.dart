@@ -54,13 +54,13 @@ void main() {
       });
     final row = m.finish('成功');
     expect(row.data['fresh'], 19698);
-    expect(usd(row.cost), '\$0.3938');
+    expect(usd(row.cost), '\$0.3938108');
     final b = row.breakdown;
     expect([b.input, b.cache, b.output, b.total].map(usd).toList(), [
-      '\$0.1576',
-      '\$0.0797',
-      '\$0.1566',
-      '\$0.3938',
+      '\$0.157584',
+      '\$0.0796668',
+      '\$0.15656',
+      '\$0.3938108',
     ]);
     expect(
       Prices.normalize('https://example.org/github'),

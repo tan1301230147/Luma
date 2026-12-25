@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../services/skills/skill_store.dart';
 import '../../style.dart';
@@ -88,7 +89,7 @@ class _AssistantPageState extends State<AssistantPage> {
             if (store.migrationChanges.isNotEmpty)
               IconButton(
                 tooltip: '迁移详情',
-                icon: const Icon(Icons.info_outline_rounded),
+                icon: const Icon(LumaIcons.info),
                 onPressed: () => Navigator.push<void>(
                   context,
                   MaterialPageRoute(
@@ -105,7 +106,7 @@ class _AssistantPageState extends State<AssistantPage> {
             IconButton(
               tooltip: '新建助手',
               onPressed: busy || !ready ? null : () => edit(),
-              icon: const Icon(Icons.add_rounded),
+              icon: const Icon(LumaIcons.add),
             ),
           ],
         ),
@@ -128,7 +129,7 @@ class _AssistantPageState extends State<AssistantPage> {
                               ? '原文件已保留，检查存储空间后点此重试'
                               : '检查本机配置后点此重试',
                         ),
-                        trailing: const Icon(Icons.refresh_rounded),
+                        trailing: const Icon(LumaIcons.refresh),
                         onTap: busy ? null : retry,
                       ),
                     ])
@@ -146,7 +147,7 @@ class _AssistantPageState extends State<AssistantPage> {
                             tooltip: '编辑助手 ${p.name}',
                             onPressed: busy ? null : () => edit(p),
                             icon: Icon(
-                              Icons.edit_outlined,
+                              LumaIcons.edit,
                               color: context.secondary,
                               size: 20,
                             ),

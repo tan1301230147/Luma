@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'luma_icons.dart';
 import 'style.dart';
 
 class ThemePage extends StatefulWidget {
@@ -127,7 +128,7 @@ class _ThemeState extends State<ThemePage> {
                             Align(
                               alignment: Alignment.bottomRight,
                               child: Icon(
-                                Icons.check_circle_rounded,
+                                LumaIcons.success,
                                 color: context.accent,
                                 size: 20,
                               ),
@@ -159,7 +160,7 @@ class _ThemeState extends State<ThemePage> {
           IconButton(
             tooltip: '恢复默认外观',
             onPressed: () => update(reset: true),
-            icon: const Icon(Icons.restart_alt_rounded),
+            icon: const Icon(LumaIcons.reset),
           ),
         ],
       ),
@@ -215,7 +216,7 @@ class _ThemeState extends State<ThemePage> {
                                 radius: 15,
                                 backgroundColor: context.accent,
                                 child: Icon(
-                                  Icons.arrow_upward_rounded,
+                                  LumaIcons.arrowUp,
                                   size: 20,
                                   color: Theme.of(
                                     context,
@@ -266,7 +267,7 @@ class _ThemeState extends State<ThemePage> {
                                 ),
                                 child: index == l.tone
                                     ? Icon(
-                                        Icons.check_rounded,
+                                        LumaIcons.done,
                                         size: 20,
                                         color: Theme.of(
                                           context,

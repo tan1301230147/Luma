@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../services/attachments/attachments.dart';
 import '../../style.dart';
@@ -20,12 +21,9 @@ String _size(dynamic value) {
 String _name(Json item) => item['name'] is String ? item['name'] : '未知附件';
 
 IconData _icon(Json item) => switch (item['kind']) {
-  'image' => Icons.image_outlined,
-  'text' => Icons.subject_rounded,
-  _ =>
-    item['mimeType'] == 'application/pdf'
-        ? Icons.picture_as_pdf_outlined
-        : Icons.description_outlined,
+  'image' => LumaIcons.image,
+  'text' => LumaIcons.summary,
+  _ => item['mimeType'] == 'application/pdf' ? LumaIcons.pdf : LumaIcons.file,
 };
 
 class AttachmentStrip extends StatelessWidget {
@@ -160,7 +158,7 @@ class _Tile extends StatelessWidget {
                 tooltip: '移除附件 $name',
                 onPressed: () => remove!(item),
                 style: IconButton.styleFrom(minimumSize: const Size.square(48)),
-                icon: const Icon(Icons.close_rounded, size: 20),
+                icon: const Icon(LumaIcons.close, size: 20),
               ),
           ],
         ),
@@ -188,9 +186,7 @@ class _ThumbnailState extends State<_Thumbnail> {
     builder: (ctx, snapshot) {
       if (!snapshot.hasData) {
         return Icon(
-          snapshot.hasError
-              ? Icons.broken_image_outlined
-              : Icons.image_outlined,
+          snapshot.hasError ? LumaIcons.brokenImage : LumaIcons.image,
           color: ctx.secondary,
         );
       }
@@ -204,7 +200,7 @@ class _ThumbnailState extends State<_Thumbnail> {
             policy: ResizeImagePolicy.fit,
           ),
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
+          errorBuilder: (_, _, _) => const Icon(LumaIcons.brokenImage),
         ),
       );
     },
@@ -342,7 +338,7 @@ class _PreviewState extends State<_Preview> {
                       const SizedBox(height: 16),
                       prism.FilledButton.icon(
                         onPressed: saving ? null : _save,
-                        icon: const Icon(Icons.save_alt_rounded),
+                        icon: const Icon(LumaIcons.download),
                         label: const Text('另存附件'),
                       ),
                     ],

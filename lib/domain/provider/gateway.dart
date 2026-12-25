@@ -321,10 +321,47 @@ class Gateway {
   }
 }
 
+typedef ModelBinding = ({String providerId, String model});
+
+ModelBinding? _titleBinding(dynamic raw) {
+  if (raw == null) return null;
+  if (raw is! Json || raw.keys.any((key) => key != 'titleGeneration')) {
+    throw const FormatException('functionModels 需要功能模型对象');
+  }
+  final value = raw['titleGeneration'];
+  if (value == null) return null;
+  if (value case {
+    'providerId': final String id,
+    'model': final String model,
+  } when value.length == 2 && id.isNotEmpty && model.isNotEmpty) {
+    return (providerId: id, model: model);
+  }
+  throw const FormatException('functionModels.titleGeneration 需要供应商 ID 和模型');
+}
+
 class Book {
   final List<Gateway> items;
   final int index;
-  Book(List<Gateway> items, [this.index = 0]) : items = _distinct(items);
+  final ModelBinding? titleGeneration;
+  Book(List<Gateway> items, [this.index = 0, ModelBinding? title])
+    : items = _distinct(items),
+      titleGeneration =
+          title != null &&
+              items.any(
+                (g) => g.id == title.providerId && g.ids.contains(title.model),
+              )
+          ? title
+          : null;
+
+  Book withTitleModel(ModelBinding? title) => Book(items, index, title);
+  Gateway? get titleGateway {
+    final target = titleGeneration;
+    if (target == null) return null;
+    return items
+        .firstWhere((g) => g.id == target.providerId)
+        .choose(target.model);
+  }
+
   static List<Gateway> _distinct(List<Gateway> entries) {
     final seen = <String>{};
     return [
@@ -350,9 +387,11 @@ class Book {
   /// Keep identity on a no-op so configuration editors can verify commits.
   Book withoutLegacyPrompts() => items.every((g) => g.prompt.isEmpty)
       ? this
-      : Book([
-          for (final g in items) g.prompt.isEmpty ? g : g.withPrompt(''),
-        ], index);
+      : Book(
+          [for (final g in items) g.prompt.isEmpty ? g : g.withPrompt('')],
+          index,
+          titleGeneration,
+        );
 
   factory Book.read(Json? raw) {
     if (raw == null) return Book([const Gateway()]);
@@ -362,11 +401,19 @@ class Book {
           .map((v) => Gateway.from(_trimIds(v, 'items')))
           .toList(),
       raw['index'] ?? 0,
+      _titleBinding(raw['functionModels']),
     );
   }
   Json toJson() => {
     'items': items.map((v) => v.toJson()).toList(),
     'index': index,
+    if (titleGeneration case final title?)
+      'functionModels': {
+        'titleGeneration': {
+          'providerId': title.providerId,
+          'model': title.model,
+        },
+      },
   };
   Book put(int i, Gateway g) {
     final copy = [...items];
@@ -375,7 +422,7 @@ class Book {
     } else {
       copy[i] = g;
     }
-    return Book(copy, i);
+    return Book(copy, i, titleGeneration);
   }
 
   Book remove(int i) => Book(
@@ -385,5 +432,6 @@ class Book {
         : index > i
         ? index - 1
         : index,
+    titleGeneration,
   );
 }

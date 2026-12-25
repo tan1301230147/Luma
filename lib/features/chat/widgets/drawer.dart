@@ -68,9 +68,9 @@ extension _Drawer on _ChatPageState {
                   ),
                 ),
                 LumaRow(
-                  leading: const Icon(Icons.history_rounded),
+                  leading: const Icon(LumaIcons.history),
                   title: const Text('聊天历史'),
-                  trailing: const Icon(Icons.search_rounded),
+                  trailing: const Icon(LumaIcons.search),
                   onTap: () {
                     closeMenu();
                     history();
@@ -78,7 +78,7 @@ extension _Drawer on _ChatPageState {
                 ),
                 Divider(color: context.line),
                 LumaRow(
-                  leading: const ActionIcon(ActionGlyph.compose, size: 23),
+                  leading: const Icon(LumaIcons.compose, size: 23),
                   title: const Text('新对话'),
                   onTap: () {
                     closeMenu();
@@ -86,7 +86,7 @@ extension _Drawer on _ChatPageState {
                   },
                 ),
                 LumaRow(
-                  leading: const Icon(Icons.timer_outlined),
+                  leading: const Icon(LumaIcons.timer),
                   title: const Text('临时对话'),
                   onTap: () {
                     closeMenu();
@@ -123,7 +123,7 @@ extension _Drawer on _ChatPageState {
             child: Column(
               children: [
                 LumaRow(
-                  leading: const Icon(Icons.bar_chart_rounded),
+                  leading: const Icon(LumaIcons.usage),
                   title: const Text('用量统计'),
                   onTap: () {
                     closeMenu();
@@ -131,9 +131,9 @@ extension _Drawer on _ChatPageState {
                   },
                 ),
                 LumaRow(
-                  leading: const Icon(Icons.settings_outlined),
+                  leading: const Icon(LumaIcons.settings),
                   title: const Text('设置'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                  trailing: const Icon(LumaIcons.next),
                   onTap: () {
                     closeMenu();
                     preferences();

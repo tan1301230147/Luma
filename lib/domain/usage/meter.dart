@@ -21,6 +21,7 @@ class Meter {
   int? get total => count(_usage?.total);
   bool get observed => _usage?.observed == 1;
 
+  final AskPurpose? askPurpose;
   final String? sessionId, turnId, attemptId;
   final String id = _nextId();
   static int _last = 0;
@@ -30,7 +31,14 @@ class Meter {
     return _last.toString();
   }
 
-  Meter(this.g, this.test, {this.sessionId, this.turnId, this.attemptId});
+  Meter(
+    this.g,
+    this.test, {
+    this.sessionId,
+    this.turnId,
+    this.attemptId,
+    this.askPurpose,
+  });
   double? billed;
   int? count(dynamic n) => n is int && n >= 0 ? n : null;
   bool _cacheConflict = false;
@@ -204,6 +212,10 @@ class Meter {
       'model': g.model,
       'time': started.millisecondsSinceEpoch,
       'test': test,
+      if (askPurpose case final purpose?) ...{
+        'mode': 'ask',
+        'purpose': purpose.wire,
+      },
       'state': state,
       'first': first,
       'ms': clock.elapsedMilliseconds,

@@ -98,7 +98,7 @@ class _DelayedStorage extends Memory {
   @override
   Future<void> save(String key, Object data) async {
     if (key == 'gateway') await pendingBook?.future;
-    if (key == 'history' &&
+    if (key == 'rollouts' &&
         data is List &&
         data.isEmpty &&
         !deleting.isCompleted) {
@@ -160,12 +160,10 @@ class _Chat {
     bool more = false,
     bool allow = true,
     Future<bool>? decision,
-    Gateway? target,
   }) => controller.submit(
     text: text,
     retry: retry,
     more: more,
-    override: target,
     approve: (_) async => false,
     confirmTransfer: (url) {
       confirmations.add(url);
@@ -296,7 +294,7 @@ void main() {
       await c.applyBook(Book([_a, _b], 1), preserveThread: true);
       c.updateDraft('第二问');
       await c.save(chat.thread);
-      final snapshot = jsonEncode(chat.storage.values['history']);
+      final snapshot = jsonEncode(chat.storage.values['rollouts']);
       await chat.send('第二问', allow: false);
       expect(chat.confirmations, [_b.url]);
       expect(chat.submitted, 1);
@@ -304,7 +302,7 @@ void main() {
       expect(chat.ledger.rows, hasLength(1));
       expect(chat.thread.draft, '第二问');
       expect(chat.thread.turns, hasLength(1));
-      expect(jsonEncode(chat.storage.values['history']), snapshot);
+      expect(jsonEncode(chat.storage.values['rollouts']), snapshot);
 
       await chat.send('第二问');
       await chat.send('第三问');
@@ -328,12 +326,8 @@ void main() {
       await chat.send('历史问题');
       final previous = chat.thread;
       final decision = Completer<bool>();
-      final pending = chat.send(
-        '历史问题',
-        retry: true,
-        target: _b,
-        decision: decision.future,
-      );
+      await chat.controller.applyBook(Book([_a, _b], 1), preserveThread: true);
+      final pending = chat.send('历史问题', retry: true, decision: decision.future);
       expect(chat.confirmations, [_b.url]);
       chat.controller.newChat();
       chat.controller.updateDraft('另一条草稿');
@@ -355,7 +349,9 @@ void main() {
       chat.controller.updateDraft('下一轮草稿');
       chat.answer = '未完成片段';
       chat.fail = true;
-      await chat.send('下一轮草稿', retry: true, target: _b);
+      await chat.controller.applyBook(Book([_a, _b], 1), preserveThread: true);
+      await chat.send('下一轮草稿', retry: true);
+      await chat.controller.applyBook(Book([_a, _b]), preserveThread: true);
       final turn = chat.thread.turns.single;
       expect(chat.requests.last.contents, ['第一次']);
       expect(chat.confirmations, [_b.url]);
@@ -741,7 +737,7 @@ void main() {
         provider: _a.name,
         status: AnswerStatus.streaming,
       )..answer = '旧前文';
-      await chat.storage.save('history', [Thread(_a.url)..turns.add(old)]);
+      await chat.storage.seedThreads([Thread(_a.url)..turns.add(old)]);
       final c = chat.controller;
       await c.load();
       c.open(c.all.single);
@@ -768,7 +764,9 @@ void main() {
       final turn = await chat.truncate('甲前文');
       final id = turn.current.id;
       chat.answer = '乙完整';
-      await chat.send('', retry: true, target: _b);
+      await chat.controller.applyBook(Book([_a, _b], 1), preserveThread: true);
+      await chat.send('', retry: true);
+      await chat.controller.applyBook(Book([_a, _b]), preserveThread: true);
       final other = turn.current;
       expect(other.providerId, _b.id);
       expect(other.protocol, _b.protocol);
@@ -904,6 +902,11 @@ void main() {
       expect(payload, isNot(contains('失败问题')));
       expect(payload, isNot(contains('另一条草稿')));
       expect(messages.last['content'], endsWith('新问题'));
+      final stored = (await c.store.load()).singleWhere(
+        (v) => v.id == chat.thread.id,
+      );
+      expect(stored.turns.last.current.compacted, contains('早先的问题'));
+      expect(stored.turns.last.current.compacted, isNot(contains('失败片段')));
       expect(
         estimateMessageTokens(messages) +
             estimateTokens(chat.requests.last.gateway.instructions) +
@@ -922,7 +925,7 @@ void main() {
       expect(chat.requests, isEmpty);
       expect(chat.controller.all, isEmpty);
       expect(chat.controller.current, isNull);
-      expect(chat.storage.values['history'], isNull);
+      expect(chat.storage.values['rollouts'], isNull);
     },
   );
 
@@ -994,7 +997,8 @@ void main() {
       final c = chat.controller;
       final thread = chat.thread;
       final decision = Completer<bool>();
-      final pending = chat.send('第二问', target: _b, decision: decision.future);
+      await c.applyBook(Book([_a, _b], 1), preserveThread: true);
+      final pending = chat.send('第二问', decision: decision.future);
       c.newChat();
       c.open(thread);
       c.updateDraft('保留新草稿');
@@ -1020,7 +1024,7 @@ void main() {
       expect(chat.state.thread, isNull);
       expect(c.all, isEmpty);
       expect(await c.store.load(), isEmpty);
-      expect(chat.storage.values['history'], isEmpty);
+      expect(chat.storage.values['rollouts'], isEmpty);
       expect(chat.ledger.rows, isEmpty);
     },
   );

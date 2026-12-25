@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../../luma_icons.dart';
 import '../../../services/agent/interactive_tools.dart';
 import '../../../style.dart';
 
@@ -78,11 +79,11 @@ class _QuestionPanelState extends State<QuestionPanel> {
                       Icon(
                         q.multiple
                             ? selected.contains(index)
-                                  ? Icons.check_box_rounded
-                                  : Icons.check_box_outline_blank_rounded
+                                  ? LumaIcons.checked
+                                  : LumaIcons.unchecked
                             : selected.contains(index)
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_unchecked,
+                            ? LumaIcons.selected
+                            : LumaIcons.unselected,
                         size: 20,
                         color: selected.contains(index)
                             ? context.accent
@@ -147,7 +148,7 @@ class _QuestionPanelState extends State<QuestionPanel> {
         children: [
           Row(
             children: [
-              Icon(Icons.forum_outlined, color: context.accent, size: 20),
+              Icon(LumaIcons.messages, color: context.accent, size: 20),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -158,7 +159,7 @@ class _QuestionPanelState extends State<QuestionPanel> {
               IconButton(
                 tooltip: '停止生成',
                 onPressed: widget.onStop,
-                icon: const Icon(Icons.stop_circle_outlined),
+                icon: const Icon(LumaIcons.stop),
               ),
             ],
           ),

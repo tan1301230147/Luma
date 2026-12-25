@@ -64,7 +64,9 @@ void main() {
       await w.tap(input);
       await w.pump();
       expect(copied, ['测试']);
-      await w.pumpWidget(screen(Exchange(turn, false, null)));
+      await w.pumpWidget(
+        screen(Exchange(turn, false, null, onBranch: () {}, onShare: () {})),
+      );
       final more = w.getCenter(find.byTooltip('更多操作'));
       final stamp = w.getCenter(find.text('09:06'));
       expect(stamp.dx, greaterThan(more.dx));
@@ -428,19 +430,6 @@ void main() {
     expect(find.text('https://example.org/news?q=1'), findsOneWidget);
   });
 
-  testWidgets('从更多操作直接查看较早的回答版本', (tester) async {
-    final turn = makeTurn();
-    turn.regenerate('第三个模型', endpoint: 'https://example.org');
-    turn
-      ..answer = '另一回答'
-      ..finish();
-    await tester.pumpWidget(screen(Exchange(turn, false, null)));
-    await tap(tester, find.byTooltip('更多操作'));
-    await tap(tester, find.text('查看其他版本'));
-    await tap(tester, find.textContaining('首个模型'));
-    expect(find.text('原始回答'), findsOneWidget);
-  });
-
   testWidgets('重新生成出错后保留原回答，并允许主动查看中断版本', (tester) async {
     final turn = makeTurn();
     turn.regenerate('第三个模型', endpoint: 'https://example.org');
@@ -500,43 +489,6 @@ void main() {
     expect(find.text('部分回复续写'), findsOneWidget);
     expect(find.text('继续生成'), findsOneWidget);
     expect(find.text('第 1 版已停止，查看详情'), findsNothing);
-  });
-
-  testWidgets('撤销本次续写需确认，取消保留正文，确认后可重新续写', (tester) async {
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final turn = Turn('测试', '模型')
-      ..answer = '原文'
-      ..finish(stopped: true)
-      ..beginContinuation()
-      ..answer += '续写'
-      ..finish();
-    Widget message() => screen(
-      Exchange(
-        turn,
-        false,
-        null,
-        onContinue: () {},
-        onUndoContinuation: turn.undoContinuation,
-      ),
-    );
-    await tester.pumpWidget(message());
-    await tap(tester, find.byTooltip('更多操作'));
-    expect(find.text('撤销本次续写'), findsOneWidget);
-    await tap(tester, find.text('撤销本次续写'));
-    expect(find.textContaining('用量和费用不变'), findsOneWidget);
-    await tap(tester, find.text('取消'));
-    expect(turn.answer, '原文续写');
-    tester.useViewport(Viewports.desktop);
-    await tester.pumpAndSettle();
-    await tap(tester, find.byTooltip('更多操作'));
-    await tap(tester, find.text('撤销本次续写'));
-    await tap(tester, find.text('撤销'));
-    await tester.pumpWidget(message());
-    expect(find.text('原文'), findsOneWidget);
-    expect(find.text('继续生成'), findsOneWidget);
-    await tap(tester, find.byTooltip('更多操作'));
-    expect(find.text('撤销本次续写'), findsNothing);
   });
 
   testWidgets('选择上一版切换本轮回答，比较界面保留两个版本', (tester) async {
@@ -816,7 +768,7 @@ void main() {
     }
   });
 
-  testWidgets('生成期间允许复制旧版本，版本、书签和继续生成均不可变更', (tester) async {
+  testWidgets('生成期间允许复制旧版本，版本和继续生成均不可变更', (tester) async {
     final turn = makeTurn()
       ..finish(error: '中断')
       ..beginContinuation()
@@ -840,24 +792,18 @@ void main() {
           () => actions++,
           busy: true,
           onContinue: () => actions++,
-          onUndoContinuation: () => actions++,
-          onBookmark: () => actions++,
           onChanged: () => actions++,
           onBranch: () => actions++,
         ),
       ),
     );
     await tap(tester, find.byTooltip('上一版'));
-    await tap(tester, find.byTooltip('添加书签'));
     await tap(tester, find.text('继续生成'));
-    await tap(tester, find.byTooltip('重试'));
     await tap(tester, find.byTooltip('复制回复'));
     expect(actions, 0);
     expect(copied, turn.answer);
     expect(turn.versionIndex, 1);
-    await tap(tester, find.byTooltip('更多操作'));
-    expect(find.text('从此处分支'), findsNothing);
-    expect(find.text('撤销本次续写'), findsNothing);
+    expect(find.byTooltip('更多操作'), findsNothing);
   });
 
   for (final (size, dark, scale) in [

@@ -178,10 +178,11 @@ extension RequestOptions on Gateway {
   bool get localTools => uses('function');
 
   /// Applied once to both AIMux and direct SSE payloads. Preserve SDK functions.
-  void applyOptions(Json body, {required bool test}) {
+  void applyOptions(Json body, {required bool test, bool ask = false}) {
     final level = effort;
     if (responses) {
       body['store'] = false;
+      if (ask) body['instructions'] = instructions;
       // A reused SDK body must not carry chat-only options into a probe.
       for (final (field, key) in [
         ('reasoning', 'summary'),
@@ -228,10 +229,10 @@ extension RequestOptions on Gateway {
         body['reasoning_effort'] = level;
       }
     }
-    if (!test && !_probe && active.supportsVerbosity) {
+    if (!test && !_probe && !ask && active.supportsVerbosity) {
       body['text'] = {...?body['text'] as Map?, 'verbosity': 'high'};
     }
-    if (!test && !_probe && active.supportsSummary && level != 'none') {
+    if (!test && !_probe && !ask && active.supportsSummary && level != 'none') {
       body['reasoning'] = {
         ...?body['reasoning'] as Map?,
         'summary': 'detailed',
@@ -243,7 +244,7 @@ extension RequestOptions on Gateway {
         ? 'max_completion_tokens'
         : 'max_tokens';
     body[capKey] = outputBudget;
-    if (test) {
+    if (test || ask) {
       body.remove('tools');
       return;
     }

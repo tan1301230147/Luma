@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
+import 'package:luma_agent/infrastructure/storage/conversation_store.dart';
 import 'package:luma_agent/file_vault.dart';
 import 'protocols/synthetic_api.dart';
 import 'package:luma_agent/agent.dart';
@@ -21,10 +22,7 @@ void main() {
     await data.create(recursive: true);
     final original = FileVault(data);
     await original.read('gateway');
-    await original.save('conversation-index', {
-      'version': 2,
-      'items': ['saved'],
-    });
+    await ConversationStore(original).save([Thread('a')..draft = 'saved']);
     for (final version in ['2.1.0+109', '2.1.1+110']) {
       final app = File('${repo.path}/dist/Luma-Windows-x64-$version/Luma.exe');
       await app.create(recursive: true);
@@ -34,10 +32,7 @@ void main() {
         await FileSystemEntity.identical(data.path, vault.root.path),
         isTrue,
       );
-      expect(
-        await vault.read('conversation-index'),
-        await original.read('conversation-index'),
-      );
+      expect((await ConversationStore(vault).load()).single.draft, 'saved');
       expect(await vault.read('gateway'), await original.read('gateway'));
     }
   });

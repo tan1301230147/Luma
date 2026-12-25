@@ -1,14 +1,15 @@
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'luma_icons.dart';
 import 'style.dart';
 
 const _repo = 'https://github.com/tan1301230147/Luma';
 
 enum ProjectLink {
-  repository('GitHub 项目', _repo, Icons.code_rounded),
-  issues('反馈问题 · Issues', '$_repo/issues', Icons.chat_bubble_outline_rounded),
-  latest('最新版本', '$_repo/releases/latest', Icons.download_rounded);
+  repository('GitHub 项目', _repo, LumaIcons.code),
+  issues('反馈问题 · Issues', '$_repo/issues', LumaIcons.chat),
+  latest('最新版本', '$_repo/releases/latest', LumaIcons.download);
 
   final String label, url;
   final IconData icon;

@@ -99,13 +99,13 @@ class CostBudget {
     final (label, limit, spent) = switch (decision.status) {
       1 || 2 => ('本轮', turn!, turnSpent),
       3 || 4 => ('本次会话', session!, sessionSpent),
-      _ => throw const BudgetExceeded('无法核对预估费用，已暂停调用。请检查输入长度、单价和费用预算。'),
+      _ => throw const BudgetExceeded('无法核对请求预算，已暂停调用。请检查输入长度、单价和费用预算。'),
     };
     if (decision.status == 1 || decision.status == 3) {
       throw BudgetExceeded('$label有未计价请求，已暂停调用。请检查用量统计或调整费用预算。');
     }
     throw BudgetExceeded(
-      '$label预算不足（上限 ${money(limit)}，已用 ${money(spent)}，本次预估 ${money(decision.forecast)}）。请降低输出上限或调整费用预算。',
+      '$label预算不足（上限 ${money(limit)}，已用 ${money(spent)}，本次预留 ${money(decision.forecast)}）。请降低输出上限或调整费用预算。',
     );
   }
 }

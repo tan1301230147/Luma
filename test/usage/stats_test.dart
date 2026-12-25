@@ -34,7 +34,7 @@ void main() {
       request(now, {'id': '2', 'cost': 0.058}),
     ]);
     expect(find.text('已换算成本'), findsOneWidget);
-    expect(find.text('≈ ¥0.0005012568'), findsWidgets);
+    expect(find.text('¥0.0005012568'), findsWidgets);
     expect(find.textContaining('另有 1 笔请求未换算'), findsOneWidget);
     expect(find.textContaining(' · \$0.0580'), findsNothing);
   });

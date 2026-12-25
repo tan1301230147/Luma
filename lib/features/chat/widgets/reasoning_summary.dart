@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../luma_icons.dart';
 import '../../../style.dart';
 
 class ReasoningSummaryView extends StatefulWidget {
@@ -41,12 +42,7 @@ class _ReasoningSummaryViewState extends State<ReasoningSummaryView> {
               spacing: 4,
               children: [
                 const Flexible(child: Text('推理摘要')),
-                Icon(
-                  expanded
-                      ? Icons.expand_less_rounded
-                      : Icons.expand_more_rounded,
-                  size: 20,
-                ),
+                Icon(expanded ? LumaIcons.up : LumaIcons.down, size: 20),
               ],
             ),
           ),

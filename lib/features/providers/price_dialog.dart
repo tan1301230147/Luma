@@ -65,7 +65,7 @@ class _PriceDialogState extends State<PriceDialog> {
           const SizedBox(height: 18),
           Text('费率 · 美元 / 百万 Tokens', style: context.strong),
           const SizedBox(height: 6),
-          Text('选填。缓存单价留空时按输入价计算。调价后会重新估算历史费用和已用预算。', style: context.small),
+          Text('选填。缓存单价留空时按输入价计算。调价后会重新计算历史费用和已用预算。', style: context.small),
           for (int i = 1; i <= 4; i++)
             Padding(
               padding: const EdgeInsets.only(top: 13),

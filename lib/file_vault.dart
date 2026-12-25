@@ -30,6 +30,8 @@ Directory desktopDirectory() {
 }
 
 class FileVault extends Vault {
+  @override
+  SessionRepository get sessions => log;
   final Directory root;
   FileVault(this.root);
   File file(String name) {
@@ -100,20 +102,6 @@ class FileVault extends Vault {
       await storage(root, StorageOp.migrateProfiles, '', pair);
     });
   }
-
-  Future<List<String>?> readConversationIndex() async {
-    final result = await storage(root, StorageOp.readIndex);
-    return result == null ? null : (jsonDecode(result) as List).cast<String>();
-  }
-
-  Future<List<String>> _ids(StorageOp operation) async =>
-      (jsonDecode((await storage(root, operation))!) as List).cast<String>();
-
-  Future<List<String>> conversationIds() => _ids(StorageOp.conversations);
-
-  Future<void> deleteConversation(String id) => _enqueue(() async {
-    await storage(root, StorageOp.deleteConversation, id);
-  });
 
   late final log = RolloutLog(root);
   @override

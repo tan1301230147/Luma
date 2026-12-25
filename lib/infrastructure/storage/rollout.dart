@@ -3,6 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import '../../data.dart';
+import 'native_storage.dart';
+
+part 'rollout_history.dart';
 
 const _fields = {
   'in': 'input_tokens',
@@ -13,6 +16,9 @@ const _fields = {
   'total': 'total_tokens',
 };
 String rolloutId(String session) {
+  if (RegExp(r'^[0-9a-f]{32}$').hasMatch(session)) {
+    return '${session.substring(0, 8)}-${session.substring(8, 12)}-${session.substring(12, 16)}-${session.substring(16, 20)}-${session.substring(20)}';
+  }
   final h = sha256.convert(utf8.encode('luma:$session')).toString();
   return '${h.substring(0, 8)}-${h.substring(8, 12)}-4${h.substring(13, 16)}-a${h.substring(17, 20)}-${h.substring(20, 32)}';
 }
@@ -49,7 +55,23 @@ void accumulate(Json line, Json sums) {
   };
 }
 
-class RolloutLog {
+abstract interface class SessionRepository {
+  Future<Map<String, Json>?> index();
+  Future<Map<String, HistoryReplay>> histories(
+    Set<String> invalid,
+    Map<String, Json>? index,
+  );
+  Future<void> commit(
+    String id,
+    List<Json> batch,
+    bool archive,
+    HistoryReplay replay,
+  );
+  Future<void> writeIndex(List<Json> entries);
+  Future<void> deleteThread(String id);
+}
+
+class RolloutLog implements SessionRepository {
   RolloutLog(this.root);
   final Directory root;
   // Discardable per-session counters. Rebuild after a restart or an external edit.
@@ -68,7 +90,7 @@ class RolloutLog {
     final f = _paths[session];
     if (f == null) return null;
     var parent = f.parent;
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < (_archived(f) ? 2 : 5); i++) {
       await _check(parent, FileSystemEntityType.directory);
       parent = parent.parent;
     }
@@ -104,24 +126,49 @@ class RolloutLog {
     }
   }
 
+  bool _archived(File file) =>
+      file.parent.uri.pathSegments.where((s) => s.isNotEmpty).last ==
+      'archived_sessions';
+
   Stream<File> _files([String? session]) async* {
-    final dir = Directory('${root.path}/sessions');
     await _check(root, FileSystemEntityType.directory);
-    await _check(dir, FileSystemEntityType.directory);
-    if (!await dir.exists()) return;
     final id = session == null ? null : rolloutId(session);
-    await for (final f in dir.list(recursive: true, followLinks: false)) {
-      if (f is! File) continue;
-      final parts = f.uri.pathSegments
-          .skip(dir.uri.pathSegments.length - 1)
-          .toList();
-      if (parts.length != 4 ||
-          !RegExp(r'^\d{4}/\d\d/\d\d$').hasMatch(parts.take(3).join('/'))) {
-        continue;
+    for (final archived in [false, true]) {
+      final dir = Directory(
+        '${root.path}/${archived ? "archived_sessions" : "sessions"}',
+      );
+      await _check(dir, FileSystemEntityType.directory);
+      if (!await dir.exists()) continue;
+      await for (final f in dir.list(
+        recursive: !archived,
+        followLinks: false,
+      )) {
+        if (f is! File) continue;
+        final parts = f.uri.pathSegments
+            .skip(dir.uri.pathSegments.length - 1)
+            .toList();
+        if (!archived &&
+            (parts.length != 4 ||
+                !RegExp(
+                  r'^\d{4}/\d\d/\d\d$',
+                ).hasMatch(parts.take(3).join('/')))) {
+          continue;
+        }
+        final match = _name.firstMatch(parts.last);
+        if (match != null && (id == null || match.group(1) == id)) yield f;
       }
-      final m = _name.firstMatch(f.uri.pathSegments.last);
-      if (m != null && (id == null || m.group(1) == id)) yield f;
     }
+  }
+
+  Future<Directory> _directory(Iterable<String> parts) async {
+    var dir = root;
+    await _check(dir, FileSystemEntityType.directory);
+    for (final part in parts) {
+      dir = Directory('${dir.path}/$part');
+      await _check(dir, FileSystemEntityType.directory);
+      await dir.create(recursive: true);
+    }
+    return dir;
   }
 
   Future<File> _file(String session, String at) async {
@@ -130,18 +177,15 @@ class RolloutLog {
         (await _files(session).take(1).toList()).firstOrNull;
     if (existing != null) return _paths[session] = existing;
     final date = at.substring(0, 10);
-    var dir = root;
-    for (final part in ['sessions', ...date.split('-')]) {
-      dir = Directory('${dir.path}/$part');
-      await _check(dir, FileSystemEntityType.directory);
-      await dir.create(recursive: true);
-    }
+    final dir = await _directory(['sessions', ...date.split('-')]);
     final stamp = at.substring(0, 19).replaceAll(':', '-');
     final file = File('${dir.path}/rollout-$stamp-${rolloutId(session)}.jsonl');
     await _check(file, FileSystemEntityType.file);
     return _paths[session] = file;
   }
 
+  final _activeHistory = <String, WeakReference<HistoryReplay>>{};
+  bool manages(String id) => _activeHistory[id]?.target != null;
   int generation = 0;
   int damaged = 0;
 
@@ -162,8 +206,11 @@ class RolloutLog {
     if (buffer.isNotEmpty) yield buffer.takeBytes();
   }
 
-  Stream<Json> _read(File f) async* {
+  Stream<Json> _read(File f, {HistoryReplay? history}) async* {
+    var offset = 0;
     await for (final raw in _lines(f)) {
+      final start = offset;
+      offset += raw.length + 1;
       if (raw.isEmpty) continue;
       try {
         final line = jsonDecode(utf8.decode(raw));
@@ -171,6 +218,14 @@ class RolloutLog {
             line['payload'] is! Json ||
             line['luma'] is! Json) {
           throw const FormatException();
+        }
+        if (line['type'] == 'session_meta') {
+          if (line['luma']['format'] != 'rollout') return;
+          final id = line['luma']['sessionId'];
+          if (id is! String || line['payload']['id'] != rolloutId(id)) {
+            damaged++;
+            return;
+          }
         }
         final session = line['luma']['sessionId'];
         final info = line['payload']['info'];
@@ -192,6 +247,7 @@ class RolloutLog {
             }
           }
         }
+        history?.locate(line, start, raw.length);
         yield line;
       } on FormatException {
         damaged++;
@@ -207,20 +263,230 @@ class RolloutLog {
     }
     return lines;
   });
+  // A history transaction and its request diagnostics share one journal.
+  // Redact only the requested family. Never unlink an unreadable history.
   Future<void> clear([String? session]) => _serial(() async {
     if (session == null) generation++;
     for (final f in await _files(session).toList()) {
-      await f.delete();
+      final before = damaged;
+      final entries = await _read(f).toList();
+      if (damaged != before) throw const FormatException('会话记录损坏，已保留原文件');
+      if (entries.isEmpty) continue;
+      final retained = entries
+          .where(
+            (line) =>
+                line['type'] == 'session_meta' ||
+                line['luma']['history'] == true,
+          )
+          .toList();
+      if (retained.every((e) => e['type'] == 'session_meta')) {
+        await f.delete();
+      } else if (retained.length != entries.length) {
+        final active =
+            _activeHistory[entries.first['luma']['sessionId']]?.target;
+        active?.detach();
+        await storage(
+          f.parent,
+          StorageOp.replaceJournal,
+          f.uri.pathSegments.last.split('.').first,
+          retained.map((e) => '${jsonEncode(e)}\n').join(),
+        );
+        if (active != null) {
+          active._ranges.clear();
+          var offset = 0;
+          for (final line in retained) {
+            final size = utf8.encode(jsonEncode(line)).length;
+            active.locate(line, offset, size);
+            offset += size + 1;
+          }
+        }
+      }
     }
     _paths.clear();
     _usage.clear();
     damaged = 0;
   });
-  Future<void> _append(String session, List<Json> lines) async {
+
+  File get _index => File('${root.path}/session_index.jsonl');
+
+  Future<void> _move(String id, File f, bool archive) async {
+    if (_archived(f) == archive) return;
+    final name = f.uri.pathSegments.last;
+    final dir = await _directory(
+      archive
+          ? ['archived_sessions']
+          : ['sessions', ...name.substring(8, 18).split('-')],
+    );
+    final target = File('${dir.path}/$name');
+    if (await FileSystemEntity.type(target.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw const FileSystemException('目标会话已存在');
+    }
+    _paths[id] = await f.rename(target.path);
+  }
+
+  @override
+  Future<void> commit(
+    String id,
+    List<Json> batch,
+    bool archive,
+    HistoryReplay replay,
+  ) => _serial(() async {
+    if (replay.session != null &&
+        await _known(id) == null &&
+        await _files(id).isEmpty) {
+      throw const FileSystemException('会话已不存在，无法追加');
+    }
+    if (batch.isNotEmpty) await _append(id, batch, history: replay);
+    final f =
+        await _known(id) ?? (await _files(id).take(1).toList()).firstOrNull;
+    if (f == null) throw const FileSystemException('会话不存在');
+    await _move(id, f, archive);
+    replay.file = _paths[id] ?? f;
+    final stat = await replay.file!.stat();
+    replay.stamp = {
+      'size': stat.size,
+      'modified': stat.modified.microsecondsSinceEpoch,
+    };
+    _activeHistory[id] = WeakReference(replay);
+  });
+
+  @override
+  Future<void> writeIndex(List<Json> entries) => _serial(() async {
+    for (final item in entries) {
+      final id = (item['id'] as String).replaceAll('-', '');
+      final cache = _activeHistory[id]?.target?.cache();
+      if (cache != null) item['cache'] = cache;
+    }
+    await storage(
+      root,
+      StorageOp.replaceJournal,
+      'session_index',
+      entries.map((e) => '${jsonEncode(e)}\n').join(),
+    );
+  });
+
+  @override
+  Future<Map<String, Json>?> index() async {
+    await _check(root, FileSystemEntityType.directory);
+    await _check(_index, FileSystemEntityType.file);
+    if (!await _index.exists()) return null;
+    try {
+      final ids = <String, Json>{};
+      for (final line in await _index.readAsLines()) {
+        final row = jsonDecode(line);
+        if (row is! Json || row['id'] is! String) return null;
+        final id = (row['id'] as String).replaceAll('-', '');
+        if (!HistoryReplay._id.hasMatch(id) ||
+            rolloutId(id) != row['id'] ||
+            ids.containsKey(id)) {
+          return null;
+        }
+        ids[id] = row;
+      }
+      return ids;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Future<Map<String, HistoryReplay>> histories(
+    Set<String> invalid,
+    Map<String, Json>? index,
+  ) => _serial(() async {
+    final result = <String, HistoryReplay>{};
+    await for (final f in _files()) {
+      final id = RolloutLog._name
+          .firstMatch(f.uri.pathSegments.last)!
+          .group(1)!
+          .replaceAll('-', '');
+      var history = HistoryReplay();
+      final before = damaged;
+      try {
+        var hit = false;
+        if (index?[id]?['cache'] case final Json entry) {
+          try {
+            hit = await history.restoreIndex(f, id, entry);
+          } on Object catch (e) {
+            if (e is! TypeError &&
+                e is! FormatException &&
+                e is! ArgumentError &&
+                e is! FileSystemException) {
+              rethrow;
+            }
+          }
+        }
+        if (!hit) {
+          history = HistoryReplay()
+            ..file = f
+            ..rebuildIndex = true;
+          await for (final e in _read(f, history: history)) {
+            history.accept(e);
+          }
+          final stat = await f.stat();
+          history.stamp = {
+            'size': stat.size,
+            'modified': stat.modified.microsecondsSinceEpoch,
+          };
+        }
+        if (history.state == null) {
+          if (before != damaged || history._pending.isNotEmpty) invalid.add(id);
+          continue;
+        }
+        if (result.containsKey(id) || invalid.contains(id)) {
+          invalid.add(id);
+          result.remove(id);
+          continue;
+        }
+        history.state!['archived'] = _archived(f);
+        history.damaged =
+            history.damaged || before != damaged || history._pending.isNotEmpty;
+        history._pending.clear();
+        result[id] = history;
+        _activeHistory[id] = WeakReference(history);
+        _paths[id] = f;
+      } on Object catch (error) {
+        if (error is! FormatException &&
+            error is! TypeError &&
+            error is! ArgumentError &&
+            error is! FileSystemException &&
+            error is! StateError) {
+          rethrow;
+        }
+        invalid.add(id);
+      }
+    }
+    return result;
+  });
+
+  @override
+  Future<void> deleteThread(String session) => _serial(() async {
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(session)) {
+      throw const FormatException();
+    }
+    _activeHistory.remove(session)?.target?.detach();
+    for (final file in await _files(session).toList()) {
+      await file.delete();
+    }
+    _paths.remove(session);
+    _usage.remove(session);
+  });
+
+  Future<void> _append(
+    String session,
+    List<Json> lines, {
+    HistoryReplay? history,
+  }) async {
     if (lines.isEmpty) return;
     final at = lines.first['timestamp'] as String;
     final f = await _file(session, at);
-    if (!await f.exists() || await f.length() == 0) {
+    final empty = !await f.exists() || await f.length() == 0;
+    if (!empty && lines.first['type'] == 'session_meta') {
+      lines = lines.skip(1).toList();
+      if (lines.isEmpty) return;
+    }
+    if (lines.first['type'] != 'session_meta' && empty) {
       lines.insert(
         0,
         event(
@@ -232,7 +498,7 @@ class RolloutLog {
             'model_provider': lines.first['luma']['provider'] ?? 'custom',
           },
           at,
-          {'sessionId': session},
+          {'sessionId': session, 'format': 'rollout'},
         ),
       );
     }
@@ -253,11 +519,22 @@ class RolloutLog {
         await handle.close();
       }
     }
-    await f.writeAsString(
-      '$separator${lines.map(jsonEncode).join('\n')}\n',
-      mode: FileMode.append,
-      flush: true,
-    );
+    final bytes = BytesBuilder(copy: false)..add(utf8.encode(separator));
+    final base = await f.exists() ? await f.length() : 0;
+    final spans = <(int, int)>[];
+    for (final line in lines) {
+      final encoded = utf8.encode(jsonEncode(line));
+      spans.add((base + bytes.length, encoded.length));
+      bytes
+        ..add(encoded)
+        ..addByte(10);
+    }
+    await f.writeAsBytes(bytes.takeBytes(), mode: FileMode.append, flush: true);
+    if (history != null) {
+      for (final (i, line) in lines.indexed) {
+        history.locate(line, spans[i].$1, spans[i].$2);
+      }
+    }
     if (cached != null && _usage.containsKey(session)) {
       final stat = await f.stat();
       _usage[session] = (
@@ -349,7 +626,14 @@ class RolloutLog {
         },
         at,
         {
-          for (final k in ['id', 'turnId', 'sessionId', 'provider'])
+          for (final k in [
+            'id',
+            'turnId',
+            'sessionId',
+            'provider',
+            'mode',
+            'purpose',
+          ])
             if (row[k] != null) k: row[k],
         },
       ),

@@ -119,8 +119,8 @@ void main() {
     expect(items, [matched, rest]);
   });
 
-  testWidgets('搜索与书签向聊天页返回匹配轮次的 ID，普通打开保留阅读位置', (tester) async {
-    final thread = conversation('标题')..turns.first.bookmarked = true;
+  testWidgets('搜索向聊天页返回匹配轮次的 ID，普通打开保留阅读位置', (tester) async {
+    final thread = conversation('标题');
     Thread? opened;
     final jumps = <String>[];
     await tester.pumpWidget(
@@ -151,14 +151,10 @@ void main() {
     expect(opened, thread);
     expect(jumps, isEmpty);
     await tap(tester, find.text('进入'));
-    await tap(tester, find.text('书签'));
-    await tap(tester, find.text('标题'));
-    expect(jumps, [thread.turns.first.id]);
-    await tap(tester, find.text('进入'));
     await tester.enterText(find.byType(TextField), '再说一次');
     await tester.pumpAndSettle();
     await tap(tester, find.text('标题'));
-    expect(jumps, [thread.turns.first.id, thread.turns.last.id]);
+    expect(jumps, [thread.turns.last.id]);
   });
 
   testWidgets('在对话中查找，前后轮询后定位', (tester) async {
@@ -210,6 +206,9 @@ void main() {
     await tap(tester, find.byTooltip('对话操作'));
     await tap(tester, find.text('归档').last);
     expect(thread.archived, isTrue);
+    expect(find.text('标题'), findsNothing);
+    await tap(tester, find.text('归档'));
+    expect(find.text('标题'), findsOneWidget);
   });
 
   for (final (size, scale, dark) in [
@@ -238,7 +237,7 @@ void main() {
       );
       await tap(tester, find.text('置顶'));
       expect(find.text('普通'), findsNothing);
-      await tap(tester, find.text('全部'));
+      await tap(tester, find.text('对话'));
       await tap(tester, find.text('标签'));
       await tap(tester, find.text('阅读'));
       expect(find.text('普通'), findsNothing);

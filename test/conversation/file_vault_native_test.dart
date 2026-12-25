@@ -69,7 +69,7 @@ void main() {
       () => vault.read('theme'),
       () => vault.save('theme', 'blocked'),
       () => vault.clearRows(),
-      () => vault.conversationIds(),
+      () => ConversationStore(vault).load(),
     ]) {
       await expectLater(op(), throwsA(isA<FileSystemException>()));
     }
@@ -134,10 +134,7 @@ void main() {
         await expectLater(vault.read(name), throwsFormatException);
         await expectLater(vault.saveEncoded(name, '0'), throwsFormatException);
       }
-      await expectLater(
-        vault.deleteConversation('index'),
-        throwsFormatException,
-      );
+      await expectLater(vault.log.deleteThread('index'), throwsFormatException);
       await expectLater(vault.deletePendingRow('abc'), throwsFormatException);
       expect(await sibling.readAsString(), '42');
       expect(await root.list().isEmpty, isTrue);
@@ -174,9 +171,11 @@ void main() {
     expect(await vault.loadRows(), [second, first]);
     expect(vault.damagedRowCount, 1);
     expect(await bad.readAsBytes(), [0xff]);
+    await expectLater(vault.clearRows(), throwsFormatException);
+    expect(await bad.readAsBytes(), [0xff]);
+    await bad.delete();
     await vault.clearRows();
     expect(vault.damagedRowCount, 0);
-    expect(await bad.exists(), isFalse);
     final reopened = FileVault(root);
     expect(await reopened.loadRows(), isEmpty);
     expect(reopened.damagedRowCount, 0);
@@ -229,74 +228,6 @@ void main() {
       expect(await FileVault(root).loadRows(), [
         {'id': '2', 'state': '进行中'},
       ]);
-    },
-  );
-
-  test(
-    'Index recovery isolates mismatched IDs until repaired on disk',
-    () async {
-      final older = Thread('a', id: 'a' * 32)..time = DateTime.utc(2025);
-      final newer = Thread('b', id: 'b' * 32)..time = DateTime.utc(2026);
-      final broken = Thread('c', id: 'c' * 32);
-      await root.create(recursive: true);
-      for (final thread in [older, newer]) {
-        await raw(
-          'conversation-${thread.id}.json',
-        ).writeAsString(jsonEncode(thread));
-      }
-      final mismatch = raw('conversation-${broken.id}.json');
-      await mismatch.writeAsString(jsonEncode(older));
-      for (final id in ['D' * 32, 'e' * 31, 'f' * 33, 'g' * 32]) {
-        await raw('conversation-$id.json').writeAsString('{');
-      }
-      await raw('conversation-${'0' * 32}.json.123.tmp').writeAsString('{');
-      await Directory(raw('conversation-${'1' * 32}.json').path).create();
-      await vault.save('conversation-index', {
-        'version': 2,
-        'threads': [
-          {'id': older.id},
-          {'id': older.id},
-        ],
-      });
-
-      final recovering = ConversationStore(FileVault(root));
-      final visible = await recovering.load();
-      expect(recovering.indexRecovered, isTrue);
-      expect(recovering.damagedCount, 1);
-      expect(visible.map((t) => t.id), [newer.id, older.id]);
-      await recovering.save(visible);
-      expect(await mismatch.readAsString(), jsonEncode(older));
-
-      await mismatch.writeAsString(jsonEncode(broken));
-      final repaired = ConversationStore(FileVault(root));
-      expect((await repaired.load()).map((t) => t.id), [
-        newer.id,
-        older.id,
-        broken.id,
-      ]);
-      expect(repaired.indexRecovered, isFalse);
-      expect(repaired.damagedCount, 0);
-    },
-  );
-
-  test(
-    'Unrelated UTF-16 escapes keep index order and pending row semantics',
-    () async {
-      final lone = String.fromCharCode(0xd83d);
-      final a = Thread('a', id: 'a' * 32)..time = DateTime.utc(2025);
-      final b = Thread('b', id: 'b' * 32)..time = DateTime.utc(2026);
-      final c = Thread('c', id: 'c' * 32);
-      await ConversationStore(vault).save([a, b]);
-      await vault.save('conversation-${c.id}', c);
-      final index = await vault.read('conversation-index');
-      index['threads'][0]['title'] = lone;
-      await vault.save('conversation-index', index);
-      final store = ConversationStore(FileVault(root));
-      expect((await store.load()).map((t) => t.id), [a.id, b.id]);
-      expect(store.indexRecovered, isFalse);
-      await vault.putRow({'id': '12', 'state': '进行中', 'label': lone});
-      await vault.deletePendingRow('12');
-      expect(await vault.loadRows(), isEmpty);
     },
   );
 

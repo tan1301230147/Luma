@@ -46,10 +46,9 @@ void main() {
     expect(turn.answer, prefix);
     expect(turn.status, AnswerStatus.stopped);
 
-    final restored = Thread('a')..turns.add(Turn.from(snapshot));
-    restored.recoverInterrupted();
-    expect(restored.turns.single.status, AnswerStatus.interrupted);
-    expect(restored.turns.single.answer, '$prefix旧回答🙂');
+    final restored = Turn.from(snapshot)..recoverInterrupted();
+    expect(restored.status, AnswerStatus.interrupted);
+    expect(restored.answer, '$prefix旧回答🙂');
   });
 
   test('同步读取、覆盖和再次追加都使用最新文本和上下文预算', () {

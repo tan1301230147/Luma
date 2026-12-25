@@ -1,6 +1,7 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../style.dart';
 
@@ -80,7 +81,7 @@ class _EffortState extends State<EffortPanel> {
             LumaSwitchRow(
               contentPadding: EdgeInsets.zero,
               title: const Text('联网搜索'),
-              secondary: const Icon(Icons.language_rounded),
+              secondary: const Icon(LumaIcons.web),
               value: search,
               onChanged: (value) => setState(() => search = value),
             ),

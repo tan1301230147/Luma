@@ -1,35 +1,21 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../shared/markdown/document.dart';
 import '../../shared/markdown/view.dart';
 import '../../style.dart';
 import 'follow_chat.dart';
 
-Future<String> plainReply(String markdown) async {
-  final cached = _parsed[markdown.hashCode]?.target;
-  if (cached != null && cached.text == markdown) {
-    return cached.root?.plainText ?? markdown;
-  }
-  try {
-    final events = await compute(parseMessage, (markdown, false));
-    return events.isEmpty ? markdown : Node.tree(events).plainText;
-  } catch (_) {
-    return markdown;
-  }
-}
-
 Future<void> openReader(
   BuildContext context,
   String text, {
   double? lineHeight,
-  ValueChanged<String>? onQuote,
   ValueChanged<double>? onLineHeight,
 }) async {
-  final quote = await Navigator.push<String>(
+  await Navigator.push<void>(
     context,
     MaterialPageRoute(
       fullscreenDialog: true,
@@ -38,11 +24,9 @@ Future<void> openReader(
         fullscreen: true,
         lineHeight: lineHeight,
         onLineHeight: onLineHeight,
-        onQuote: onQuote == null ? null : (s) => Navigator.pop(ctx, s),
       ),
     ),
   );
-  if (context.mounted && quote != null) onQuote?.call(quote);
 }
 
 /// A mounted reply retains the parsed tree across theme and chat updates.
@@ -61,14 +45,12 @@ class Reply extends StatefulWidget {
   final bool streaming, fullscreen;
   final double? lineHeight;
   final ValueChanged<double>? onLineHeight;
-  final ValueChanged<String>? onQuote;
 
   const Reply(
     this.text, {
     this.streaming = false,
     this.fullscreen = false,
     this.lineHeight,
-    this.onQuote,
     this.onLineHeight,
     super.key,
   });
@@ -340,8 +322,7 @@ class _ReplyState extends State<Reply> {
     if (previous != null &&
         previous.streaming == streaming &&
         previous.animate == _animate &&
-        previous.lineHeight == _lineHeight &&
-        previous.onQuote == widget.onQuote) {
+        previous.lineHeight == _lineHeight) {
       return previous;
     }
     final body = MarkdownView(
@@ -349,7 +330,6 @@ class _ReplyState extends State<Reply> {
       animate: _animate,
       streaming: streaming,
       fallback: _document?.text ?? (_animate ? '' : widget.text),
-      onQuote: widget.onQuote,
       lineHeight: _lineHeight,
       headingKeys: {for (final (i, h) in _headings.indexed) h: _anchors[i]},
     );
@@ -371,7 +351,7 @@ class _ReplyState extends State<Reply> {
             TextButton.icon(
               onPressed: _contents,
               style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-              icon: const Icon(Icons.toc_rounded),
+              icon: const Icon(LumaIcons.contents),
               label: Text('目录 · ${_headings.length}'),
             ),
           body,
@@ -386,12 +366,12 @@ class _ReplyState extends State<Reply> {
             IconButton(
               tooltip: '章节目录',
               onPressed: _contents,
-              icon: const Icon(Icons.toc_rounded),
+              icon: const Icon(LumaIcons.contents),
             ),
           IconButton(
             tooltip: '行距',
             onPressed: _spacing,
-            icon: const Icon(Icons.format_line_spacing_rounded),
+            icon: const Icon(LumaIcons.lineSpacing),
           ),
         ],
       ),

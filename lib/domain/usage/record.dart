@@ -29,11 +29,23 @@ class UsagePricing {
   }
 }
 
+enum AskPurpose {
+  documentTitle('document_title');
+
+  const AskPurpose(this.wire);
+  final String wire;
+}
+
 class RecordRow {
   static final _requestId = RegExp(r'^[0-9]+$');
   final Json data;
   UsagePricing pricing;
   RecordRow(this.data, {this.pricing = const UsagePricing()});
+
+  bool get isTitle =>
+      data['purpose'] == AskPurpose.documentTitle.wire ||
+      data['titleGeneration'] == true;
+  bool get isAsk => data['mode'] == 'ask' || isTitle;
 
   List<num>? get rates => pricing.ratesFor(data['model'] ?? '');
   String get rateSource => rates == null
@@ -149,10 +161,17 @@ class RecordRow {
       'sessionId',
       'turnId',
       'attemptId',
+      'mode',
+      'purpose',
     ]) {
       if (raw[key] != null && raw[key] is! String) return null;
     }
-    for (final key in const ['test', 'billed', 'cacheConflict']) {
+    for (final key in const [
+      'test',
+      'titleGeneration',
+      'billed',
+      'cacheConflict',
+    ]) {
       if (raw[key] != null && raw[key] is! bool) return null;
     }
     for (final key in const [
@@ -280,12 +299,12 @@ class RecordRow {
 
   String? get cacheNote {
     if (cache != null || reference.estimate == null) return null;
-    return reference.hit == null ? '未返回命中量，按未命中估算' : '按新增输入反推命中量';
+    return reference.hit == null ? '未返回命中量，按未命中计' : '按新增输入反推命中量';
   }
 
   String get costNote {
     if (state == '进行中') return '正在等待用量';
-    if (data['cacheConflict'] == true) return '缓存数据冲突，无法估算输入分项';
+    if (data['cacheConflict'] == true) return '缓存数据冲突，无法计算输入分项';
     if (cost != null) return cacheNote ?? '';
     if (input == null || output == null) return '缺少输入或输出用量';
     if (rates == null) return '未匹配模型单价';

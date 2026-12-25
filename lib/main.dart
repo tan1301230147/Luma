@@ -12,6 +12,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const [
+      'Lucide Icons',
+    ], await rootBundle.loadString('notices/lucide.txt'));
+    yield LicenseEntryWithLineBreaks(const [
       'prism_ui',
     ], await rootBundle.loadString('notices/prism_ui-NOTICE.txt'));
   });

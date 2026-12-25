@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../style.dart';
 import 'config_document.dart';
@@ -129,9 +130,7 @@ class _ConfigEditorState extends State<ConfigEditor>
         ],
         TextButton.icon(
           onPressed: busy ? null : toggle,
-          icon: Icon(
-            visible ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-          ),
+          icon: Icon(visible ? LumaIcons.hide : LumaIcons.show),
           label: Text(visible ? '隐藏密钥' : '显示密钥并编辑'),
         ),
       ],

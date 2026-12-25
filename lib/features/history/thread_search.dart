@@ -1,6 +1,7 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../domain/conversation/conversation.dart';
 import '../../style.dart';
 import 'history_query.dart';
@@ -33,14 +34,14 @@ Future<String?> searchThread(BuildContext context, Thread thread) {
                   textInputAction: TextInputAction.search,
                   decoration: const InputDecoration(
                     labelText: '问题或回答',
-                    prefixIcon: Icon(Icons.search_rounded),
+                    prefixIcon: Icon(LumaIcons.search),
                   ),
                   onChanged: (value) => update(() {
                     index = 0;
                     query = searchPattern(value);
                     hits = query == null
                         ? []
-                        : turnHits(thread, query).toList();
+                        : turnHits(thread, query!).toList();
                   }),
                   onSubmitted: (_) {
                     if (hits.length > 1) move(1);
@@ -63,12 +64,12 @@ Future<String?> searchThread(BuildContext context, Thread thread) {
                       IconButton(
                         tooltip: '上一个匹配',
                         onPressed: hits.length < 2 ? null : () => move(-1),
-                        icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                        icon: const Icon(LumaIcons.up),
                       ),
                       IconButton(
                         tooltip: '下一个匹配',
                         onPressed: hits.length < 2 ? null : () => move(1),
-                        icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                        icon: const Icon(LumaIcons.down),
                       ),
                     ],
                   ),

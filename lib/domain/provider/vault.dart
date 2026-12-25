@@ -1,9 +1,11 @@
 import 'package:flutter/services.dart';
+import '../../infrastructure/storage/rollout.dart' show SessionRepository;
 
 typedef Json = Map<String, dynamic>;
 
 abstract class Vault {
   static const channel = MethodChannel('luma/files');
+  SessionRepository get sessions => throw UnsupportedError('此存储不支持会话');
   int get damagedRowCount => 0;
   Future<List> loadRows();
   Future<void> putRow(Json row) => throw UnimplementedError();

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../services/agent/problem.dart';
 import '../../services/mcp/mcp_client.dart';
 import '../../services/mcp/mcp_service.dart';
@@ -239,7 +240,7 @@ class _McpEditorState extends State<McpEditor> {
                 title: Text(block ? '禁用' : '每次询问'),
                 subtitle: Text(block ? '所有助手都不能调用' : '助手选中后，执行前逐次确认'),
                 trailing: tool.blocked == block
-                    ? Icon(Icons.check_rounded, color: ctx.accent)
+                    ? Icon(LumaIcons.done, color: ctx.accent)
                     : null,
                 onTap: () => Navigator.pop(ctx, block),
               ),
@@ -322,9 +323,7 @@ class _McpEditorState extends State<McpEditor> {
                                       header.dispose();
                                       invalidate();
                                     },
-                              icon: const Icon(
-                                Icons.remove_circle_outline_rounded,
-                              ),
+                              icon: const Icon(LumaIcons.removeItem),
                             ),
                           ],
                         ),
@@ -339,7 +338,7 @@ class _McpEditorState extends State<McpEditor> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
-                      icon: const Icon(Icons.add_rounded),
+                      icon: const Icon(LumaIcons.add),
                       label: const Text('添加请求头'),
                       onPressed: busy
                           ? null
@@ -372,7 +371,7 @@ class _McpEditorState extends State<McpEditor> {
                   ] else
                     FilledButton.tonalIcon(
                       onPressed: busy ? null : discover,
-                      icon: const Icon(Icons.sync_rounded),
+                      icon: const Icon(LumaIcons.refresh),
                       label: const Text('测试连接并获取工具'),
                     ),
                   if (error != null || status != null)
@@ -402,7 +401,7 @@ class _McpEditorState extends State<McpEditor> {
                           ),
                           subtitle: Text(tool.blocked ? '已禁用' : '每次询问'),
                           onTap: busy ? null : () => permissions(tool),
-                          trailing: const Icon(Icons.chevron_right_rounded),
+                          trailing: const Icon(LumaIcons.next),
                         ),
                     ]),
                     const SizedBox(height: 12),
@@ -414,7 +413,7 @@ class _McpEditorState extends State<McpEditor> {
                       style: TextButton.styleFrom(
                         foregroundColor: Theme.of(context).colorScheme.error,
                       ),
-                      icon: const Icon(Icons.delete_outline_rounded),
+                      icon: const Icon(LumaIcons.delete),
                       label: const Text('删除服务器'),
                     ),
                 ],

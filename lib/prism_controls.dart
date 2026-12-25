@@ -1,5 +1,10 @@
 part of 'style.dart';
 
+/// Keep the symbol compact without shrinking its enclosing button.
+class CopyIcon extends Icon {
+  const CopyIcon({super.key, super.color}) : super(LumaIcons.copy, size: 18);
+}
+
 class PrismChineseDelegate
     extends LocalizationsDelegate<prism.UiLocalizations> {
   const PrismChineseDelegate();

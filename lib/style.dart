@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
+import 'luma_icons.dart';
+
 part 'prism_controls.dart';
 
 const tones = [
@@ -127,6 +129,14 @@ class _Bloom extends CustomPainter {
   bool shouldRepaint(CustomPainter oldDelegate) => false;
 }
 
+// Stable builders keep identical themes equal during streamed Markdown updates.
+final _actionIcons = ActionIconThemeData(
+  backButtonIconBuilder: (_) => const Icon(LumaIcons.back, size: 22),
+  closeButtonIconBuilder: (_) => const Icon(LumaIcons.close, size: 22),
+  drawerButtonIconBuilder: (_) => const Icon(LumaIcons.menu, size: 22),
+  endDrawerButtonIconBuilder: (_) => const Icon(LumaIcons.menu, size: 22),
+);
+
 ThemeData design({bool dark = false, Look look = initialLook}) {
   final ink = Color(dark ? 0xfff2f4f7 : 0xff172d31),
       secondary = Color(dark ? 0xffb2bac5 : 0xff607277),
@@ -135,6 +145,7 @@ ThemeData design({bool dark = false, Look look = initialLook}) {
       line = Color(dark ? 0xff373b40 : 0xffe1e9e6);
   final t = ThemeData(
     useMaterial3: true,
+    actionIconTheme: _actionIcons,
     colorScheme:
         ColorScheme.fromSeed(
           seedColor: accent,
@@ -337,7 +348,7 @@ class _NoticeState extends State<_Notice> with SingleTickerProviderStateMixin {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              Icons.info_outline_rounded,
+                              LumaIcons.info,
                               size: 20,
                               color: context.accent,
                             ),
@@ -441,7 +452,7 @@ class Brand extends StatelessWidget {
           borderRadius: BorderRadius.circular(size * .3),
         ),
         child: Icon(
-          Icons.tune_rounded,
+          LumaIcons.filter,
           size: size * .8,
           color: Theme.of(context).colorScheme.onPrimary,
         ),
@@ -588,7 +599,7 @@ Future<String?> pickOne(
             selected: v == selected,
             leading: logos ? Brand(v) : null,
             title: Text(v),
-            trailing: v == selected ? const Icon(Icons.check_rounded) : null,
+            trailing: v == selected ? const Icon(LumaIcons.done) : null,
             onTap: () => Navigator.pop(ctx, v),
           ),
       ],
@@ -634,7 +645,7 @@ class ReadingPage extends StatelessWidget {
                 ? IconButton(
                     tooltip: '返回',
                     onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(Icons.chevron_left_rounded),
+                    icon: const Icon(LumaIcons.previous),
                   )
                 : null,
           ),

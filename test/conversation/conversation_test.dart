@@ -1,10 +1,11 @@
+import '../support/rollout_fixture.dart';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 
 void main() {
-  test('回答结束时间落盘，续写撤销恢复原时间，旧记录兼容', () {
+  test('回答结束时间落盘，续写撤销恢复原时间', () {
     final t = Turn('q', 'm')
       ..answer = 'a'
       ..finish(stopped: true);
@@ -21,8 +22,6 @@ void main() {
       restored.toJson()['versions'][0]['finishedAt'],
       '2026-01-01T01:02:03.000',
     );
-    data['versions'][0].remove('finishedAt');
-    expect(Turn.from(data).answer, 'a');
   });
   test(
     'Resuming a partial answer from another provider needs confirmation',
@@ -51,7 +50,7 @@ void main() {
           }),
       )
       ..turns.add(Turn('next', 'alpha'));
-    final branch = thread.branchFrom(0, includeAnswer: true);
+    final branch = thread.branchFrom(0);
     expect(branch.draft, isEmpty);
     expect(branch.draftAttachments, isEmpty);
     expect(branch.turns.single.answer, 'full');
@@ -72,7 +71,7 @@ void main() {
       turn.answer = 'two';
       turn.finish();
       turn.selectVersion(0);
-      final copy = Thread.from(jsonDecode(jsonEncode(thread)));
+      final copy = restartSession(thread);
       expect(copy.turns.first.provider, 'alpha');
       expect(copy.turns.first.versions.last.provider, 'beta');
       expect(copy.lastEndpoint, 'b');
@@ -80,10 +79,7 @@ void main() {
       expect(copy.requiresConfirmation('b'), isTrue);
       copy.confirmEndpoint('b');
       expect(copy.requiresConfirmation('b'), isFalse);
-      expect(
-        Thread.from(jsonDecode(jsonEncode(copy))).requiresConfirmation('b'),
-        isFalse,
-      );
+      expect(restartSession(copy).requiresConfirmation('b'), isFalse);
       copy.turns.add(Turn('q2', 'one', endpoint: 'a'));
       expect(copy.requiresConfirmation('b'), isTrue);
     },
@@ -273,7 +269,7 @@ void main() {
     },
   );
 
-  test('Branch draft and prior turns are independent of the source', () {
+  test('Branch answer and prior turns are independent of the source', () {
     final parent = Thread('a', temporary: true)
       ..turns.add(Turn('q1', 'm')..answer = 'a')
       ..turns.add(
@@ -288,23 +284,21 @@ void main() {
       ..turns.add(Turn('q3', 'm'));
     final branch = parent.branchFrom(1);
     expect(branch.id, isNot(parent.id));
-    expect(branch.draft, 'q2');
+    expect(branch.draft, isEmpty);
+    expect(branch.turns.last.answer, 'b');
     expect(branch.temporary, isTrue);
-    branch.turns.single.answer = 'edited';
-    branch.draftAttachments.single['name'] = 'new';
+    branch.turns.first.answer = 'edited';
+    branch.turns.last.attachments.single['name'] = 'new';
     expect(parent.turns.first.answer, 'a');
     expect(parent.turns[1].attachments.single['name'], 'report');
   });
 
-  test('Thread and turn IDs survive a JSON round trip', () {
-    final thread = Thread('https://example.org')
-      ..turns.add(Turn('hello', 'm')..answer = 'world');
-    final raw = jsonDecode(jsonEncode(thread));
-    expect(raw['id'], isNotEmpty);
-    expect(raw['turns'][0]['id'], isNotEmpty);
-    final saved = jsonDecode(jsonEncode(Thread.from(raw)));
-    expect(saved['id'], raw['id']);
-    expect(saved['turns'][0]['id'], raw['turns'][0]['id']);
+  test('Session, turn and attempt identifiers survive rollout replay', () {
+    final thread = Thread('a')..turns.add(Turn('hello', 'm')..answer = 'world');
+    final saved = restartSession(thread);
+    expect(saved.id, thread.id);
+    expect(saved.turns.single.id, thread.turns.single.id);
+    expect(saved.turns.single.current.id, thread.turns.single.current.id);
   });
 
   test(

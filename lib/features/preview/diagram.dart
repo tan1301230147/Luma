@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mermaid_core/mermaid_core.dart' as core;
 import 'package:mermaid_flutter/mermaid_flutter.dart';
 
+import '../../luma_icons.dart';
 import '../../style.dart';
 
 // The renderer is synchronous. Limit both the input and fan-out before it
@@ -260,17 +261,17 @@ class _DiagramViewState extends State<DiagramView> {
                   IconButton(
                     tooltip: '缩小图表',
                     onPressed: () => _zoom(constraints.biggest, 1 / 1.5),
-                    icon: const Icon(Icons.remove_rounded),
+                    icon: const Icon(LumaIcons.remove),
                   ),
                   IconButton(
                     tooltip: '复位图表',
                     onPressed: () => _transform.value = Matrix4.identity(),
-                    icon: const Icon(Icons.fit_screen_rounded),
+                    icon: const Icon(LumaIcons.fit),
                   ),
                   IconButton(
                     tooltip: '放大图表',
                     onPressed: () => _zoom(constraints.biggest, 1.5),
-                    icon: const Icon(Icons.add_rounded),
+                    icon: const Icon(LumaIcons.add),
                   ),
                 ],
               ),

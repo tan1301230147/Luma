@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'luma_icons.dart';
 import 'style.dart';
 
 export 'features/chat/widgets/exchange.dart';
@@ -10,21 +11,21 @@ class Welcome extends StatelessWidget {
   const Welcome(this.fill, this.ready, this.setup, {super.key});
   static final examples = [
     (
-      Icons.edit_note_rounded,
+      LumaIcons.compose,
       '帮我润色一段文字',
       '请帮我润色下面的文字，让表达清晰、自然：\n',
       Color(0xff007769),
       Color(0xffddf5eb),
     ),
     (
-      Icons.code_rounded,
+      LumaIcons.code,
       '解释代码并找出问题',
       '请逐步解释这段代码，并指出可能的问题：\n',
       Color(0xff6a5db1),
       Color(0xffeeeafd),
     ),
     (
-      Icons.lightbulb_outline_rounded,
+      LumaIcons.idea,
       '一起构思新点子',
       '请围绕下面的主题，给我三个新颖且可执行的点子：\n',
       Color(0xffab6817),
@@ -37,7 +38,7 @@ class Welcome extends StatelessWidget {
       final configure = FilledButton.icon(
         onPressed: setup,
         iconAlignment: IconAlignment.end,
-        icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+        icon: const Icon(LumaIcons.forward, size: 18),
         label: const Text('配置供应商，开启对话', textAlign: TextAlign.center),
       );
       if (ready && b.maxHeight < 280) return Center(child: Mark(54));
@@ -77,7 +78,7 @@ class Welcome extends StatelessWidget {
                         top: 16,
                         right: 26,
                         child: Icon(
-                          Icons.auto_awesome,
+                          LumaIcons.assistant,
                           color: Color(0xff4cba97),
                           size: 18,
                         ),
@@ -86,7 +87,7 @@ class Welcome extends StatelessWidget {
                         left: 26,
                         bottom: 27,
                         child: Icon(
-                          Icons.star_rounded,
+                          LumaIcons.favorite,
                           color: Color(0xff9dddc1),
                           size: 14,
                         ),
@@ -156,7 +157,7 @@ class Welcome extends StatelessWidget {
                                 ),
                               ),
                               Icon(
-                                Icons.north_west_rounded,
+                                LumaIcons.insert,
                                 size: 18,
                                 color: context.secondary,
                               ),

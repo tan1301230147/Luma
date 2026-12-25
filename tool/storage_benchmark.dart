@@ -96,18 +96,24 @@ Future<void> _history(FileVault disk, String name, List<Thread> threads) async {
 
   Future<void> load(String label, List<Thread> expected, bool recovered) async {
     late ConversationStore reader;
-    final actual = await _measure(label, () {
+    final actual = await _measure(label, () async {
+      if (recovered) {
+        await File('${disk.root.path}/session_index.jsonl').writeAsString('{');
+      }
       reader = ConversationStore(FileVault(disk.root));
       return reader.load();
     });
     expect(reader.damagedCount, 0);
     expect(reader.indexRecovered, recovered);
-    expect(actual.map((t) => t.toJson()), expected.map((t) => t.toJson()));
+    expect(actual.map((t) => t.metadata()), expected.map((t) => t.metadata()));
+    expect(
+      actual.map((t) => t.turns.map((v) => v.toJson())),
+      expected.map((t) => t.turns.map((v) => v.toJson())),
+    );
   }
 
   await load('$name.read', threads, false);
   if (threads.length > 1) {
-    await disk.file('conversation-index').writeAsString('{');
     final newestFirst = threads.toList()
       ..sort((a, b) => b.time.compareTo(a.time));
     await load('$name.recover', newestFirst, true);
@@ -149,7 +155,6 @@ void main() {
             'out': 12,
             'total': i + 12,
             'cost': (i + 24) / 1000000,
-            'rates': [1, 2, 0],
           },
       ];
       await _measure('rows48.write', () async {

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../luma_icons.dart';
 import '../../../domain/conversation/conversation.dart';
 import '../../../style.dart';
 import '../../reading/reader.dart';
@@ -83,8 +84,7 @@ class _VersionComparisonState extends State<VersionComparison> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (widget.turn.versions.length > 2)
-                  const Icon(Icons.expand_more_rounded),
+                if (widget.turn.versions.length > 2) const Icon(LumaIcons.down),
               ],
             ),
           ),

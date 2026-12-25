@@ -1,3 +1,4 @@
+import '../support/rollout_fixture.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,26 +8,20 @@ import 'package:luma_agent/file_vault.dart';
 import 'package:luma_agent/infrastructure/storage/conversation_store.dart';
 
 void main() {
-  test(
-    'Old files allow continuing only interrupted, stopped or failed text',
-    () {
-      for (final status in AnswerStatus.values) {
-        for (final text in ['  ', '前文']) {
-          final legacy = Turn('q', 'm', status: status)..answer = text;
-          final turn = Turn.from(jsonDecode(jsonEncode(legacy)));
-          expect(turn.current.providerId, isNull);
-          expect(turn.current.protocol, isNull);
-          expect(turn.canUndoContinuation, isFalse);
-          final allowed =
-              text == '前文' &&
-              status != AnswerStatus.success &&
-              status != AnswerStatus.streaming;
-          expect(turn.canContinue, allowed);
-          if (!allowed) expect(turn.beginContinuation, throwsStateError);
-        }
+  test('Allow continuing only interrupted, stopped or failed text', () {
+    for (final status in AnswerStatus.values) {
+      for (final text in ['  ', '前文']) {
+        final turn = Turn('q', 'm', status: status)..answer = text;
+        expect(turn.canUndoContinuation, isFalse);
+        final allowed =
+            text == '前文' &&
+            status != AnswerStatus.success &&
+            status != AnswerStatus.streaming;
+        expect(turn.canContinue, allowed);
+        if (!allowed) expect(turn.beginContinuation, throwsStateError);
       }
-    },
-  );
+    }
+  });
 
   test('An empty continuation cannot turn its old prefix into a success', () {
     for (final chunk in ['', ' \n']) {
@@ -66,7 +61,7 @@ void main() {
       ..answer += ' done'
       ..finish()
       ..selectVersion(1);
-    final restored = Thread.from(jsonDecode(jsonEncode(thread)));
+    final restored = restartSession(thread);
     expect(restored.lastEndpoint, 'a');
     expect(restored.requiresConfirmation('b'), isTrue);
     final saved = restored.turns.single;

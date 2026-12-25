@@ -2,6 +2,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../style.dart';
 import 'diagram.dart';
 import 'safe_html.dart';
@@ -91,7 +92,7 @@ class _PreviewPaneState extends State<PreviewPane> {
               children: [
                 IconButton(
                   tooltip: '关闭预览',
-                  icon: const Icon(Icons.close_rounded),
+                  icon: const Icon(LumaIcons.close),
                   onPressed: widget.close,
                 ),
                 Expanded(
@@ -103,18 +104,18 @@ class _PreviewPaneState extends State<PreviewPane> {
                 ),
                 IconButton(
                   tooltip: '刷新预览',
-                  icon: const Icon(Icons.refresh_rounded),
+                  icon: const Icon(LumaIcons.refresh),
                   onPressed: () => setState(() => generation++),
                 ),
                 IconButton(
                   tooltip: '复制源码',
-                  icon: const Icon(Icons.copy_rounded),
+                  icon: const CopyIcon(),
                   onPressed: copy,
                 ),
                 if (widget.docked)
                   IconButton(
                     tooltip: '全屏预览',
-                    icon: const Icon(Icons.fullscreen_rounded),
+                    icon: const Icon(LumaIcons.fullscreen, size: 18),
                     onPressed: () => fullPreview(context, block),
                   ),
               ],

@@ -1,7 +1,7 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
-import '../../action_glyph.dart';
+import '../../luma_icons.dart';
 import '../../domain/conversation/conversation.dart';
 import '../../period.dart';
 import '../../popover.dart';
@@ -40,7 +40,7 @@ class History extends StatefulWidget {
 
 class _HistoryState extends State<History> {
   final search = TextEditingController();
-  HistorySection section = HistorySection.all;
+  HistorySection section = HistorySection.active;
   Period period = const Period(0);
   String? tag;
   RegExp? query;
@@ -63,7 +63,7 @@ class _HistoryState extends State<History> {
         : '删除所选 ${targets.length} 段对话？';
     final detail = clear
         ? '将删除全部 ${targets.length} 段对话，包括归档和草稿。对应日志和用量将一并删除，撤销只能恢复对话。'
-        : '将删除所选对话的所有消息、草稿和书签。对应日志和用量将一并删除，撤销只能恢复对话。';
+        : '将删除所选对话的所有消息和草稿。对应日志和用量将一并删除，撤销只能恢复对话。';
     if (!await confirm(context, title, detail, '删除') || !mounted) return;
 
     final before = List.of(widget.items);
@@ -225,13 +225,13 @@ class _HistoryState extends State<History> {
         leading: IconButton(
           tooltip: '退出多选',
           onPressed: busy ? null : () => setState(endSelection),
-          icon: const ActionIcon(ActionGlyph.close),
+          icon: const Icon(LumaIcons.close, size: 20),
         ),
         title: Text('已选 ${selected.length}'),
         actions: [
           IconButton(
             tooltip: all ? '取消全选' : '全选当前结果',
-            icon: Icon(all ? Icons.deselect_rounded : Icons.select_all_rounded),
+            icon: Icon(all ? LumaIcons.deselect : LumaIcons.selectAll),
             onPressed: busy
                 ? null
                 : () => setState(() {
@@ -251,14 +251,14 @@ class _HistoryState extends State<History> {
                       context,
                       widget.items.where(selected.contains).toList(),
                     ),
-              icon: const Icon(Icons.file_download_outlined),
+              icon: const Icon(LumaIcons.download),
             ),
           IconButton(
             tooltip: '删除所选',
             onPressed: selected.isEmpty || busy
                 ? null
                 : () => remove(widget.items.where(selected.contains).toList()),
-            icon: const ActionIcon(ActionGlyph.trash),
+            icon: const Icon(LumaIcons.delete, size: 20),
             color: Theme.of(context).colorScheme.error,
           ),
         ],
@@ -270,7 +270,7 @@ class _HistoryState extends State<History> {
         if (visible.isNotEmpty)
           IconButton(
             tooltip: '多选',
-            icon: const Icon(Icons.checklist_rounded),
+            icon: const Icon(LumaIcons.checklist),
             onPressed: busy ? null : select,
           ),
         if (widget.items.isNotEmpty)
@@ -287,7 +287,10 @@ class _HistoryState extends State<History> {
   Widget row(HistoryHit hit) {
     final thread = hit.thread;
     final marked = selected.contains(thread);
-    final model = hit.turn?.model ?? thread.turns.lastOrNull?.model;
+    final model =
+        hit.turn?.model ??
+        thread.listing?['model'] as String? ??
+        thread.turns.lastOrNull?.model;
     final description = [
       if (thread.archived) '已归档',
       if (hasDraft(thread)) '草稿',
@@ -320,7 +323,7 @@ class _HistoryState extends State<History> {
                         children: [
                           if (thread.pinned)
                             Icon(
-                              Icons.push_pin_rounded,
+                              LumaIcons.pin,
                               size: 16,
                               color: context.accent,
                               semanticLabel: '已置顶',
@@ -367,13 +370,13 @@ class _HistoryState extends State<History> {
                     Builder(
                       builder: (anchor) => IconButton(
                         tooltip: '对话操作',
-                        icon: const ActionIcon(ActionGlyph.more),
+                        icon: const Icon(LumaIcons.more, size: 20),
                         onPressed: busy ? null : () => edit(anchor, thread),
                       ),
                     ),
                   IconButton(
                     tooltip: '删除对话',
-                    icon: const ActionIcon(ActionGlyph.trash),
+                    icon: const Icon(LumaIcons.delete, size: 20),
                     color: Theme.of(context).colorScheme.error,
                     onPressed: busy ? null : () => remove([thread]),
                   ),
@@ -438,13 +441,13 @@ class _HistoryState extends State<History> {
                           onChanged: (s) =>
                               setState(() => query = searchPattern(s)),
                           decoration: InputDecoration(
-                            prefixIcon: const Icon(Icons.search_rounded),
+                            prefixIcon: const Icon(LumaIcons.search),
                             hintText: '搜索标题、对话或标签',
                             suffixIcon: search.text.isEmpty
                                 ? null
                                 : IconButton(
                                     tooltip: '清除搜索',
-                                    icon: const ActionIcon(ActionGlyph.close),
+                                    icon: const Icon(LumaIcons.close, size: 20),
                                     onPressed: () => setState(() {
                                       search.clear();
                                       query = null;

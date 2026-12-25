@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../action_glyph.dart';
+import '../../luma_icons.dart';
 import '../../domain/usage/trend.dart';
 import '../../meter.dart';
 import '../../popover.dart';
@@ -58,7 +58,7 @@ class _StatsState extends State<Stats> {
     String value,
     Future<void> Function(BuildContext) open, {
     bool active = false,
-    ActionGlyph? leading,
+    IconData? leading,
     bool iconOnly = false,
   }) {
     final color = active ? context.accent : context.ink;
@@ -78,7 +78,7 @@ class _StatsState extends State<Stats> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (leading != null)
-                  ActionIcon(leading, size: iconOnly ? 20 : 18, color: color),
+                  Icon(leading, size: iconOnly ? 20 : 18, color: color),
                 if (!iconOnly) ...[
                   if (leading != null) const SizedBox(width: 5),
                   Flexible(
@@ -90,11 +90,7 @@ class _StatsState extends State<Stats> {
                     ),
                   ),
                   if (leading == null)
-                    ActionIcon(
-                      ActionGlyph.down,
-                      size: 16,
-                      color: context.secondary,
-                    ),
+                    Icon(LumaIcons.down, size: 16, color: context.secondary),
                 ],
               ],
             ),
@@ -122,10 +118,10 @@ class _StatsState extends State<Stats> {
                 () => Navigator.pop(ctx, index),
                 checked: value == v,
                 icon: v == null
-                    ? const ActionIcon(ActionGlyph.grid)
+                    ? const Icon(LumaIcons.grid, size: 20)
                     : label == '供应商'
                     ? Brand(v, size: 19)
-                    : const ActionIcon(ActionGlyph.layers),
+                    : const Icon(LumaIcons.layers, size: 20),
               ),
           ]),
         ),
@@ -156,7 +152,7 @@ class _StatsState extends State<Stats> {
         }
       },
       active: true,
-      leading: ActionGlyph.calendar,
+      leading: LumaIcons.calendar,
     );
     final vendors = filter(
       '供应商',
@@ -190,7 +186,7 @@ class _StatsState extends State<Stats> {
         }
       },
       active: status.isNotEmpty,
-      leading: ActionGlyph.filters,
+      leading: LumaIcons.filter,
       iconOnly: status.isEmpty,
     );
     Widget rule() => Container(color: context.line, width: 1, height: 16);
@@ -271,7 +267,7 @@ class _StatsState extends State<Stats> {
     if (!await confirm(
       context,
       '清空全部用量？',
-      '将删除全部会话日志，包括消息、工具记录和用量。聊天正文会保留，已清除的用量无法重算。启用预算时，已有会话可能因无法核对费用而暂停请求。',
+      '将清除所有会话的调试详情和用量，保留聊天正文及草稿。已清除的用量无法重算。启用预算时，已有会话可能因无法核对费用而暂停请求。',
       '清空',
     )) {
       return;
@@ -354,7 +350,7 @@ class _StatsState extends State<Stats> {
                 children: [
                   IconButton(
                     tooltip: '复制筛选结果',
-                    icon: const ActionIcon(ActionGlyph.copy, size: 22),
+                    icon: const CopyIcon(),
                     onPressed: rows.isEmpty
                         ? null
                         : () async {
@@ -384,7 +380,7 @@ class _StatsState extends State<Stats> {
                               MenuRow(
                                 '统计说明',
                                 () => Navigator.pop(ctx, 'help'),
-                                icon: const ActionIcon(ActionGlyph.info),
+                                icon: const Icon(LumaIcons.info, size: 20),
                               ),
                               MenuRow(
                                 '清空全部用量',
@@ -393,7 +389,7 @@ class _StatsState extends State<Stats> {
                                         all.any((row) => row.state == '进行中')
                                     ? null
                                     : () => Navigator.pop(ctx, 'clear'),
-                                icon: const ActionIcon(ActionGlyph.trash),
+                                icon: const Icon(LumaIcons.delete, size: 20),
                                 tint: Theme.of(ctx).colorScheme.error,
                               ),
                             ]),
@@ -408,14 +404,14 @@ class _StatsState extends State<Stats> {
                             const SingleChildScrollView(
                               padding: EdgeInsets.fromLTRB(24, 0, 24, 24),
                               child: Text(
-                                '统计包含连接测试、手动重试和工具回传。每次请求分别记录。\n\n真实消耗 Tokens 以供应商实报的总量为准。缺少总量时，只在输入和输出均已返回时相加，不按字数估算。\n\n缓存命中率使用有效请求的缓存命中量之和除以这些请求的输入量之和。缺失或冲突的缓存数据不参与计算。\n\n缺失值显示「—」，部分请求缺少用量或成本时标注「部分」。\n\n成本优先采用供应商实报，其余费用按当前模型单价估算。调整单价、汇率或折扣倍率会改变历史估算，实际扣款请以供应商账单为准。未报告缓存命中量时，按未命中估算。分项与总额可能因阶梯价、折扣或舍入有差异。',
+                                '统计包含标题生成、连接测试、手动重试和工具回传。每次请求分别记录。\n\n真实消耗 Tokens 以供应商实报的总量为准。缺少总量时，只在输入和输出均已返回时相加，不按字数计算。\n\n缓存命中率使用有效请求的缓存命中量之和除以这些请求的输入量之和。缺失或冲突的缓存数据不参与计算。\n\n缺失值显示「—」，部分请求缺少用量或成本时标注「部分」。\n\n成本优先采用供应商实报，其余费用按当前模型单价计算。调整单价、汇率或折扣倍率会改变历史费用，分项按对应单价计算。未报告缓存命中量时，按未命中计。分项与总额可能因阶梯价、折扣或舍入有差异。',
                                 style: TextStyle(height: 1.65),
                               ),
                             ),
                           );
                         }
                       },
-                      icon: const ActionIcon(ActionGlyph.more, size: 22),
+                      icon: const Icon(LumaIcons.more, size: 22),
                     ),
                   ),
                 ],
@@ -553,7 +549,7 @@ Widget _request(BuildContext context, RecordRow r) => Padding(
           );
           if (r.cost == null) return title;
           final amount = Text(
-            '${r.data['billed'] == true ? '' : '≈ '}${r.paymentCny == null ? money(r.cost!) : yuan(r.paymentCny!)}',
+            r.paymentCny == null ? money(r.cost!) : yuan(r.paymentCny!),
             style: ctx.small.copyWith(
               fontWeight: FontWeight.w600,
               color: ctx.ink,
@@ -581,11 +577,7 @@ Widget _request(BuildContext context, RecordRow r) => Padding(
         '${r.time.toString().substring(5, 19)}  ·  ${r.state}  ·  ${digits(r.total)} Tokens${r.cost == null ? '\n${r.costNote}' : ''}',
         style: context.small,
       ),
-      trailing: ActionIcon(
-        ActionGlyph.next,
-        size: 18,
-        color: context.secondary,
-      ),
+      trailing: Icon(LumaIcons.next, size: 18, color: context.secondary),
     ),
   ]),
 );
@@ -617,12 +609,12 @@ class _StatusMenuState extends State<_StatusMenu> {
               MenuRow(
                 '状态码',
                 back,
-                icon: const ActionIcon(ActionGlyph.previous),
+                icon: const Icon(LumaIcons.previous, size: 20),
               ),
               MenuRow(
                 '全部',
                 () => finish(state, null),
-                icon: const ActionIcon(ActionGlyph.grid),
+                icon: const Icon(LumaIcons.grid, size: 20),
                 checked: code == null,
               ),
               for (final v in widget.codes.map((e) => e.toString()))
@@ -630,35 +622,35 @@ class _StatusMenuState extends State<_StatusMenu> {
                   v,
                   () => finish(state, code == v ? null : v),
                   checked: code == v,
-                  icon: const ActionIcon(ActionGlyph.hash),
+                  icon: const Icon(LumaIcons.hash, size: 20),
                 ),
             ], key: const ValueKey('codes'))
           : MenuList([
               for (final (v, glyph) in const [
-                ('成功', ActionGlyph.success),
-                ('失败', ActionGlyph.failure),
-                ('已停止', ActionGlyph.stopped),
-                ('已中断', ActionGlyph.interrupted),
+                ('成功', LumaIcons.success),
+                ('失败', LumaIcons.failure),
+                ('已停止', LumaIcons.stop),
+                ('已中断', LumaIcons.interrupted),
               ])
                 MenuRow(
                   v,
                   () => finish(state == v ? null : v, code),
                   checked: state == v,
-                  icon: ActionIcon(glyph),
+                  icon: Icon(glyph, size: 20),
                 ),
               if (widget.codes.isNotEmpty)
                 MenuRow(
                   code == null ? '状态码' : 'HTTP $code',
                   () => setState(() => codes = true),
                   checked: code != null,
-                  icon: const ActionIcon(ActionGlyph.hash),
+                  icon: const Icon(LumaIcons.hash, size: 20),
                   branch: true,
                 ),
               if (state != null || code != null)
                 MenuRow(
                   '清除筛选',
                   () => finish(null, null),
-                  icon: const ActionIcon(ActionGlyph.reset),
+                  icon: const Icon(LumaIcons.reset, size: 20),
                   tint: context.accent,
                 ),
             ], key: const ValueKey('states')),

@@ -73,7 +73,12 @@ Book parseConfig(dynamic raw) {
   if (index is! int || index < 0 || index >= items.length) {
     throw const FormatException('index 供应商下标越界');
   }
-  return Book(items, index);
+  final title = _titleBinding(raw['functionModels']);
+  final book = Book(items, index, title);
+  if (title != book.titleGeneration) {
+    throw const FormatException('functionModels.titleGeneration 引用的供应商或模型不存在');
+  }
+  return book;
 }
 
 // Normalize references together. Reject collisions before a map overwrite

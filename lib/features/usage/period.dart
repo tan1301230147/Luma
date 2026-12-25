@@ -1,5 +1,5 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
-import '../../action_glyph.dart';
+import '../../luma_icons.dart';
 import '../../popover.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../style.dart';
@@ -71,7 +71,7 @@ class PeriodMenu extends StatelessWidget {
             MenuRow(
               '自定义时间',
               () => Navigator.pop(ctx, -2),
-              icon: const ActionIcon(ActionGlyph.calendar),
+              icon: const Icon(LumaIcons.calendar, size: 20),
               branch: true,
               checked: period.kind == -2,
             ),
@@ -173,7 +173,7 @@ class _PeriodPickerState extends State<PeriodPicker> {
               minimumSize: const Size(48, 48),
             ),
             onPressed: () => clock(first),
-            icon: const Icon(Icons.schedule_rounded, size: 16),
+            icon: const Icon(LumaIcons.clock, size: 16),
             label: Text(stamp(d).substring(11)),
           ),
         ],
@@ -193,7 +193,7 @@ class _PeriodPickerState extends State<PeriodPicker> {
               tooltip: '上个月',
               onPressed: () =>
                   setState(() => month = DateTime(month.year, month.month - 1)),
-              icon: const Icon(Icons.chevron_left_rounded),
+              icon: const Icon(LumaIcons.previous, size: 20),
             ),
             Expanded(
               child: Text(
@@ -209,7 +209,7 @@ class _PeriodPickerState extends State<PeriodPicker> {
                   : () => setState(
                       () => month = DateTime(month.year, month.month + 1),
                     ),
-              icon: const Icon(Icons.chevron_right_rounded),
+              icon: const Icon(LumaIcons.next, size: 20),
             ),
           ],
         ),

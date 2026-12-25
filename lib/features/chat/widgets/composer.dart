@@ -118,7 +118,7 @@ extension _Composer on _ChatPageState {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (effort.isEmpty)
-                                  const Icon(Icons.tune_rounded, size: 21)
+                                  const Icon(LumaIcons.filter, size: 21)
                                 else
                                   Flexible(
                                     child: Text(
@@ -126,7 +126,7 @@ extension _Composer on _ChatPageState {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                                const Icon(Icons.expand_more_rounded, size: 17),
+                                const Icon(LumaIcons.down, size: 17),
                               ],
                             ),
                           ),
@@ -139,7 +139,7 @@ extension _Composer on _ChatPageState {
                     style: prism.ButtonStyle.from(
                       minimumSize: const Size.square(48),
                     ),
-                    icon: const Icon(Icons.add_rounded),
+                    icon: const Icon(LumaIcons.add),
                   ),
                   prism.IconButton.filled(
                     tooltip: active ? '停止生成' : '发送',
@@ -157,8 +157,8 @@ extension _Composer on _ChatPageState {
                       }
                     },
                     icon: Icon(
-                      active ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                      size: 25,
+                      active ? LumaIcons.stop : LumaIcons.arrowUp,
+                      size: 22,
                     ),
                   ),
                 ],

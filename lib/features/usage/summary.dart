@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../action_glyph.dart';
+import '../../luma_icons.dart';
 import 'details.dart';
 import 'cost_lines.dart';
 import '../../meter.dart';
@@ -91,7 +91,7 @@ class _SummaryButton extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              ActionIcon(ActionGlyph.down, size: 16, color: context.secondary),
+              Icon(LumaIcons.down, size: 16, color: context.secondary),
             ],
           ),
         ),
@@ -190,19 +190,18 @@ class _SummaryPanel extends StatelessWidget {
             ? row.costNote
             : row.billed
             ? '供应商实报'
-            : '估算 · ${row.rateSource}';
+            : '计价 · ${row.rateSource}';
         return LumaRow(
           contentPadding: EdgeInsets.zero,
-          title: Text('${row.model} · ${row.state}', style: context.strong),
+          title: Text(
+            "${row.isTitle ? '标题生成 · ' : ''}${row.model} · ${row.state}",
+            style: context.strong,
+          ),
           subtitle: Text(
             '${digits(row.total)} Tokens · ${Totals([row]).costSummary} · $source',
             style: context.small,
           ),
-          trailing: ActionIcon(
-            ActionGlyph.next,
-            size: 18,
-            color: context.secondary,
-          ),
+          trailing: Icon(LumaIcons.next, size: 18, color: context.secondary),
           onTap: () => requestDetails(context, row),
         );
       },

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
+import 'package:luma_agent/infrastructure/storage/conversation_store.dart';
 import 'package:luma_agent/file_vault.dart';
 import 'package:luma_agent/meter.dart';
 import 'package:luma_agent/services/diagnostics/trace_store.dart';
@@ -25,6 +26,8 @@ void main() {
     const call = 'call_synthetic_date';
     final turn = Turn(question, g.model);
     final thread = Thread(g.url)..turns.add(turn);
+    final history = ConversationStore(vault);
+    await history.save([thread]);
     final run = store.forThread(thread)!;
     final rows = <RecordRow>[];
     for (var step = 0; step < 2; step++) {
@@ -70,6 +73,7 @@ void main() {
       final row = meter.finish('成功');
       rows.add(row);
       await vault.putRow(row.data);
+      if (step == 1) turn.answer = answer;
       trace.finish(row.data);
       if (step == 0) {
         trace.planTools([(call, 'lookup_date', '{"item":"sample"}')]);
@@ -78,10 +82,12 @@ void main() {
       }
       await store.flush();
     }
-    turn.answer = answer;
+    turn.finish();
+    await history.save([thread]);
     run.endTurn();
     await store.flush();
-    final pack = await store.preview(thread, rows);
+    final restored = (await ConversationStore(FileVault(root)).load()).single;
+    final pack = await store.preview(restored, rows);
     expect(pack.requests, 2);
     expect(pack.incomplete, 0);
     expect(pack.missing, 0);

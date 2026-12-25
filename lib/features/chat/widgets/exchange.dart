@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../action_glyph.dart';
+import '../../../luma_icons.dart';
 import '../../../domain/conversation/conversation.dart';
 import '../../../popover.dart';
 import '../../../services/usage/ledger.dart';
@@ -22,16 +22,8 @@ class Exchange extends StatefulWidget {
   final ValueNotifier<String?>? connection;
   final Thread? thread;
   final Ledger? ledger;
-  final VoidCallback? retry,
-      onEdit,
-      onBranch,
-      onBookmark,
-      onContinue,
-      onUndoContinuation,
-      onCompare,
-      onChanged;
-  final ValueChanged<String>? onQuote;
-  final ValueChanged<String?>? onTrace;
+  final VoidCallback? retry, onBranch, onContinue, onShare, onChanged;
+  final ValueChanged<String>? onTrace;
   const Exchange(
     this.t,
     this.waiting,
@@ -39,14 +31,10 @@ class Exchange extends StatefulWidget {
     super.key,
     this.thread,
     this.ledger,
-    this.onEdit,
     this.onBranch,
-    this.onBookmark,
     this.onContinue,
-    this.onUndoContinuation,
-    this.onCompare,
+    this.onShare,
     this.onChanged,
-    this.onQuote,
     this.onTrace,
     this.busy = false,
     this.runStatus,
@@ -90,16 +78,9 @@ class _ExchangeState extends State<Exchange> {
     if (mounted && t == turn && index != null) select(index);
   }
 
-  Future<void> previousAnswers() async {
-    final turn = t;
-    final index = await pickVersion(context, turn, selected: turn.versionIndex);
-    if (mounted && t == turn && index != null) select(index);
-  }
-
-  Future<void> copy(String text, String label, {bool plain = false}) async {
+  Future<void> copy(String text, String label) async {
     try {
-      final content = plain ? await plainReply(text) : text;
-      await Clipboard.setData(ClipboardData(text: content));
+      await Clipboard.setData(ClipboardData(text: text));
       if (mounted) toast(context, label);
     } catch (_) {
       if (mounted) toast(context, '复制失败，请重试');
@@ -111,7 +92,6 @@ class _ExchangeState extends State<Exchange> {
     openReader(
       context,
       t.answer,
-      onQuote: locked ? null : widget.onQuote,
       lineHeight: owner?.lineHeight,
       onLineHeight: (value) {
         if (!mounted || owner == null || owner != widget.thread || locked) {
@@ -123,74 +103,34 @@ class _ExchangeState extends State<Exchange> {
     );
   }
 
-  Future<void> more(BuildContext anchor) async {
+  Future<void> more(BuildContext anchor, VoidCallback? requests) async {
     final turn = t;
     final version = turn.current;
-    final answer = version.answer;
-    final lockedAtOpen = locked;
-    bool canUndo() =>
-        mounted &&
-        !locked &&
-        t.current == version &&
-        t.answer == answer &&
-        t.canUndoContinuation &&
-        widget.onUndoContinuation != null;
-
-    Future<void> undo() async {
-      if (!canUndo()) return;
-      final confirmed = await confirm(
-        context,
-        '撤销本次续写？',
-        '仅移除上次续写追加的文字，已产生的用量和费用不变。',
-        '撤销',
-      );
-      if (confirmed && canUndo()) widget.onUndoContinuation!();
-    }
-
-    final options = <(String, IconData, VoidCallback)>[
-      if (turn.answer.isNotEmpty) ...[
+    final options = <(String, Widget, VoidCallback)>[
+      if (!locked && widget.retry != null)
         (
-          '复制纯文本',
-          Icons.text_snippet_outlined,
-          () => copy(t.answer, '已复制纯文本', plain: true),
+          t.error.isEmpty ? '重新生成' : '重试',
+          const Icon(LumaIcons.refresh, size: 20),
+          widget.retry!,
         ),
-        if (!locked && widget.onQuote != null)
-          (
-            '引用回复',
-            Icons.format_quote_rounded,
-            () => widget.onQuote!(turn.answer),
-          ),
-      ],
-      if (!locked) ...[
-        if (widget.onTrace case final open?)
-          ('导出本轮记录', Icons.file_download_outlined, () => open(null)),
-        if (turn.versions.length > 1)
-          ('查看其他版本', Icons.history_rounded, previousAnswers),
-        if (widget.onEdit case final edit?) ('编辑问题', Icons.edit_outlined, edit),
-        if (widget.onBranch case final branch?)
-          ('从此处分支', Icons.fork_right_rounded, branch),
-        if (widget.onCompare case final add?)
-          ('用其他模型回答', Icons.compare_rounded, add),
-      ],
+      if (!locked && widget.onBranch != null)
+        ('从此处分支', const Icon(LumaIcons.branch), widget.onBranch!),
+      if (requests != null) ('请求明细', const Icon(LumaIcons.receipt), requests),
     ];
     final action = await popover<VoidCallback>(
       anchor,
       Builder(
         builder: (ctx) => MenuList([
           for (final (label, icon, handler) in options)
-            MenuRow(label, () => Navigator.pop(ctx, handler), icon: Icon(icon)),
-          if (canUndo())
-            MenuRow(
-              '撤销本次续写',
-              () => Navigator.pop<VoidCallback>(ctx, undo),
-              icon: const Icon(Icons.undo_rounded),
-              tint: Theme.of(ctx).colorScheme.error,
-            ),
+            MenuRow(label, () => Navigator.pop(ctx, handler), icon: icon),
         ]),
       ),
       width: 196,
     );
-    if (mounted && t == turn && !widget.waiting && (!locked || lockedAtOpen)) {
+    if (mounted &&
+        turn == t &&
+        version == t.current &&
+        (!locked || action == requests)) {
       action?.call();
     }
   }
@@ -252,7 +192,7 @@ class _ExchangeState extends State<Exchange> {
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               foregroundColor: context.secondary,
             ),
-            icon: const ActionIcon(ActionGlyph.copy, size: 18),
+            icon: const CopyIcon(),
             onPressed: () => copy(t.question, '已复制提问'),
           ),
         ] else
@@ -289,7 +229,7 @@ class _ExchangeState extends State<Exchange> {
         onPressed: locked || t.versionIndex == 0
             ? null
             : () => select(t.versionIndex - 1),
-        icon: const ActionIcon(ActionGlyph.previous),
+        icon: const Icon(LumaIcons.previous, size: 20),
       ),
       Flexible(
         child: Tooltip(
@@ -306,12 +246,12 @@ class _ExchangeState extends State<Exchange> {
         onPressed: locked || t.versionIndex == t.versions.length - 1
             ? null
             : () => select(t.versionIndex + 1),
-        icon: const ActionIcon(ActionGlyph.next),
+        icon: const Icon(LumaIcons.next, size: 20),
       ),
     ],
   );
 
-  Widget actions([Widget? duration]) {
+  Widget actions([Widget? duration, VoidCallback? requests]) {
     final compact = context.compactDesktopControls;
     final textStyle = TextButton.styleFrom(
       minimumSize: Size(48, compact ? 30 : 48),
@@ -321,7 +261,7 @@ class _ExchangeState extends State<Exchange> {
     return IconButtonTheme(
       data: IconButtonThemeData(
         style: IconButton.styleFrom(
-          minimumSize: compact ? const Size.square(30) : const Size(44, 48),
+          minimumSize: compact ? const Size.square(40) : const Size.square(48),
           padding: compact
               ? EdgeInsets.zero
               : const EdgeInsets.symmetric(horizontal: 6),
@@ -331,69 +271,67 @@ class _ExchangeState extends State<Exchange> {
           iconSize: 21,
         ),
       ),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (t.versions.length > 1) versions(textStyle),
-          if (t.answer.isNotEmpty)
-            IconButton(
-              tooltip: '复制回复',
-              onPressed: () => copy(t.answer, '已复制 Markdown'),
-              icon: const ActionIcon(ActionGlyph.copy),
+          Padding(
+            padding: EdgeInsets.only(
+              top: compact ? 5 : 2,
+              bottom: compact ? 3 : 0,
             ),
-          if (widget.retry != null)
-            IconButton(
-              tooltip: t.error.isEmpty ? '重新生成' : '重试',
-              onPressed: locked ? null : widget.retry,
-              icon: const ActionIcon(ActionGlyph.reset),
-            ),
-          if (t.answer.isNotEmpty)
-            IconButton(
-              tooltip: '沉浸阅读',
-              onPressed: read,
-              icon: const Icon(Icons.open_in_full_rounded),
-            ),
-          if (widget.onBookmark != null)
-            IconButton(
-              tooltip: t.bookmarked ? '取消书签' : '添加书签',
-              isSelected: t.bookmarked,
-              selectedIcon: Icon(Icons.bookmark_rounded, color: context.accent),
-              icon: const Icon(Icons.bookmark_border_rounded),
-              onPressed: locked ? null : widget.onBookmark,
-            ),
-          if (t.answer.isNotEmpty ||
-              (!locked &&
-                  (t.versions.length > 1 ||
-                      widget.onEdit != null ||
-                      widget.onBranch != null ||
-                      widget.onCompare != null)))
-            Row(
-              mainAxisSize: MainAxisSize.min,
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Builder(
-                  builder: (anchor) => IconButton(
-                    tooltip: '更多操作',
-                    onPressed: () => more(anchor),
-                    icon: const ActionIcon(ActionGlyph.more),
+                if (t.answer.isNotEmpty)
+                  IconButton(
+                    tooltip: '复制回复',
+                    onPressed: () => copy(t.answer, '已复制 Markdown'),
+                    icon: const CopyIcon(),
                   ),
-                ),
-                const SizedBox(width: 4),
-                timestamp(t.current.finishedAt ?? t.current.time),
-                if (duration != null) ...[
-                  ExcludeSemantics(
-                    child: Text(
-                      ' · ',
-                      style: context.timestampStyle.copyWith(
-                        color: context.secondary.withValues(alpha: .65),
-                      ),
+                if (t.answer.isNotEmpty && widget.onShare != null)
+                  IconButton(
+                    tooltip: '分享',
+                    onPressed: widget.onShare,
+                    icon: const Icon(LumaIcons.share, size: 18),
+                  ),
+                if (t.answer.isNotEmpty)
+                  IconButton(
+                    tooltip: '沉浸阅读',
+                    onPressed: read,
+                    icon: const Icon(LumaIcons.fullscreen, size: 18),
+                  ),
+                if (requests != null ||
+                    !locked &&
+                        (widget.retry != null || widget.onBranch != null))
+                  Builder(
+                    builder: (anchor) => IconButton(
+                      tooltip: '更多操作',
+                      onPressed: () => more(anchor, requests),
+                      icon: const Icon(LumaIcons.moreVertical, size: 18),
                     ),
                   ),
-                  Flexible(child: duration),
-                ],
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(width: 6),
+                    timestamp(t.current.finishedAt ?? t.current.time),
+                    if (duration != null) ...[
+                      ExcludeSemantics(
+                        child: Text(
+                          ' · ',
+                          style: context.timestampStyle.copyWith(
+                            color: context.secondary.withValues(alpha: .65),
+                          ),
+                        ),
+                      ),
+                      Flexible(child: duration),
+                    ],
+                  ],
+                ),
               ],
-            )
-          else
-            ?duration,
+            ),
+          ),
           if (widget.onContinue != null && t.canContinue)
             TextButton(
               style: textStyle,
@@ -405,7 +343,7 @@ class _ExchangeState extends State<Exchange> {
     );
   }
 
-  Iterable<Widget> _timeline(bool locked) sync* {
+  Iterable<Widget> _timeline() sync* {
     final answer = t.current;
     final text = answer.answer;
     final steps = ToolActivityCard.forAnswer(
@@ -422,7 +360,6 @@ class _ExchangeState extends State<Exchange> {
         key: start == 0 ? ValueKey(answer.id) : null,
         streaming: streaming,
         lineHeight: widget.thread?.lineHeight,
-        onQuote: locked ? null : widget.onQuote,
       ),
     );
     for (final step in steps) {
@@ -497,7 +434,7 @@ class _ExchangeState extends State<Exchange> {
               style: context.small.copyWith(color: context.accent),
             ),
           ),
-        ..._timeline(locked),
+        ..._timeline(),
         if (widget.waiting && widget.connection != null)
           ValueListenableBuilder<String?>(
             valueListenable: widget.connection!,

@@ -89,7 +89,7 @@ class _SkillImportState extends State<_SkillImportPage> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
+                    trailing: const Icon(LumaIcons.next),
                     onTap: () => Navigator.pop(ctx, s),
                   );
                 },
@@ -178,18 +178,18 @@ class _SkillImportState extends State<_SkillImportPage> {
       _heading(context, '从本机导入'),
       Group([
         LumaRow(
-          leading: const Icon(Icons.folder_open_rounded, size: 20),
+          leading: const Icon(LumaIcons.folder, size: 20),
           title: const Text('选择目录'),
           subtitle: const Text('包含 SKILL.md、参考资料和脚本'),
-          trailing: const Icon(Icons.chevron_right_rounded),
+          trailing: const Icon(LumaIcons.next),
           onTap: busy ? null : () => _preview(_directory),
         ),
         const LumaRowDivider(leadingWidth: 20),
         LumaRow(
-          leading: const Icon(Icons.upload_file_outlined, size: 20),
+          leading: const Icon(LumaIcons.upload, size: 20),
           title: const Text('选择文件'),
           subtitle: const Text('SKILL.md 或 ZIP 压缩包'),
-          trailing: const Icon(Icons.chevron_right_rounded),
+          trailing: const Icon(LumaIcons.next),
           onTap: busy ? null : () => _preview(_file),
         ),
       ]),

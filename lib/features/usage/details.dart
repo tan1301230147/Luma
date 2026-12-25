@@ -1,7 +1,7 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
-import '../../action_glyph.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../luma_icons.dart';
 import '../../meter.dart';
 import '../../style.dart';
 
@@ -100,7 +100,7 @@ class RequestPage extends StatelessWidget {
                         if (id && e.value != '—')
                           IconButton(
                             tooltip: '复制${e.key}',
-                            icon: const ActionIcon(ActionGlyph.copy, size: 18),
+                            icon: const CopyIcon(),
                             onPressed: () {
                               Clipboard.setData(ClipboardData(text: e.value));
                               toast(context, '已复制${e.key}');
@@ -142,7 +142,7 @@ class RequestPage extends StatelessWidget {
           IconButton(
             tooltip: '关闭请求详情',
             onPressed: () => Navigator.pop(context),
-            icon: const ActionIcon(ActionGlyph.close),
+            icon: const Icon(LumaIcons.close, size: 20),
           ),
         ],
       ),
@@ -153,7 +153,7 @@ class RequestPage extends StatelessWidget {
             if (onTrace != null)
               LumaRow(
                 title: const Text('导出本次请求'),
-                leading: const Icon(Icons.file_download_outlined),
+                leading: const Icon(LumaIcons.download),
                 onTap: () => onTrace!(r.id),
               ),
             section('基本信息', {
@@ -217,7 +217,11 @@ class RequestPage extends StatelessWidget {
               '供应商名称': r.name,
               '地址': d['host'] ?? '—',
               '接口': d['protocol'] ?? '—',
-              '类型': d['test'] == true ? '连接测试' : '对话',
+              '类型': r.isTitle
+                  ? '标题生成'
+                  : d['test'] == true
+                  ? '连接测试'
+                  : '对话',
               '返回模型': d['returned'] ?? '—',
               '单价 · 输入/输出/读/写': rate?.join(' / ') ?? '—',
               '响应 ID': d['responseId'] ?? '—',
@@ -254,7 +258,7 @@ class _RequestPaymentState extends State<_RequestPayment> {
           child: LumaRow(
             contentPadding: EdgeInsets.zero,
             title: Text(expanded ? '收起原始计价' : '展开原始计价'),
-            trailing: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+            trailing: Icon(expanded ? LumaIcons.up : LumaIcons.down),
             onTap: () => setState(() => expanded = !expanded),
           ),
         ),

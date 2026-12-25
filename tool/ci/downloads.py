@@ -6,6 +6,7 @@ import re
 from urllib.parse import quote
 
 
+CHECKS = "SHA256SUMS.txt"
 DIRECTORY = Path("screenshots/download")
 # Package suffix, format, CPU and background colour. Order is also the download order.
 PLATFORMS = {
@@ -13,12 +14,12 @@ PLATFORMS = {
         ("arm64-v8a.apk", "APK", "ARMv8", "#147749"),
         ("armeabi-v7a.apk", "APK", "ARMv7", "#218550"),
     ],
-    "iOS": [("arm64-unsigned.ipa", "IPA", "ARM64", "#246698")],
     "Windows": [(f"{arch}-{ext}", label, cpu, color)
                 for arch, cpu in (("x64", "x64"), ("arm64", "ARM64"))
                 for ext, label, color in (("setup.exe", "安装版", "#126aa5"),
                                           ("portable.zip", "便携版", "#087d90"))],
     "macOS": [("x64.dmg", "DMG", "Intel x64", "#176ba0")],
+    "iOS": [("arm64-unsigned.ipa", "IPA", "ARM64", "#246698")],
     "Linux": [(f"{arch}.{ext}", label, cpu, color)
               for arch, cpu in (("x64", "x64"),)
               for ext, label, color in (("AppImage", "AppImage", "#c04421"),
@@ -100,10 +101,14 @@ def table(repo, tag, commit):
     rows = {system: [] for system in PLATFORMS}
     for name, system, label, cpu, _ in packages():
         image = f"{images}{DIRECTORY.as_posix()}/{name}.svg"
-        rows[system].append(f"[![{system} {label} · {cpu}]({image})]({base}{asset_name(name, tag)})")
-    rows["iOS"][0] += f" 未签名 · [Sideloadly 自签名安装](https://github.com/{repo}/blob/{commit}/Sideloadly.md)"
-    lines = ["| 平台 | 下载 |", "| --- | --- |"]
-    lines.extend(f"| {system} | {'<br>'.join(links)} |" for system, links in rows.items())
+        rows[system].append(f"[![{system} {cpu} {label}]({image})]({base}{asset_name(name, tag)})")
+    rows["iOS"][0] += f" 未签名 · [自签名教程](https://github.com/{repo}/blob/{commit}/Sideloadly.md)"
+    lines = ["| 平台 | 安装包 |", "| --- | --- |"]
+    lines.extend(f"| {system} | {' '.join(links)} |" for system, links in rows.items())
+    lines.append(f"| 源码 | [Luma 与构建脚本](https://github.com/{repo}/archive/{commit}.zip) · "
+                 "[AIMux 0.8.1](https://github.com/arcships/aimux/archive/edbc075bcf88dd0fed25d0784368961c33c054ce.zip) · "
+                 "[Prism UI 0.2.0](https://pub.dev/api/archives/prism_ui-0.2.0.tar.gz) |")
+    lines.append(f"| 文件校验 | [SHA-256]({base}{CHECKS}) |")
     return "\n".join(lines)
 
 

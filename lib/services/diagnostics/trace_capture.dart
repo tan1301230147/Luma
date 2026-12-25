@@ -23,6 +23,7 @@ final class RequestTrace {
       };
   final TraceRun _run;
   bool _first = false;
+  int _startOffset = 0;
 
   final String _secret;
   final _TextAttachments _attachments;
@@ -240,13 +241,18 @@ final class RequestTrace {
 
   void _write(_TraceInput? input) {
     final store = _run._store;
-    final turn = _run._thread.turns
-        .where((t) => t.id == _identity['turnId'])
-        .firstOrNull;
+    final index = _run._thread.indexOfTurn(_identity['turnId']);
+    final turn = index < 0 ? null : _run._thread.turns[index];
     if (input == null && turn?.continuing == true) {
       _identity['continuation'] = true;
     }
     final question = turn?.question;
+    final answer = turn?.versions
+        .where((v) => v.id == _identity['attemptId'])
+        .firstOrNull
+        ?.answer;
+    if (input == null) _startOffset = answer?.length ?? 0;
+    final managed = store._disk.log.manages(_run._session);
     unawaited(
       store
           ._queue(() async {
@@ -254,18 +260,25 @@ final class RequestTrace {
             final lines = <Json>[];
             if (input == null) {
               final at = _identity['started'] as String;
+              String? questionRef;
               if (_first) {
-                lines.add(
-                  event(
-                    'event_msg',
-                    {'type': 'task_started', 'turn_id': _identity['turnId']},
-                    at,
-                    _identity,
-                  ),
-                );
+                if (!managed) {
+                  lines.add(
+                    event(
+                      'event_msg',
+                      {'type': 'task_started', 'turn_id': _identity['turnId']},
+                      at,
+                      _identity,
+                    ),
+                  );
+                }
                 if (question != null) {
                   final text = _Scrubber([_secret]).text(question);
-                  lines.addAll(_userMessages(text, at, _identity));
+                  if (managed && text == question) {
+                    questionRef = _digest(text).toString();
+                  } else {
+                    lines.addAll(_userMessages(text, at, _identity));
+                  }
                 }
               }
               lines.add(
@@ -273,7 +286,7 @@ final class RequestTrace {
                   'turn_context',
                   {'turn_id': _identity['turnId'], 'model': _identity['model']},
                   at,
-                  _identity,
+                  {..._identity, 'questionRef': ?questionRef},
                 ),
               );
             } else {
@@ -283,7 +296,30 @@ final class RequestTrace {
                 _run._previous,
               );
               _run._previous = prefix;
-              lines.addAll(encoded);
+              // A matching request owns a range of the canonical reply. The
+              // digest prevents an undo or retry from resolving to other text.
+              for (final line in encoded) {
+                final payload = line['payload'];
+                if (managed &&
+                    answer != null &&
+                    payload['type'] == 'message' &&
+                    payload['role'] == 'assistant') {
+                  final text = payload['content'][0]['text'] as String;
+                  final offset = answer.indexOf(text, _startOffset);
+                  if (offset >= 0) {
+                    encoded.last['luma'] = {
+                      ...encoded.last['luma'] as Json,
+                      'answerRef': {
+                        'start': offset,
+                        'length': text.length,
+                        'digest': _digest(text).toString(),
+                      },
+                    };
+                    continue;
+                  }
+                }
+                lines.add(line);
+              }
             }
             if (_run._active) {
               await store._disk.log.append(
@@ -483,11 +519,6 @@ Future<(List<Json>, _Prefix?)> _encodeTrace(
     }
     flush();
     scrub.deltas(events);
-    for (final event in events) {
-      if (event['event'] case final String name) body.writeln('event: $name');
-      final value = event['data'];
-      body.writeln('data: ${value == '[DONE]' ? value : jsonEncode(value)}\n');
-    }
   } else if (raw.isNotEmpty) {
     try {
       body.write(jsonEncode(cleanFrame(jsonDecode(raw), scrub)));

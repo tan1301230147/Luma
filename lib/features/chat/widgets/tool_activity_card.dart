@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../luma_icons.dart';
 import '../../../domain/conversation/conversation.dart';
 import '../../../services/agent/activity.dart' show searchSourceTitle;
 import '../../../shared/markdown/view.dart';
@@ -282,10 +283,7 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                        trailing: const Icon(
-                          Icons.open_in_new_rounded,
-                          size: 18,
-                        ),
+                        trailing: const Icon(LumaIcons.externalLink, size: 18),
                         onTap: () => openExternalLink(context, source.key),
                       ),
                   ],
@@ -321,13 +319,13 @@ class _ActivityLine extends StatelessWidget {
         ? context.accent
         : context.secondary;
     final icon = failed
-        ? Icons.error_outline_rounded
+        ? LumaIcons.failure
         : switch (status) {
-            '待回答' => Icons.forum_outlined,
-            '待确认' => Icons.lock_clock_outlined,
-            '进行中' || '进行中 · 已中断' => Icons.schedule_rounded,
-            '已中断' => Icons.pause_circle_outline_rounded,
-            _ => Icons.check_rounded,
+            '待回答' => LumaIcons.messages,
+            '待确认' => LumaIcons.approval,
+            '进行中' || '进行中 · 已中断' => LumaIcons.clock,
+            '已中断' => LumaIcons.interrupted,
+            _ => LumaIcons.done,
           };
     return Row(
       spacing: 6,
@@ -366,7 +364,7 @@ class _ActivityLine extends StatelessWidget {
         ),
         if (expanded != null)
           Icon(
-            expanded! ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            expanded! ? LumaIcons.up : LumaIcons.down,
             size: 18,
             color: context.secondary,
           ),

@@ -14,7 +14,7 @@ Future<Memory> launch(WidgetTester w, {bool broken = false}) async {
   await v.save('gateway', Book([g]).toJson());
   final thread = Thread(g.url)
     ..turns.add(Turn("example question", "m")..answer = "retained original");
-  await v.save('history', [thread]);
+  await v.seedThreads([thread]);
   v.rows.add({
     'id': '123',
     'time': 1000,

@@ -11,7 +11,7 @@ from urllib.parse import quote
 import changelog
 import downloads
 
-CHECKS = "SHA256SUMS.txt"
+CHECKS = downloads.CHECKS
 MIN_PACKAGE_SIZE = 1_000_000
 
 
@@ -35,31 +35,9 @@ def check_tag(repo, tag, commit, required=False):
         raise RuntimeError(f"Missing tag: {tag}")
 
 
-def release_notes(repo, tag, commit, title, version):
-    base = f"https://github.com/{repo}/releases/download/{quote(tag)}/"
-    lines = [f"## {title}", "", "### 本次更新", "", changelog.changes(), ""]
-    if version.startswith("0."):
-        lines.append("**升级提示**　沿用 2.x 的 `v2` 数据目录。版本号已重新编号，部分系统可能视为降级，安装前请先备份数据。")
-    elif version.startswith("2."):
-        lines.extend([
-            "**从 1.x 升级前请先备份重要资料。** Luma 2 使用独立的 `v2` 数据目录，保留旧文件，不迁移历史会话。",
-            "请重新导入配置或手动设置供应商。导入前核对供应商地址、API Key 等敏感字段，勿分享明文配置。",
-        ])
-    else:
-        lines.append("**升级提示**　请先备份重要资料，勿分享含 API Key 的明文配置文件。")
-    lines.extend([
-        "", "### 下载", "",
-        "多数 Android 手机和平板选 **ARMv8**。使用 Intel 或 AMD 处理器的 Windows 电脑选 **x64 安装版**。",
-        "请使用本页的 SHA-256 校验清单核对下载的文件。", "",
-        downloads.table(repo, tag, commit),
-    ])
-    lines.extend(["", f"[SHA-256 校验清单]({base}{CHECKS})", "",
-                  "Android 使用项目发布签名。Windows 未做代码签名，macOS 使用临时签名，未做 Apple 公证。",
-                  "", f"[对应源码及构建脚本](https://github.com/{repo}/archive/{commit}.zip) · "
-                  "[AIMux 0.8.1 源码](https://github.com/arcships/aimux/archive/edbc075bcf88dd0fed25d0784368961c33c054ce.zip) · "
-                  "[Prism UI 0.2.0 源码](https://pub.dev/api/archives/prism_ui-0.2.0.tar.gz) · "
-                  f"源代码提交 [{commit[:10]}](https://github.com/{repo}/commit/{commit})"])
-    return "\n".join(lines)
+def release_notes(repo, tag, commit):
+    installation = "### 安装\n\n" + downloads.table(repo, tag, commit)
+    return "\n\n".join(filter(None, [changelog.changes(), installation]))
 
 
 def manifest(packages):
@@ -186,7 +164,7 @@ def main():
             print(release["html_url"])
             archive_changes(repo, commit, tag, archive)
             return
-    notes = release_notes(repo, tag, commit, title, version)
+    notes = release_notes(repo, tag, commit)
     if not matches:
         release = api(endpoint, "-X", "POST", "-F", "draft=true", "-F", "prerelease=false", "-f", f"tag_name={tag}",
                       "-f", f"target_commitish={commit}", "-f", f"name={title}", "-f", f"body={notes}")

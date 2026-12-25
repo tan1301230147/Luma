@@ -4,9 +4,8 @@ import '../../domain/conversation/conversation.dart';
 import '../../style.dart';
 
 enum HistorySection {
-  all('全部'),
+  active('对话'),
   pinned('置顶'),
-  bookmarks('书签'),
   archived('归档');
 
   final String label;
@@ -34,21 +33,8 @@ class HistoryHit {
   Turn? get turn => index == null ? null : thread.turns[index!];
 }
 
-Iterable<HistoryHit> turnHits(
-  Thread thread,
-  RegExp? query, {
-  bool bookmarks = false,
-}) sync* {
+Iterable<HistoryHit> turnHits(Thread thread, RegExp query) sync* {
   for (final (i, turn) in thread.turns.indexed) {
-    if (bookmarks && !turn.bookmarked) continue;
-    if (query == null) {
-      yield HistoryHit(
-        thread,
-        turn.answer.isEmpty ? turn.question : turn.answer,
-        index: i,
-      );
-      continue;
-    }
     for (final text in [turn.question, turn.answer]) {
       final match = query.firstMatch(text);
       if (match == null) continue;
@@ -58,7 +44,7 @@ Iterable<HistoryHit> turnHits(
   }
 }
 
-/// Keep the store's order within each group. Search and bookmarks address
+/// Keep the store's order within each group. Search addresses
 /// individual turns, while the default list has only one row per thread.
 Iterable<HistoryHit> historyHits(
   List<Thread> items,
@@ -66,25 +52,25 @@ Iterable<HistoryHit> historyHits(
   RegExp? query, {
   String? tag,
 }) sync* {
-  final bookmarks = section == HistorySection.bookmarks;
   for (final pinned in [true, false]) {
     for (final thread in items) {
       if (thread.temporary ||
           thread.pinned != pinned ||
           (tag != null && !thread.tags.contains(tag)) ||
           (section == HistorySection.archived && !thread.archived) ||
+          (section == HistorySection.active &&
+              query == null &&
+              thread.archived) ||
           (section == HistorySection.pinned && !pinned)) {
         continue;
       }
-      if (bookmarks || query != null) {
+      if (query != null) {
         var found = false;
-        for (final hit in turnHits(thread, query, bookmarks: bookmarks)) {
+        for (final hit in turnHits(thread, query)) {
           found = true;
           yield hit;
         }
-        if (found || bookmarks) continue;
-      }
-      if (query != null) {
+        if (found) continue;
         final tags = thread.tags.map((tag) => '#$tag').join(' ');
         for (final text in [thread.title, tags, thread.draft]) {
           final match = query.firstMatch(text);
@@ -92,6 +78,13 @@ Iterable<HistoryHit> historyHits(
           yield HistoryHit(thread, text, start: match.start);
           break;
         }
+        continue;
+      }
+      if (thread.listing?['preview'] case final String text) {
+        yield HistoryHit(
+          thread,
+          thread.draft.trim().isEmpty ? text : thread.draft,
+        );
         continue;
       }
       final last = thread.turns.lastOrNull;

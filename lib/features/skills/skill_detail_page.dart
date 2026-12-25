@@ -87,7 +87,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
         const SizedBox(height: 12),
         Group([
           LumaRow(
-            leading: Icon(Icons.info_outline_rounded, color: context.accent),
+            leading: Icon(LumaIcons.info, color: context.accent),
             title: const Text('使用与权限'),
             subtitle: Text(
               '指令和点名的参考资料会发给模型。导入和启用不会执行脚本，聊天中运行本地脚本需要你确认。',
@@ -129,12 +129,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
         ]),
         _heading(context, '技能内容'),
         Group([
-          _document(
-            context,
-            'SKILL.md',
-            skill.body,
-            Icons.description_outlined,
-          ),
+          _document(context, 'SKILL.md', skill.body, LumaIcons.file),
           if (skill.scripts.isNotEmpty) ...[
             const Divider(height: 1, indent: 16),
             ExpansionTile(
@@ -146,8 +141,8 @@ class _SkillDetailState extends State<_SkillDetailPage> {
                 for (final file in skill.scripts.entries)
                   LumaRow(
                     title: Text(file.key),
-                    leading: const Icon(Icons.code_rounded),
-                    trailing: const Icon(Icons.chevron_right_rounded),
+                    leading: const Icon(LumaIcons.code),
+                    trailing: const Icon(LumaIcons.next),
                     onTap: () => Navigator.push<void>(
                       context,
                       MaterialPageRoute(
@@ -167,12 +162,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
               collapsedShape: const Border(),
               children: [
                 for (final file in refs.entries)
-                  _document(
-                    context,
-                    file.key,
-                    file.value,
-                    Icons.article_outlined,
-                  ),
+                  _document(context, file.key, file.value, LumaIcons.article),
               ],
             ),
           ],
@@ -186,7 +176,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
         else ...[
           FilledButton.tonalIcon(
             onPressed: busy ? null : () => _openImport(context, store, skill),
-            icon: const Icon(Icons.update_rounded),
+            icon: const Icon(LumaIcons.refresh),
             label: const Text('更新技能'),
           ),
           const SizedBox(height: 12),
@@ -195,7 +185,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
             style: TextButton.styleFrom(
               foregroundColor: Theme.of(context).colorScheme.error,
             ),
-            icon: const Icon(Icons.delete_outline_rounded),
+            icon: const Icon(LumaIcons.delete),
             label: const Text('删除技能'),
           ),
         ],
@@ -211,7 +201,7 @@ class _SkillDetailState extends State<_SkillDetailPage> {
   ) => LumaRow(
     leading: Icon(icon, color: context.accent),
     title: Text(name),
-    trailing: const Icon(Icons.chevron_right_rounded),
+    trailing: const Icon(LumaIcons.next),
     onTap: () => Navigator.push<void>(
       context,
       MaterialPageRoute(

@@ -1,5 +1,6 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../style.dart';
 
@@ -92,7 +93,7 @@ class _ChooserState extends State<Chooser> {
         children: [
           if (active)
             Icon(
-              Icons.check_circle_rounded,
+              LumaIcons.success,
               color: context.accent,
               semanticLabel: '当前模型',
               size: 20,
@@ -102,7 +103,7 @@ class _ChooserState extends State<Chooser> {
               tooltip: '${marked ? '取消收藏' : '收藏'} $id',
               style: IconButton.styleFrom(minimumSize: const Size.square(48)),
               icon: Icon(
-                marked ? Icons.star_rounded : Icons.star_outline_rounded,
+                marked ? LumaIcons.favorited : LumaIcons.favorite,
                 color: marked ? context.accent : context.secondary,
               ),
               onPressed: saving ? null : () => favorite(i, id),
@@ -174,7 +175,7 @@ class _ChooserState extends State<Chooser> {
                       title: const Text('跟随当前模型'),
                       selected: widget.assistantDefault == ('', ''),
                       trailing: widget.assistantDefault == ('', '')
-                          ? const Icon(Icons.check_circle_rounded)
+                          ? const Icon(LumaIcons.success)
                           : null,
                       onTap: () => Navigator.pop(context, (-1, '')),
                     ),

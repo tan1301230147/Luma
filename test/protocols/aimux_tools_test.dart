@@ -1,3 +1,4 @@
+import '../support/rollout_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -196,7 +197,7 @@ void main() {
       final pair = (first['input'] as List).skip(2).toList();
       expect(pair, hasLength(2));
       expect(pair.last['output'], contains('UTC'));
-      final restored = Thread.from(jsonDecode(jsonEncode(c.current!.toJson())));
+      final restored = restartSession(c.current!);
       expect(restored.turns.single.current.initialClock, isNull);
       calls.add('local_time');
       final second = await send(clock, text: '现在几点', follow: true, expected: 2);

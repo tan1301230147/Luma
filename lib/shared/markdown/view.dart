@@ -7,6 +7,7 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../luma_icons.dart';
 import '../../features/preview/diagram.dart';
 import '../../features/preview/preview.dart';
 import '../../style.dart';
@@ -57,21 +58,16 @@ Future<void> _copy(BuildContext context, String value, String name) async {
   }
 }
 
-class _QuoteArea extends StatefulWidget {
-  final ValueChanged<String>? onQuote;
+class _SelectionArea extends StatefulWidget {
   final String Function() allText;
   final Widget child;
-  const _QuoteArea({
-    required this.onQuote,
-    required this.child,
-    required this.allText,
-  });
+  const _SelectionArea({required this.child, required this.allText});
 
   @override
-  State<_QuoteArea> createState() => _QuoteAreaState();
+  State<_SelectionArea> createState() => _SelectionAreaState();
 }
 
-class _QuoteAreaState extends State<_QuoteArea> {
+class _SelectionAreaState extends State<_SelectionArea> {
   String _selected = '';
   final _hold = ValueNotifier(_SelectionMode.none);
   final _area = GlobalKey<SelectionAreaState>();
@@ -110,14 +106,6 @@ class _QuoteAreaState extends State<_QuoteArea> {
     return AdaptiveTextSelectionToolbar.buttonItems(
       anchors: region.contextMenuAnchors,
       buttonItems: [
-        if (text.isNotEmpty && widget.onQuote != null)
-          ContextMenuButtonItem(
-            label: '引用',
-            onPressed: () {
-              finish();
-              widget.onQuote!(text);
-            },
-          ),
         for (final item in region.contextMenuButtonItems)
           if (item.kind == ContextMenuButtonKind.selectAll)
             localizedTextAction(
@@ -140,18 +128,6 @@ class _QuoteAreaState extends State<_QuoteArea> {
             )
           else
             localizedTextAction(item),
-        if (text.isNotEmpty)
-          ContextMenuButtonItem(
-            label: '复制为引用',
-            onPressed: () {
-              finish();
-              _copy(
-                context,
-                text.split('\n').map((s) => '> $s').join('\n'),
-                '引用',
-              );
-            },
-          ),
       ],
     );
   }
@@ -193,7 +169,6 @@ class MarkdownView extends StatefulWidget {
   final String fallback;
   final bool animate;
   final bool streaming;
-  final ValueChanged<String>? onQuote;
   final double lineHeight;
   final Map<Node, GlobalKey> headingKeys;
 
@@ -202,7 +177,6 @@ class MarkdownView extends StatefulWidget {
     this.fallback = '',
     this.animate = false,
     this.streaming = false,
-    this.onQuote,
     this.headingKeys = const {},
     this.lineHeight = 1.56,
     super.key,
@@ -251,7 +225,6 @@ class _MarkdownViewState extends State<MarkdownView> {
                 widget.streaming,
                 widget.animate,
                 widget.lineHeight,
-                widget.onQuote,
                 {
                   for (final h in node.headings)
                     if (widget.headingKeys[h] != null)
@@ -308,8 +281,7 @@ class _MarkdownViewState extends State<MarkdownView> {
   Widget build(BuildContext context) {
     final root = widget.root;
     if (root == null || root.kind == 'table') _sections.clear();
-    return _QuoteArea(
-      onQuote: widget.onQuote,
+    return _SelectionArea(
       allText: () => widget.root?.plainText ?? widget.fallback,
       child: root == null || root.kind == 'table'
           ? _Section(
@@ -318,7 +290,6 @@ class _MarkdownViewState extends State<MarkdownView> {
               widget.streaming,
               widget.animate,
               widget.lineHeight,
-              widget.onQuote,
               const {},
               fallback: widget.fallback,
               table: root != null,
@@ -340,7 +311,6 @@ class _Section extends StatefulWidget {
   final Duration? addedAt;
   final bool? headerCell;
   final double lineHeight;
-  final ValueChanged<String>? onQuote;
   final Map<Node, GlobalKey> headingKeys;
   final String fallback;
   const _Section(
@@ -349,7 +319,6 @@ class _Section extends StatefulWidget {
     this.streaming,
     this.animate,
     this.lineHeight,
-    this.onQuote,
     this.headingKeys, {
     this.fallback = '',
     this.table = false,
@@ -361,17 +330,11 @@ class _Section extends StatefulWidget {
   bool matches(MarkdownView view, Node next, int index) =>
       view.lineHeight == lineHeight &&
       (!animate || view.animate) &&
-      _matches(next, index, view.streaming, view.onQuote, view.headingKeys);
+      _matches(next, index, view.streaming, view.headingKeys);
 
-  bool _matches(
-    Node next,
-    int index,
-    bool live,
-    ValueChanged<String>? quote,
-    Map<Node, GlobalKey> keys,
-  ) {
+  bool _matches(Node next, int index, bool live, Map<Node, GlobalKey> keys) {
     if ((next.codeCount != 0 || next.hasTable) &&
-        (index != firstCode || quote != onQuote || live != streaming)) {
+        (index != firstCode || live != streaming)) {
       return false;
     }
     if (!nodes.single.sameAs(next)) return false;
@@ -405,13 +368,7 @@ class _SectionState extends State<_Section> {
         (!old.animate || widget.animate) &&
         old.lineHeight == widget.lineHeight &&
         old.windowCards == widget.windowCards &&
-        old._matches(
-          next,
-          code,
-          widget.streaming,
-          widget.onQuote,
-          widget.headingKeys,
-        )) {
+        old._matches(next, code, widget.streaming, widget.headingKeys)) {
       return old;
     }
     final child = _Section(
@@ -420,7 +377,6 @@ class _SectionState extends State<_Section> {
       widget.streaming,
       widget.animate,
       widget.lineHeight,
-      widget.onQuote,
       {
         for (final h in next.headings)
           if (widget.headingKeys[h] != null) h: widget.headingKeys[h]!,

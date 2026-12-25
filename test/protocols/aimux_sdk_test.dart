@@ -94,14 +94,13 @@ void main() {
   }
 }
 
-String sdkReply(String protocol, String model) {
+String sdkReply(String protocol, String model, {String answer = '测试回复'}) {
   final text = StringBuffer();
   void frame(Json data) {
     if (data['type'] != null) text.writeln('event: ${data['type']}');
     text.writeln('data: ${jsonEncode(data)}\n');
   }
 
-  const answer = '测试回复';
   switch (protocol) {
     case 'chat':
       for (final finish in [false, true]) {

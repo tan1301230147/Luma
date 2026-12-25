@@ -1,7 +1,7 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
-import '../../action_glyph.dart';
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../style.dart';
 
@@ -104,7 +104,7 @@ class _PricingPageState extends State<PricingPage> {
     }
     final items = [...book.items];
     items[i] = Gateway.from({...g.toJson(), 'rates': custom});
-    await widget.commit(Book(items, book.index));
+    await widget.commit(Book(items, book.index, book.titleGeneration));
     if (mounted) setState(() {});
   }
 
@@ -114,7 +114,7 @@ class _PricingPageState extends State<PricingPage> {
     return ReadingPage('模型价格', [
       Group([
         LumaRow(
-          leading: const Icon(Icons.sell_outlined, size: 20),
+          leading: const Icon(LumaIcons.tag, size: 20),
           title: const Text('CC Switch 参考价'),
           subtitle: Text(
             '${p.values.length} 个模型 · ${p.updated == null ? '内置数据' : p.updated.toString().substring(0, 16)}',
@@ -128,22 +128,22 @@ class _PricingPageState extends State<PricingPage> {
                     dimension: 22,
                     child: prism.ActivityIndicator(size: 18),
                   )
-                : const Icon(Icons.sync_rounded),
+                : const Icon(LumaIcons.refresh),
           ),
         ),
         const LumaRowDivider(leadingWidth: 20),
         LumaRow(
-          leading: const Icon(Icons.speed_outlined, size: 20),
+          leading: const Icon(LumaIcons.speed, size: 20),
           title: const Text('下载加速地址'),
           subtitle: Text(p.prefix, style: context.small),
-          trailing: const ActionIcon(ActionGlyph.next, size: 18),
+          trailing: const Icon(LumaIcons.next, size: 18),
           onTap: syncing ? null : source,
         ),
         const LumaRowDivider(leadingWidth: 20),
         LumaRow(
-          leading: const Icon(Icons.search_rounded, size: 20),
+          leading: const Icon(LumaIcons.search, size: 20),
           title: const Text('查找全部参考价'),
-          trailing: const ActionIcon(ActionGlyph.next, size: 18),
+          trailing: const Icon(LumaIcons.next, size: 18),
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const PriceSearch()),
@@ -153,7 +153,7 @@ class _PricingPageState extends State<PricingPage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
         child: Text(
-          status ?? '同步 GitHub 参考价后，历史估算会随之更新。手动价格优先。',
+          status ?? '同步 GitHub 参考价后，历史费用会随之更新。手动价格优先。',
           style: context.small,
         ),
       ),
@@ -199,7 +199,7 @@ class _PricingPageState extends State<PricingPage> {
                           ),
                           const SizedBox(width: 8),
                           Icon(
-                            Icons.edit_outlined,
+                            LumaIcons.edit,
                             size: 18,
                             color: context.secondary,
                           ),
@@ -246,7 +246,7 @@ class _PriceSearchState extends State<PriceSearch> {
                     onChanged: (v) =>
                         setState(() => query = v.trim().toLowerCase()),
                     decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search_rounded),
+                      prefixIcon: Icon(LumaIcons.search),
                       labelText: '查找模型 ID',
                     ),
                   ),

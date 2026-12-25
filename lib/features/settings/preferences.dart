@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../action_glyph.dart';
+import '../../luma_icons.dart';
 import '../../config_page.dart';
 import '../../data.dart';
 import '../../meter.dart';
@@ -50,6 +50,55 @@ const modes = {
 };
 
 class _PreferencesState extends State<Preferences> {
+  Future<void> _functionModels(BuildContext context, Book book) async {
+    final choice = await panel<({ModelBinding? title})>(
+      context,
+      Builder(
+        builder: (ctx) {
+          Widget option(
+            String name,
+            ModelBinding? target, {
+            String? subtitle,
+          }) => LumaRow(
+            title: Text(name),
+            subtitle: subtitle == null
+                ? null
+                : Text(subtitle, style: ctx.small),
+            trailing: target == book.titleGeneration
+                ? Icon(LumaIcons.done, color: ctx.accent)
+                : null,
+            onTap: () => Navigator.pop(ctx, (title: target)),
+          );
+          return ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+            children: [
+              Text('标题生成', style: ctx.strong.copyWith(fontSize: 19)),
+              const SizedBox(height: 8),
+              Text(
+                '点「使用模型生成标题」时，才会向所选供应商发送当前回答的片段，可能产生费用。临时对话仅支持手动命名。',
+                style: ctx.small,
+              ),
+              const SizedBox(height: 12),
+              option('不使用模型', null, subtitle: '手动填写文件名'),
+              for (final g in book.items)
+                for (final model in g.ids)
+                  if (g.choose(model).ready)
+                    option(model, (
+                      providerId: g.id,
+                      model: model,
+                    ), subtitle: g.name),
+            ],
+          );
+        },
+      ),
+      fitContent: true,
+    );
+    if (choice != null && mounted && choice.title != book.titleGeneration) {
+      await widget.commit(widget.read().withTitleModel(choice.title));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final b = widget.read();
@@ -79,7 +128,7 @@ class _PreferencesState extends State<Preferences> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-      trailing: const ActionIcon(ActionGlyph.next, size: 18),
+      trailing: const Icon(LumaIcons.next, size: 18),
       onTap: () async {
         await action();
         if (mounted) setState(() {});
@@ -110,7 +159,7 @@ class _PreferencesState extends State<Preferences> {
                       foregroundColor: context.ink,
                     ),
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.chevron_left_rounded),
+                    icon: const Icon(LumaIcons.previous),
                   ),
                 ),
                 Padding(
@@ -126,14 +175,14 @@ class _PreferencesState extends State<Preferences> {
                 heading('通用设置'),
                 Group([
                   entry(
-                    Icons.palette_outlined,
+                    LumaIcons.theme,
                     '主题外观',
                     () => open(const ThemePage()),
                     info: modes[Appearance.of(context).mode],
                   ),
                   const LumaRowDivider(leadingWidth: 20),
                   entry(
-                    Icons.person_outline_rounded,
+                    LumaIcons.profile,
                     '助手',
                     () => open(
                       AssistantPage(
@@ -148,7 +197,7 @@ class _PreferencesState extends State<Preferences> {
                 heading('模型与服务'),
                 Group([
                   entry(
-                    Icons.dns_outlined,
+                    LumaIcons.server,
                     '供应商',
                     () => open(
                       Providers(widget.read, widget.configure, widget.commit),
@@ -159,7 +208,16 @@ class _PreferencesState extends State<Preferences> {
                   ),
                   const LumaRowDivider(leadingWidth: 20),
                   entry(
-                    Icons.sell_outlined,
+                    LumaIcons.filter,
+                    '功能模型',
+                    () => _functionModels(context, b),
+                    info: b.titleGateway == null
+                        ? '标题生成 · 不使用模型'
+                        : '标题生成 · ${b.titleGateway!.name} / ${b.titleGateway!.model}',
+                  ),
+                  const LumaRowDivider(leadingWidth: 20),
+                  entry(
+                    LumaIcons.tag,
                     '模型价格',
                     () => open(
                       PricingPage(widget.read, widget.commit, widget.vault),
@@ -169,7 +227,7 @@ class _PreferencesState extends State<Preferences> {
                   if (ledger != null) ...[
                     const LumaRowDivider(leadingWidth: 20),
                     entry(
-                      Icons.account_balance_wallet_outlined,
+                      LumaIcons.wallet,
                       '费用预算',
                       () => showBudgetSettings(context, ledger),
                       info: ledger.budget.enabled ? '已启用' : '未启用',
@@ -180,7 +238,7 @@ class _PreferencesState extends State<Preferences> {
                 Group([
                   if (skills != null) ...[
                     entry(
-                      Icons.extension_outlined,
+                      LumaIcons.skills,
                       'Skills',
                       () => open(SkillsPage(store: skills)),
                       info: !skills.loaded
@@ -192,7 +250,7 @@ class _PreferencesState extends State<Preferences> {
                     const LumaRowDivider(leadingWidth: 20),
                   ],
                   entry(
-                    Icons.hub_outlined,
+                    LumaIcons.network,
                     'MCP',
                     () => open(const McpPage()),
                     info: mcp.loadFailed
@@ -205,7 +263,7 @@ class _PreferencesState extends State<Preferences> {
                 heading('配置与应用'),
                 Group([
                   entry(
-                    Icons.description_outlined,
+                    LumaIcons.file,
                     '配置文件',
                     () => open(
                       ConfigPage(
@@ -218,7 +276,7 @@ class _PreferencesState extends State<Preferences> {
                   ),
                   const LumaRowDivider(leadingWidth: 20),
                   entry(
-                    Icons.info_outline_rounded,
+                    LumaIcons.info,
                     '关于 Luma',
                     () => open(const AboutLuma()),
                     info: '版本 ${AboutLuma.version}',

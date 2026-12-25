@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../luma_icons.dart';
 import '../../../services/agent/interactive_tools.dart';
 import '../../../style.dart';
 
@@ -83,10 +84,10 @@ class _ResultCardState extends State<ResultCard> {
                               ),
                               Icon(
                                 column != i
-                                    ? Icons.unfold_more_rounded
+                                    ? LumaIcons.choose
                                     : ascending
-                                    ? Icons.arrow_upward
-                                    : Icons.arrow_downward,
+                                    ? LumaIcons.arrowUp
+                                    : LumaIcons.arrowDown,
                                 size: 16,
                                 color: context.accent,
                               ),
@@ -246,7 +247,7 @@ class _ResultCardState extends State<ResultCard> {
                   ),
                   IconButton(
                     tooltip: '复制卡片',
-                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    icon: const CopyIcon(),
                     onPressed: () async {
                       final lines = [
                         data.title,

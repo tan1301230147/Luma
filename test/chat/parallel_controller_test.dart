@@ -346,7 +346,7 @@ void main() {
       c.flush();
       expect(a.api.stopped, isTrue);
       expect((await c.store.load()).single.draft, '保留');
-      expect(await vault.conversationIds(), [retained.id]);
+      expect((await vault.log.read(retained.id)).first['type'], 'session_meta');
       expect(c.ledger.forSession(removed.id), isEmpty);
       expect(await vault.loadRows(), isEmpty);
     },
@@ -481,8 +481,8 @@ void main() {
       expect(c.all, isNot(contains(temporary)));
       final saved = (await c.store.load()).single;
       expect(saved.turns.single.attachments.single, fileB);
-      expect(jsonEncode(saved), isNot(contains('临时')));
-      expect(await vault.conversationIds(), [saved.id]);
+      expect(jsonEncode(await vault.log.read(saved.id)), isNot(contains('临时')));
+      expect((await vault.log.read(saved.id)).first['type'], 'session_meta');
       expect(jsonEncode(await vault.loadRows()), isNot(contains('临时')));
     },
   );

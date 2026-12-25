@@ -46,7 +46,7 @@ Luma 是一款在自己设备上运行的 AI 聊天助手，支持 Android、Win
 
 - 回答下方依次显示总用量、金额、用时和输出速度（tok/s）。1K 等于 1,000 Tokens。点用量或用时查看精确数量，点金额核对算式。点「查看请求明细」可逐笔核对。实际费用以供应商账单为准。
 - Mermaid 流程图可切换源码并放大。HTML 代码块可在本机静态预览，脚本、图片和交互表单不运行。
-- Luma 在本机以明文保存密钥、配置、普通聊天历史和用量记录。发送时，问题、相关历史、附件和指令会交给所选供应商。临时对话仍记录用量。普通对话默认在本机长期保留消息、工具活动和用量，可按会话关闭详细记录。清除日志会一并移除相应用量。单份导出为 JSONL，历史页多选可打包为 ZIP。分享前请核对个人信息。
+- Luma 在本机以明文保存密钥、配置、普通聊天历史和用量记录。发送时，问题、相关历史、附件和指令会交给所选供应商。临时对话仍记录用量。普通对话使用 Codex Rollout JSONL 保存历史、工具活动和用量，归档移入独立目录。旧会话和旧用量文件保留在原处，新版不导入。可按会话关闭详细记录。清除日志会一并移除相应用量。单份导出为 JSONL，历史页多选可打包为 ZIP。分享前请核对个人信息。
 
 ## English
 
@@ -60,7 +60,7 @@ Scroll up to read while a reply continues. Tap the down arrow to follow it again
 
 **Privacy and cost**
 
-Keys, configuration, regular conversations and usage records are stored locally in plain text. Sending a message shares the prompt, relevant history, instructions and attachments with your selected provider. Tests and messages can incur charges. Temporary chats still record usage. Regular chats keep local message and tool logs until cleared. You can turn off detailed recording for each chat. Clearing logs also removes the corresponding usage. Review the JSONL or multi-chat ZIP preview before sharing.
+Keys, configuration, regular conversations and usage records are stored locally in plain text. Sending a message shares the prompt, relevant history, instructions and attachments with your selected provider. Tests and messages can incur charges. Temporary chats still record usage. Regular chats use Codex Rollout JSONL for local history, tool events and usage. Older chats and usage files remain on disk and are not imported. You can turn off detailed recording for each chat. Clearing logs also removes the corresponding usage. Review the JSONL or multi-chat ZIP preview before sharing.
 
 ## 许可 / License
 

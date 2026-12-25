@@ -66,7 +66,7 @@ void main() {
   test('Forecast counts instructions once and uses the highest input rate', () {
     // (4 framing + 1 user + 1 system) * 4000 + 2 output * 2000 = 28000 µUSD.
     expect(_check(const CostBudget(turn: .028)), isNull);
-    expect(_check(const CostBudget(turn: .027)), contains(r'本次预估 $0.0280'));
+    expect(_check(const CostBudget(turn: .027)), contains(r'本次预留 $0.0280'));
     const cap = CostBudget(session: .024);
     expect(
       _check(
@@ -77,7 +77,7 @@ void main() {
       ),
       isNull,
     );
-    expect(_check(cap, messages: null), contains(r'本次预估 $0.0360'));
+    expect(_check(cap, messages: null), contains(r'本次预留 $0.0360'));
     expect(
       _check(
         cap,
@@ -141,7 +141,7 @@ void main() {
       },
     );
     const cap = CostBudget(turn: 1);
-    final invalid = startsWith('无法核对预估费用');
+    final invalid = startsWith('无法核对请求预算');
     expect(_check(const CostBudget(turn: double.nan)), invalid);
     expect(_check(cap, gateway: extreme), invalid);
     expect(

@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math';
 
@@ -16,10 +17,12 @@ String _readId(Object? value) {
   return value;
 }
 
-String _newId() => List.generate(
-  16,
-  (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-).join();
+String _newId() {
+  final bytes = List.generate(16, (_) => _random.nextInt(256));
+  bytes[6] = (bytes[6] & 15) | 0x40;
+  bytes[8] = (bytes[8] & 63) | 0x80;
+  return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+}
 
 /// Approximate text tokens for local context planning, never for billing.
 int estimateTokens(String text) => (utf8.encode(text).length + 2) ~/ 3;
@@ -168,6 +171,7 @@ class AnswerVersion {
   // Public display text per local request, separate from the assistant message.
   final reasoningSummaries = <String, String>{};
   String _answer = '', note = '', error = '';
+  String? compacted;
   final _pendingText = StringBuffer();
   int? _cachedTokens;
   int get _answerTokens => _cachedTokens ??= estimateTokens(answer);
@@ -272,6 +276,7 @@ class AnswerVersion {
     if (finishedAt != null) 'finishedAt': finishedAt!.toIso8601String(),
     'status': status.name,
     'answer': _savedText,
+    'compacted': ?compacted,
     if (reasoningSummaries.isNotEmpty)
       'reasoningSummaries': Map.of(reasoningSummaries),
     'note': note,
@@ -296,6 +301,7 @@ class AnswerVersion {
           )
           ..finishedAt = _finishedAt(data)
           ..answer = data['answer']
+          ..compacted = data['compacted']
           ..reasoningSummaries.addAll(
             Map<String, String>.from(data['reasoningSummaries'] ?? const {}),
           )
@@ -328,7 +334,6 @@ class Turn {
   late final int _questionTokens = estimateTokens(question);
   final List<ConversationData> attachments;
   final List<AnswerVersion> versions;
-  bool bookmarked = false;
   int _index = 0;
   int? _fallback;
   int? _lastRequestIndex;
@@ -460,7 +465,7 @@ class Turn {
     _fallback = null;
   }
 
-  void _recoverInterrupted() {
+  void recoverInterrupted() {
     for (final version in versions) {
       if (version.status == AnswerStatus.streaming) {
         version._finishText();
@@ -477,7 +482,6 @@ class Turn {
   ConversationData toJson() => {
     'id': id,
     'question': question,
-    'bookmarked': bookmarked,
     'attachments': attachments,
     'versions': versions.map((v) => v.toJson()).toList(),
     'versionIndex': _index,
@@ -497,7 +501,6 @@ class Turn {
                 .map((v) => AnswerVersion.from(v))
                 .toList(),
           )
-          ..bookmarked = data['bookmarked']
           .._fallback = data['fallback']
           .._lastRequestIndex = data['lastRequestIndex']
           ..selectVersion(data['versionIndex'])
@@ -526,14 +529,76 @@ class Turn {
   }
 }
 
+/// The reader fetches only pages that are accessed. Mutation and event
+/// generation still operate on the same Turn objects as the chat view.
+class TurnPages extends ListBase<Turn> {
+  TurnPages(List<String> ids, this.read) : ids = List.of(ids);
+  final List<String> ids;
+  final Turn Function(String) read;
+  final loaded = <String, Turn>{};
+  @override
+  int get length => ids.length;
+  @override
+  set length(int value) {
+    if (value > length) throw UnsupportedError('请逐轮追加');
+    for (final id in ids.skip(value)) {
+      loaded.remove(id);
+    }
+    ids.length = value;
+  }
+
+  @override
+  Turn operator [](int index) {
+    final id = ids[index];
+    return loaded.putIfAbsent(id, () => read(id));
+  }
+
+  @override
+  void operator []=(int index, Turn turn) {
+    ids[index] = turn.id;
+    loaded[turn.id] = turn;
+  }
+
+  @override
+  void add(Turn element) {
+    ids.add(element.id);
+    loaded[element.id] = element;
+  }
+
+  @override
+  void addAll(Iterable<Turn> iterable) => iterable.forEach(add);
+}
+
 class Thread {
   final String id, url;
-  final List<Turn> turns = [];
+  List<Turn> _turns = [];
+  List<Turn> get turns => _turns;
+  ConversationData? _listing;
+  ConversationData? get initialListing => _listing;
+  void deferTurns(TurnPages pages, ConversationData listing) {
+    _turns = pages;
+    _listing = listing;
+  }
+
+  ConversationData? get listing {
+    if (_turns case final TurnPages pages
+        when pages.loaded.isEmpty && pages.isNotEmpty) {
+      return _listing;
+    }
+    return null;
+  }
+
+  int indexOfTurn(String? id) {
+    if (id == null) return -1;
+    if (_turns case final TurnPages pages) return pages.ids.indexOf(id);
+    return turns.indexWhere((turn) => turn.id == id);
+  }
+
   DateTime time = DateTime.now();
   bool temporary, pinned = false, archived = false;
   late bool debugLogging = !temporary;
   String _title = '', draft = '';
-  String? assistantId;
+  String? assistantId, forkedFrom;
   double? lineHeight;
   List<String> tags = [];
   List<ConversationData> draftAttachments = [];
@@ -543,6 +608,10 @@ class Thread {
 
   String get title {
     if (_title.isNotEmpty) return _title;
+    if (turns case final TurnPages pages
+        when pages.isNotEmpty && !pages.loaded.containsKey(pages.ids.first)) {
+      if (_listing?['first'] case final String label) return label;
+    }
     final text = turns.isEmpty ? draft : turns.first.question;
     return text.trim().isEmpty
         ? '新对话'
@@ -571,16 +640,11 @@ class Thread {
     }
   }
 
-  void recoverInterrupted() {
-    for (final turn in turns) {
-      turn._recoverInterrupted();
-    }
-  }
-
-  Thread branchFrom(int index, {bool includeAnswer = false}) {
-    final source = turns[index];
-    final count = includeAnswer ? index + 1 : index;
+  Thread branchFrom(int index) {
+    RangeError.checkValidIndex(index, turns);
+    final count = index + 1;
     final child = Thread(url, temporary: temporary)
+      ..forkedFrom = id
       ..debugLogging = !temporary && debugLogging
       ..turns.addAll(
         turns.take(count).map((t) => Turn.from(jsonDecode(jsonEncode(t)))),
@@ -601,16 +665,10 @@ class Thread {
         }
       }
     }
-    if (!includeAnswer) {
-      child.draft = source.question;
-      child.draftAttachments = List<ConversationData>.from(
-        jsonDecode(jsonEncode(source.attachments)),
-      );
-    }
     return child;
   }
 
-  ConversationData toJson() => {
+  ConversationData metadata() => {
     'id': id,
     'url': url,
     'time': time.toIso8601String(),
@@ -622,13 +680,24 @@ class Thread {
     'draft': draft,
     'draftAttachments': draftAttachments,
     'assistantId': assistantId,
+    'forkedFrom': ?forkedFrom,
     'lineHeight': lineHeight,
     'tags': tags,
     'anchor': anchor?.toJson(),
-    'turns': turns.map((t) => t.toJson()).toList(),
   };
 
-  factory Thread.from(ConversationData data) {
+  void revert({required String beforeTurnId}) {
+    final boundary = indexOfTurn(beforeTurnId);
+    if (temporary ||
+        boundary < 0 ||
+        turns.any((t) => t.status == AnswerStatus.streaming)) {
+      throw StateError('无法回退当前会话');
+    }
+    turns.length = boundary;
+    if (indexOfTurn(anchor?.turnId) < 0) anchor = null;
+  }
+
+  factory Thread.fromMetadata(ConversationData data) {
     final position = data['anchor'] as ConversationData?;
     final thread =
         Thread(
@@ -637,13 +706,13 @@ class Thread {
             temporary: data['temporary'],
           )
           ..time = DateTime.parse(data['time'])
-          ..debugLogging =
-              data['temporary'] != true && data['debugLogging'] != false
+          ..debugLogging = data['debugLogging']
           ..title = data['title']
           ..pinned = data['pinned']
           ..archived = data['archived']
           ..draft = data['draft']
           ..assistantId = data['assistantId']
+          ..forkedFrom = data['forkedFrom']
           ..lineHeight = (data['lineHeight'] as num?)?.toDouble()
           ..tags = List<String>.from(data['tags'])
           ..anchor = position == null
@@ -654,11 +723,7 @@ class Thread {
                 )
           ..draftAttachments = List<ConversationData>.from(
             data['draftAttachments'],
-          )
-          ..turns.addAll((data['turns'] as List).map((v) => Turn.from(v)));
-    if (thread.turns.map((v) => v.id).toSet().length != thread.turns.length) {
-      throw const FormatException();
-    }
+          );
     return thread;
   }
 

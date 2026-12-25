@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../services/skills/skill_store.dart';
 import '../../style.dart';
@@ -201,7 +202,7 @@ class _AssistantEditorState extends State<AssistantEditor> {
                                     )
                                   : null,
                             ),
-                            trailing: const Icon(Icons.chevron_right_rounded),
+                            trailing: const Icon(LumaIcons.next),
                             onTap: chooseModel,
                           ),
                         ]),
@@ -278,7 +279,7 @@ class _AssistantEditorState extends State<AssistantEditor> {
                                 context,
                               ).colorScheme.error,
                             ),
-                            icon: const Icon(Icons.delete_outline_rounded),
+                            icon: const Icon(LumaIcons.delete),
                             label: const Text('删除助手'),
                           ),
                         ],

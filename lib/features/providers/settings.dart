@@ -3,8 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
+import '../../luma_icons.dart';
 import '../../agent.dart';
-import '../../action_glyph.dart';
 import '../../meter.dart';
 import 'model_dialog.dart';
 import 'catalog_page.dart';
@@ -512,7 +512,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
       borderRadius: BorderRadius.circular(16),
       child: LumaRow(
         title: Text(protocolNames[protocol]!),
-        trailing: const Icon(Icons.expand_more_rounded),
+        trailing: const Icon(LumaIcons.down),
         onTap: busy
             ? null
             : () async {
@@ -562,7 +562,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                       padding: const EdgeInsets.all(16),
                       child: Row(
                         children: [
-                          Icon(Icons.shield_outlined, color: context.accent),
+                          Icon(LumaIcons.security, color: context.accent),
                           SizedBox(width: 12),
                           Expanded(
                             child: Text(
@@ -584,7 +584,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                       child: LumaRow(
                         leading: Brand(provider),
                         title: Text(displayName(provider)),
-                        trailing: const Icon(Icons.expand_more_rounded),
+                        trailing: const Icon(LumaIcons.down),
                         onTap: busy
                             ? null
                             : () async {
@@ -683,11 +683,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                             : '无需鉴权时可留空',
                         suffixIcon: IconButton(
                           tooltip: hidden ? '显示密钥' : '隐藏密钥',
-                          icon: Icon(
-                            hidden
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
+                          icon: Icon(hidden ? LumaIcons.show : LumaIcons.hide),
                           onPressed: () => setState(() => hidden = !hidden),
                         ),
                       ),
@@ -708,13 +704,13 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                                   dimension: 18,
                                   child: prism.ActivityIndicator(size: 18),
                                 )
-                              : const Icon(Icons.cloud_download_outlined),
+                              : const Icon(LumaIcons.cloudDownload),
                           label: const Text('拉取模型'),
                         ),
                         if (!manualEntry)
                           TextButton.icon(
                             onPressed: busy ? null : () => editModel(),
-                            icon: const Icon(Icons.add_rounded),
+                            icon: const Icon(LumaIcons.add),
                             label: const Text('添加模型'),
                           ),
                       ],
@@ -941,9 +937,7 @@ class _ModelListState extends State<_ModelList> {
                   child: Row(
                     children: [
                       Icon(
-                        active
-                            ? Icons.check_circle_rounded
-                            : Icons.circle_outlined,
+                        active ? LumaIcons.success : LumaIcons.unselected,
                         size: 21,
                         color: active ? context.accent : context.secondary,
                       ),
@@ -981,13 +975,14 @@ class _ModelListState extends State<_ModelList> {
           IconButton(
             tooltip: '编辑模型 $id',
             onPressed: widget.busy ? null : () => widget.onEdit(id),
-            icon: const Icon(Icons.tune_rounded, size: 21),
+            icon: const Icon(LumaIcons.filter, size: 21),
           ),
           IconButton(
             tooltip: '删除模型 $id',
             onPressed: widget.busy ? null : () => widget.onDelete(id),
-            icon: ActionIcon(
-              ActionGlyph.trash,
+            icon: Icon(
+              LumaIcons.delete,
+              size: 20,
               color: Theme.of(context).colorScheme.error,
             ),
           ),

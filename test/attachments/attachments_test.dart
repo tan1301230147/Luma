@@ -1,3 +1,4 @@
+import '../support/rollout_fixture.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:archive/archive.dart';
@@ -20,7 +21,7 @@ void main() {
   setUp(() async {
     root = await Directory.systemTemp.createTemp('luma_attachment_test_');
     addTearDown(() => root.delete(recursive: true));
-    await Directory('${root.path}/attachments').create();
+    await Directory('${root.path}/session_attachments').create();
   });
 
   Future<List<Json>> request(Thread thread, Gateway gateway) =>
@@ -50,9 +51,9 @@ void main() {
       final thread = Thread('https://example.invalid')
         ..turns.add(turn)
         ..turns.add(Turn('继续', 'model'));
-      final saved = jsonEncode(thread);
+      final saved = encodeSession(thread);
       expect(saved, isNot(contains(encoded)));
-      final restored = Thread.from(jsonDecode(saved));
+      final restored = replaySession(saved);
       expect(
         await store.read(restored.turns.first.current.images.last),
         base64Decode(encoded),
@@ -205,12 +206,12 @@ void main() {
   test(
     'saved draft reopens with metadata and sends file text in both protocols',
     () async {
-      await File('${root.path}/attachments/$id').writeAsBytes(bytes);
+      await File('${root.path}/session_attachments/$id').writeAsBytes(bytes);
       final draft = Thread('https://example.test')
         ..draftAttachments = [metadata];
-      final history = jsonEncode(draft);
+      final history = encodeSession(draft);
       expect(history, isNot(contains('第二行')));
-      final restored = Thread.from(jsonDecode(history));
+      final restored = replaySession(history);
       restored.turns.add(
         Turn('请翻译', 'test', attachments: restored.draftAttachments),
       );
@@ -296,7 +297,9 @@ void main() {
 
   test('removing the last reference deletes only the managed file', () async {
     final source = await File('${root.path}/摘要.md').writeAsBytes(bytes);
-    final file = await File('${root.path}/attachments/$id').writeAsBytes(bytes);
+    final file = await File(
+      '${root.path}/session_attachments/$id',
+    ).writeAsBytes(bytes);
     final branch = Thread('https://example.test')
       ..draftAttachments = [metadata];
     final original = Thread('https://example.test')
@@ -332,7 +335,7 @@ void main() {
       ).writeAsBytes(bytes);
       final draft = Thread('https://example.test')
         ..draftAttachments = [saved.first];
-      final restored = Thread.from(jsonDecode(jsonEncode(draft)));
+      final restored = restartSession(draft);
       await pruneAttachments(restored.draftAttachments, store: store);
       expect(await store.read(restored.draftAttachments.single), bytes);
       expect(await unknown.readAsBytes(), bytes);
@@ -347,7 +350,7 @@ void main() {
     'Claude and Gemini are hydrated before native protocol translation',
     () async {
       final pdf = ascii.encode('%PDF-1.7\n%%EOF');
-      await File('${root.path}/attachments/$id').writeAsBytes(pdf);
+      await File('${root.path}/session_attachments/$id').writeAsBytes(pdf);
       final attachment = {
         ...metadata,
         'name': '摘要.pdf',

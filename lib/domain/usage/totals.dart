@@ -82,12 +82,11 @@ class Totals {
   String get cost => payment(money);
   String get costSummary {
     if (priced == 0) return '费用未知';
-    final prefix = reported == priced ? '' : '≈ ';
-    return '$prefix$cost${priced == count ? '' : '（部分）'}';
+    return '$cost${priced == count ? '' : '（部分）'}';
   }
 
   String get costSources =>
-      '实报 $reported · 估算 ${priced - reported} · 未知 ${count - priced}';
+      '实报 $reported · 计价 ${priced - reported} · 未知 ${count - priced}';
 
   String get tokensSummary =>
       known == 0 ? '—' : '${compact(tokens)}${known == count ? '' : '+'}';
@@ -100,23 +99,31 @@ class Totals {
   int? get duration => measuredTimes == count ? elapsed : null;
 }
 
-String yuan(double value) {
-  if (value > 0 && value < 1e-10) return '¥$value';
-  final text = value
-      .toStringAsFixed(12)
-      .replaceFirstMapped(RegExp(r'(\.\d{2}\d*?)0+$'), (m) => m[1]!);
-  return '¥$text';
+// Trim only padding. Tiny charges must stay distinguishable from zero.
+String _decimal(double value, int places) {
+  if (value > 0 && value < 1e-10) return value.toString();
+  final text = value.toStringAsFixed(12);
+  if (text.contains('e')) return text;
+  final minLength = text.indexOf('.') + 1 + places;
+  var end = text.length;
+  while (end > minLength && text.codeUnitAt(end - 1) == 48) {
+    end--;
+  }
+  return text.substring(0, end);
 }
 
-String money(double n) => n == 0
-    ? '\$0.00'
-    : n < 0.000001
-    ? '<\$0.000001'
-    : '\$${n.toStringAsFixed(n < .01
-          ? 6
-          : n < 1
-          ? 4
-          : 2)}';
+String yuan(double value) => '¥${_decimal(value, 2)}';
+String dollars(double value, {int places = 4}) =>
+    '\$${_decimal(value, places)}';
+String money(double n) => dollars(
+  n,
+  places: n == 0 || n >= 1
+      ? 2
+      : n < .01
+      ? 6
+      : 4,
+);
+
 String digits(int? n) => n == null
     ? '—'
     : n.toString().replaceAllMapped(
@@ -146,13 +153,14 @@ String usageTable(List<RecordRow> rows) {
     'protocol': '协议',
     'effort': '推理强度',
     'test': '连接测试',
-    'inputAmount': '新增输入金额（含写入，估算 USD）',
-    'cacheAmount': '缓存命中金额（估算 USD）',
-    'outputAmount': '输出金额（估算 USD）',
+    'titleGeneration': '标题生成',
+    'inputAmount': '新增输入金额（含写入，按单价计算 USD）',
+    'cacheAmount': '缓存命中金额（按单价计算 USD）',
+    'outputAmount': '输出金额（按单价计算 USD）',
     'cost': '总金额（USD）',
     'billed': '供应商提供成本',
     'rateSource': '费率来源',
-    'cacheNote': '缓存估算说明',
+    'cacheNote': '缓存计价说明',
     'cacheConflict': '缓存计数冲突',
     'rates': '百万单价 输入/输出/读/写',
     'in': '总输入',
@@ -199,6 +207,7 @@ String usageTable(List<RecordRow> rows) {
     return columns.keys
         .map(
           (key) => cell(switch (key) {
+            'titleGeneration' => row.isTitle ? true : null,
             'time' => row.time.toIso8601String(),
             'inputAmount' => b.input,
             'cacheAmount' => b.cache,

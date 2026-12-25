@@ -1,6 +1,7 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../services/mcp/mcp_service.dart';
 import '../../style.dart';
 import 'mcp_page.dart';
@@ -34,7 +35,7 @@ class McpScopePicker extends StatelessWidget {
             children: [
               Text('${selected.length}', style: context.small),
               const SizedBox(width: 8),
-              const Icon(Icons.chevron_right_rounded),
+              const Icon(LumaIcons.next),
             ],
           ),
           onTap: () async {
@@ -119,7 +120,7 @@ class _SelectorState extends State<_Selector> {
           const SizedBox(height: 16),
         ],
         prism.OutlinedButton.icon(
-          icon: const Icon(Icons.settings_outlined),
+          icon: const Icon(LumaIcons.settings),
           label: const Text('管理 MCP 服务器'),
           onPressed: () => Navigator.push<void>(
             context,

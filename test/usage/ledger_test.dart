@@ -1,5 +1,5 @@
+import '../support/rollout_fixture.dart';
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -323,7 +323,7 @@ void main() {
       expect(Totals(ledger.rows).amount, closeTo(.070728, 1e-12));
       final reopened = Ledger(FileVault(dir))
         ..setBook(Book([adjusted, second]))
-        ..trackHistory(Thread.from(thread.toJson()));
+        ..trackHistory(restartSession(thread));
       await reopened.saveBudget(const CostBudget(session: .0707));
       await expectLater(
         reopened.checkBudget(gratis, sessionId: thread.id),
@@ -365,7 +365,7 @@ void main() {
       await ledger.add(meter.finish('成功'));
       expect(turn.usage.single, {'sessionId': thread.id, 'id': meter.id});
       await ledger.checkBudget(gratis, sessionId: thread.id);
-      final branch = thread.branchFrom(0, includeAnswer: true);
+      final branch = thread.branchFrom(0);
       ledger.trackHistory(branch);
       await ledger.checkBudget(gratis, sessionId: branch.id);
       final reopened = Ledger(vault)..trackHistory(thread);
@@ -446,9 +446,9 @@ void main() {
       ..turns.add(Turn('旧问题', defaultModel)..answer = '旧回答')
       ..turns.add(Turn('下一问', defaultModel)..answer = '下一答');
     ledger.trackHistory(parent);
-    for (final include in [false, true]) {
-      final child = parent.branchFrom(1, includeAnswer: include);
-      final restored = Thread.from(jsonDecode(jsonEncode(child)));
+    for (final index in [0, 1]) {
+      final child = parent.branchFrom(index);
+      final restored = restartSession(child);
       ledger.trackHistory(restored);
       await ledger.checkBudget(gratis, sessionId: restored.id, turnId: 'new');
       final turn = Turn('本地问题', defaultModel)..answer = '分支回答';

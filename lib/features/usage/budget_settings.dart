@@ -110,7 +110,7 @@ class _BudgetSettingsState extends State<_BudgetSettings> {
             _amount('每个会话上限（美元）', _session),
             const SizedBox(height: 12),
             Text(
-              '发送前按当前单价重新估算历史费用和本次请求。超出预算、缺少单价或历史用量时暂停。',
+              '发送前按当前单价重新计算历史费用和本次请求。超出预算、缺少单价或历史用量时暂停。',
               style: context.small,
             ),
             const SizedBox(height: 8),

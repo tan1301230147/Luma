@@ -9,20 +9,15 @@ import 'package:ffi/ffi.dart';
 
 import '../../native_core.dart';
 
-// Discriminants form part of luma_storage_v1. Names are logical keys or IDs,
-// never file paths. Only write and migrateProfiles take a body.
+// luma_storage_v1 opcodes are stable across retired operations.
 enum StorageOp {
-  read,
-  write,
-  conversations,
-  deleteConversation,
-  rows,
-  clearRows,
-  deletePendingRow,
-  readIndex,
-  migrateProfiles,
-  traces,
-  deleteTrace,
+  read(0),
+  write(1),
+  migrateProfiles(8),
+  replaceJournal(11);
+
+  const StorageOp(this.code);
+  final int code;
 }
 
 final class _Result extends Struct {
@@ -75,7 +70,7 @@ String? _execute(_Job job) {
     keyPtr.asTypedList(name.length).setAll(0, name);
     dataPtr.asTypedList(data.length).setAll(0, data);
     final result = _storage(
-      op.index,
+      op.code,
       input,
       root.length,
       keyPtr,

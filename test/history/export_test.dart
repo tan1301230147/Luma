@@ -193,12 +193,7 @@ void main() {
     ).finish('成功');
     expect(store.forThread(thread), isNull);
     await vault.putRow(row.data);
-    final preview = await store.preview(
-      thread,
-      [row],
-      turnId: turn.id,
-      requestId: row.id,
-    );
+    final preview = await store.preview(thread, [row], requestId: row.id);
     expect(preview.requests, 0);
     expect(preview.missing, 1);
     final body = preview.files.values.single;

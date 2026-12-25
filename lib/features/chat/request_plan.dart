@@ -40,7 +40,11 @@ Gateway toolsForQuestion(Gateway g, String question) {
   );
 }
 
-typedef RequestPlan = ({List<Json> messages, String? warning});
+typedef RequestPlan = ({
+  List<Json> messages,
+  String? warning,
+  String? compacted,
+});
 
 /// Select complete pairs using metadata before loading any binary data.
 RequestPlan planRequest(
@@ -84,6 +88,7 @@ RequestPlan planRequest(
         : null,
   );
   return (
+    compacted: selection.compacted,
     messages: selection.messages..addAll(tail),
     warning: switch (selection.notice) {
       1 => '已根据上下文窗口省略较早的对话',

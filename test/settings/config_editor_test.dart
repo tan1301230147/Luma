@@ -12,7 +12,7 @@ import '../support/viewports.dart';
 class _SettingsVault extends Vault {
   bool badPrevious = false;
   final values = <String, dynamic>{
-    'history': ['untouched'],
+    'rollouts': ['untouched'],
   };
   @override
   Future<List> loadRows() async => [];
@@ -185,7 +185,7 @@ void main() {
       await tap('恢复上次配置');
       await tap('恢复');
       expect(book.active.key, 'sample-key');
-      expect(vault.values['history'], ['untouched']);
+      expect(vault.values['rollouts'], ['untouched']);
       expect(
         jsonEncode(vault.values['config_previous']),
         isNot(contains('untouched')),

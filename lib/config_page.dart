@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'luma_icons.dart';
 import 'data.dart';
 import 'features/settings/config_document.dart';
 import 'features/settings/config_editor.dart';
@@ -146,14 +147,14 @@ class _ConfigPageState extends State<ConfigPage> {
                     builder: (_) => ConfigEditor(widget.read(), apply),
                   ),
                 ),
-          icon: const Icon(Icons.edit_note_rounded),
+          icon: const Icon(LumaIcons.compose),
           label: const Text('编辑 JSON'),
         ),
         const SizedBox(height: 16),
         Group([
           LumaRow(
             leading: Icon(
-              picker ? Icons.file_upload_outlined : Icons.refresh_rounded,
+              picker ? LumaIcons.upload : LumaIcons.refresh,
               size: 20,
             ),
             title: Text(picker ? '导入配置' : '重新加载'),
@@ -162,7 +163,7 @@ class _ConfigPageState extends State<ConfigPage> {
           if (picker) ...[
             const LumaRowDivider(leadingWidth: 20),
             LumaRow(
-              leading: const Icon(Icons.file_download_outlined, size: 20),
+              leading: const Icon(LumaIcons.download, size: 20),
               title: const Text('导出配置'),
               subtitle: Text('仅导出供应商与模型设置', style: context.small),
               onTap: busy ? null : export,
@@ -170,7 +171,7 @@ class _ConfigPageState extends State<ConfigPage> {
           ],
           const LumaRowDivider(leadingWidth: 20),
           LumaRow(
-            leading: const Icon(Icons.restore_rounded, size: 20),
+            leading: const Icon(LumaIcons.reset, size: 20),
             title: const Text('恢复上次配置'),
             subtitle: Text('恢复编辑或载入前的设置，不影响对话', style: context.small),
             onTap: busy ? null : () => load(restore: true),

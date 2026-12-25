@@ -34,9 +34,10 @@ void main() {
     expect(await file.readAsString(), startsWith('$original$damaged\n'));
     expect(await vault.loadRows(), [next, first]);
     expect(vault.damagedRowCount, 3);
-    await vault.clearRows();
-    expect(await vault.loadRows(), isEmpty);
-    expect(vault.damagedRowCount, 0);
+    final saved = await file.readAsBytes();
+    await expectLater(vault.clearRows(), throwsFormatException);
+    expect(await file.readAsBytes(), saved);
+    expect(await vault.loadRows(), [next, first]);
   });
 
   test('旧流水即便匹配请求编号也不会加载、撤销或随新日志清除', () async {

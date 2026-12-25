@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart'
         SliverMultiBoxAdaptorParentData;
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../domain/conversation/conversation.dart';
 import '../../style.dart';
 
@@ -124,7 +125,7 @@ class FollowChatState extends State<FollowChat> {
     _readingLine = null;
     _dragging = _towardEnd = _saveAfterLayout = false;
     final anchor = thread.anchor;
-    final index = thread.turns.indexWhere((t) => t.id == anchor?.turnId);
+    final index = thread.indexOfTurn(anchor?.turnId);
     _target = index >= 0 ? anchor : null;
     _following = _target == null;
     _showJump.value = false;
@@ -144,7 +145,7 @@ class FollowChatState extends State<FollowChat> {
   }
 
   void jumpToTurn(String id, {double offset = 0}) {
-    final index = widget.thread?.turns.indexWhere((t) => t.id == id) ?? -1;
+    final index = widget.thread?.indexOfTurn(id) ?? -1;
     if (index < 0) return;
     _readingLine = null;
     _following = _dragging = _saveAfterLayout = false;
@@ -467,7 +468,7 @@ class FollowChatState extends State<FollowChat> {
                   child: IconButton(
                     tooltip: '章节目录',
                     onPressed: open,
-                    icon: Icon(Icons.toc_rounded, color: ctx.accent, size: 22),
+                    icon: Icon(LumaIcons.contents, color: ctx.accent, size: 22),
                   ),
                 ),
         ),
@@ -484,7 +485,7 @@ class FollowChatState extends State<FollowChat> {
                     tooltip: '回到最新消息',
                     onPressed: resume,
                     icon: Icon(
-                      Icons.arrow_downward_rounded,
+                      LumaIcons.arrowDown,
                       color: ctx.accent,
                       size: 21,
                     ),

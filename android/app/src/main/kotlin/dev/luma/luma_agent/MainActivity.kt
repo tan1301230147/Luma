@@ -1,7 +1,10 @@
 package dev.luma.luma_agent
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
+import androidx.core.content.FileProvider
+import java.util.UUID
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -19,6 +22,12 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        worker.execute {
+            val cutoff = System.currentTimeMillis() - 86_400_000L
+            File(cacheDir, "shared-markdown").listFiles()?.forEach {
+                if (it.lastModified() < cutoff) it.deleteRecursively()
+            }
+        }
         MethodChannel(engine.dartExecutor.binaryMessenger, "luma/project")
             .setMethodCallHandler { call, result ->
                 if (call.method != "open") {
@@ -37,6 +46,38 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "luma/files")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "shareMarkdown" -> {
+                        val name = call.argument<String>("name")
+                        val bytes = call.argument<ByteArray>("bytes")
+                        if (name == null || bytes == null || File(name).name != name || !name.endsWith(".md")) {
+                            result.error("invalid", "Invalid document", null)
+                            return@setMethodCallHandler
+                        }
+                        worker.execute {
+                            val prepared = runCatching {
+                                val dir = File(cacheDir, "shared-markdown/${UUID.randomUUID()}")
+                                check(dir.mkdirs())
+                                val file = File(dir, name)
+                                file.writeBytes(bytes)
+                                FileProvider.getUriForFile(this, "$packageName.documents", file)
+                            }
+                            runOnUiThread {
+                                try {
+                                    val uri = prepared.getOrThrow()
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/octet-stream"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        clipData = ClipData.newRawUri(name, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    startActivity(Intent.createChooser(send, "分享文档"))
+                                    result.success(true)
+                                } catch (_: Exception) {
+                                    result.error("share", "Cannot share document", null)
+                                }
+                            }
+                        }
+                    }
                     "directory" -> result.success(File(noBackupFilesDir, "Luma").absolutePath)
                     "importConfig", "exportConfig", "selectSkillFolder" -> {
                         if (pending != null) {

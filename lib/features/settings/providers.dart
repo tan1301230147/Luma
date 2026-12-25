@@ -1,7 +1,7 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
-import '../../action_glyph.dart';
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../style.dart';
 
@@ -65,7 +65,7 @@ class _ProvidersState extends State<Providers> {
               style: context.small,
             ),
             trailing: book.items.length == 1
-                ? const ActionIcon(ActionGlyph.next, size: 18)
+                ? const Icon(LumaIcons.next, size: 18)
                 : IconButton(
                     tooltip: '删除供应商',
                     style: IconButton.styleFrom(
@@ -73,7 +73,7 @@ class _ProvidersState extends State<Providers> {
                       foregroundColor: Theme.of(context).colorScheme.error,
                     ),
                     onPressed: busy ? null : () => remove(g),
-                    icon: const ActionIcon(ActionGlyph.trash),
+                    icon: const Icon(LumaIcons.delete, size: 20),
                   ),
             onTap: busy ? null : () => update(() => widget.open(i)),
           ),
@@ -84,7 +84,7 @@ class _ProvidersState extends State<Providers> {
         onPressed: busy
             ? null
             : () => update(() => widget.open(book.items.length)),
-        icon: const Icon(Icons.add_rounded),
+        icon: const Icon(LumaIcons.add),
         label: const Text('添加供应商'),
       ),
     ]);

@@ -74,10 +74,14 @@ _prepare(Book book, Json? raw) {
       book.items.any((g) => g.needsToolMigration || g.prompt.isNotEmpty);
   final notices = <String>[];
   final next = changed
-      ? Book([
-          for (final g in book.items)
-            _mergeChoices(g, denied, requested, notices),
-        ], book.index)
+      ? Book(
+          [
+            for (final g in book.items)
+              _mergeChoices(g, denied, requested, notices),
+          ],
+          book.index,
+          book.titleGeneration,
+        )
       : book;
   return (
     book: next,

@@ -28,11 +28,15 @@ Luma 是 Rust + Flutter 跨平台 AI 助手，优先保障 Android 中文对话�
 - Agent 相关功能优先查阅并复用 Codex SDK 已有能力和契约，避免另行定义和维护同等实现。缺失能力或确有平台、协议限制时，仅补齐差异，记录依据和验证方法。见 Codex SDK 复用原则 `docs/架构设计/架构决策/005-CodexSDK复用.md`。
 - Flutter 负责界面、交互与平台适配。新增跨平台核心逻辑优先 Rust。现有 Dart 业务按模块渐进迁移，保留已验证行为，避免借局部改动重写无关模块。
 - 模型调用统一通过 AIMux，平台层负责原生库加载与系统交互。Flutter 使用 Riverpod 管理会话状态与应用依赖。跨语言接口明确输入输出、错误和内存所有权。未经确认不增加应用运行时或常驻服务。
-- 所有客户端统一明文 JSON，模板见 [config.example.json](config.example.json)。Android 通过系统文件选择器导入导出，桌面可直接编辑。无需运行时密码，2.0 开始使用独立 v2 数据目录，保留原文件，不迁移旧数据。
+- 普通对话只通过 Codex Rollout 事件持久化，历史、恢复、归档和用量共用会话文件。禁止恢复旧会话快照、双写或旧索引回退。见本地存储 `docs/后端规范/本地存储/AGENTS.md`。
+- 各端配置统一明文 JSON，模板见 [config.example.json](config.example.json)。Android 通过系统文件选择器导入导出，桌面可直接编辑。无需运行时密码，2.0 开始使用独立 v2 数据目录，保留原文件，不迁移旧数据。
 - 新增、调整或评审 UI 先读项目内的 [Apple Design Skill](.agents/skills/apple-design/SKILL.md)，再看 [主题](lib/style.dart) 和相邻页面。优先使用 Prism UI 和 [Luma 共享控件](lib/prism_controls.dart)。保留 `material_ui` 的编辑、路由和平台兼容能力。纯视觉改动只动 Flutter 界面层。
+- **图标统一**　所有新增和调整的通用界面图标从 [Lucide Icons](https://lucide.dev/icons/) 选择。先查 [LumaIcons](lib/luma_icons.dart)，同一操作复用已有定义，缺少时只在该文件新增静态常量。页面和组件不得直接引用第三方图标包、Material 或 Cupertino 图标，也不另绘通用图标。Luma 标志、供应商品牌和系统原生控件保留各自资源。修改后运行 [图标回归](test/luma_icons_test.dart)。
 - 用户主动上翻即暂停追底，分片、排版和生成结束都应保持阅读位置。详见流式滚动 `docs/前端规范/聊天对话/流式滚动.md`。
 
 ## 按风险开发
+
+需求明确废弃时同步删除对应测试和夹具。实现替换后，仍有效的业务保障按新契约重写，禁止为过期断言保留生产兼容分支。不得以跳过、屏蔽失败或放宽权限、隐私、计量和数据安全要求代替更新测试。
 
 测试以用户最新确认的行为和设计为准。旧断言冲突时先核对功能文档和变更记录，同步修正过期断言，保留权限、数据和计量保障。不得为了通过测试恢复旧交互、跳过用例或放宽业务精度。页面与弹层测试使用 [LumaAppShell](lib/app/app_shell.dart) 或完整 Luma，按 Flutter 测试规范 `docs/测试规范/Flutter测试.md` 检查可见范围、位置、状态和交互，不做截图对比。
 
@@ -40,7 +44,7 @@ Luma 是 Rust + Flutter 跨平台 AI 助手，优先保障 Android 中文对话�
 2. 修改关键业务行为或修复关键缺陷，执行轻量化 TDD `docs/测试规范/轻量化TDD.md`。先用最小用例确认预期失败，再修复并回归。已有用例能复现就复用。普通展示、样式、文案和文档不强制新增测试。
 3. Dart UI 改动运行 `dart analyze` 和相关 Flutter 测试，按界面验收规范 `docs/前端规范/界面验收/AGENTS.md` 在 Windows 桌面 Debug 对照。界面测试只保留两种 Flutter 内容区尺寸，默认手机 402 × 874 逻辑像素，桌面兼容 1280 × 800 逻辑像素。**除非用户明确要求隔离测试，打开 Luma 一律复用 `docs/测试规范/Terra/profile/Luma/v2/` 的配置、聊天记录和用量。** 包括非聊天页面、版本核对和发布验收。优先沿用已开的 `terra-live` 窗口，没有时运行 `./scripts/debug-windows.ps1`。不得自行指定 `-Session`、改用空白配置或另建测试窗口。聊天功能使用真实 `gpt-6.1-terra` 验证，详见 `docs/测试规范/Terra/README.md`。不启动应用窗口的自动化回归继续使用合成数据。分列自动化结果、Windows 实际操作和 Android 专属未验证项。
 4. 行为、契约或代码入口变化时，同步维护对应功能文档和导航 `docs/工程规范/文档维护.md`。以用户确认的需求为准，记录与当前代码的差异。
-5. 每完成一项调整，运行 `python tool/ci/changelog.py add "一句中文说明"`，将实际变化自动记入 [版本记录](CHANGELOG.md) 的「未发布」区。已有条目就地修订，避免重复。随对应改动一起提交，勿写入私有信息。发布成功后由 Actions 按实际标签归档。
+5. 每完成一项调整，运行 `python tool/ci/changelog.py add --type feat --scope 对话 "一句中文说明"`（按实际模块填写，功能用 `feat`、错误修复用 `fix`、性能用 `perf`、内部调整用 `internal`），将实际变化自动记入 [版本记录](CHANGELOG.md) 的「未发布」区。已有条目就地修订，避免重复。随对应改动一起提交，勿写入私有信息。发布成功后由 Actions 按实际标签归档。
 
 ## 测试与发布底线
 

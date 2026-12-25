@@ -2,13 +2,14 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../project_links.dart';
 import '../../style.dart';
 
 class AboutLuma extends StatelessWidget {
   const AboutLuma({super.key});
 
-  static const version = '0.5.0';
+  static const version = '0.6.0';
 
   @override
   Widget build(BuildContext context) => ReadingPage('关于 Luma', [
@@ -38,7 +39,7 @@ class AboutLuma extends StatelessWidget {
         LumaRow(
           leading: Icon(link.icon, size: 20),
           title: Text(link.label),
-          trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+          trailing: const Icon(LumaIcons.externalLink, size: 18),
           onTap: () => openProject(context, link),
         ),
       ],
@@ -52,7 +53,7 @@ class AboutLuma extends StatelessWidget {
       ),
       (
         '价格与技术',
-        '参考价来自 CC Switch，估算金额以供应商账单为准。Luma 使用 Flutter、Rust 和 AIMux，Markdown 与代码高亮在本机处理。',
+        '参考价来自 CC Switch，费用优先采用供应商实报。Luma 使用 Flutter、Rust 和 AIMux，Markdown 与代码高亮在本机处理。',
       ),
     ])
       Padding(

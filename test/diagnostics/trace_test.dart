@@ -1,3 +1,4 @@
+import '../support/rollout_fixture.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -119,17 +120,8 @@ void main() {
     a.turns.single.current.images.add({'name': 'later-image'});
     final single = await store.preview(a, [row], requestId: m.id);
     expect(single.files.values.single, isNot(contains('later-')));
-    final turn = await store.preview(a, [row], turnId: a.turns.single.id);
-    expect(turn.files.values.single, contains('later-content'));
-  });
-  test('An old trace temp is ignored but similar names are retained', () async {
-    final folder = await Directory('${dir.path}/diagnostics').create();
-    final stem = '${folder.path}/trace-${a.id}-1000000000000-123.json.42';
-    final stale = await File('$stem.0123456789abcdef.tmp').create();
-    final similar = await File('$stem.copy.tmp').create();
-    await store.read(a.id);
-    expect(await stale.exists(), isTrue);
-    expect(await similar.exists(), isTrue);
+    final whole = await store.preview(a, [row]);
+    expect(whole.files.values.single, contains('later-content'));
   });
   test('Split text deltas cannot reconstruct the credential', () async {
     a.debugLogging = true;
@@ -234,17 +226,15 @@ void main() {
     'Regular conversations record automatically, explicit opt out survives reload and logs persist until cleared',
     () async {
       expect(store.forThread(a), isNotNull);
-      final old = a.toJson()..remove('debugLogging');
-      expect(Thread.from(old).debugLogging, isTrue);
       a.debugLogging = false;
       expect(store.forThread(a), isNull);
-      expect(Thread.from(jsonDecode(jsonEncode(a))).debugLogging, isFalse);
+      expect(restartSession(a).debugLogging, isFalse);
       expect(
         store.forThread(Thread(g.url, temporary: true)..debugLogging = true),
         isNull,
       );
       a.debugLogging = true;
-      expect(Thread.from(jsonDecode(jsonEncode(a))).debugLogging, isTrue);
+      expect(restartSession(a).debugLogging, isTrue);
       final m = meter(a);
       final capture = store.forThread(a)!.begin(m, 0)!;
       capture.sent(utf8.encode('{}'));

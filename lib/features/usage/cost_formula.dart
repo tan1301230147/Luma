@@ -68,43 +68,22 @@ enum CostPart {
       final (rate, inferred) = entry.key;
       final (count, cost) = entry.value;
       final unit = rate.toString().replaceFirst(RegExp(r'\.0$'), '');
-      final note = inferred ? (this == input ? '按未命中估算 ' : '按新增输入反推 ') : '';
+      final note = inferred ? (this == input ? '按未命中计 ' : '按新增输入反推 ') : '';
       final result = groups.length > 1 ? ' = ${componentAmount(cost)}' : '';
       yield '$note${tokenCount(count)} × \$$unit ÷ 1,000,000 Tokens$result';
     }
   }
 }
 
+String factorText(double? value) =>
+    value.toString().replaceFirst(RegExp(r'\.0$'), '');
 String paymentFormula(RecordRow row) {
-  String factor(double? value) =>
-      value.toString().replaceFirst(RegExp(r'\.0$'), '');
   final factors = row.cnyExchangeRate != null && row.paymentMultiplier != null
-      ? '${factor(row.cnyExchangeRate)} × ${factor(row.paymentMultiplier)}'
+      ? '${factorText(row.cnyExchangeRate)} × ${factorText(row.paymentMultiplier)}'
       : '${row.cnyPerUsd}';
-  return '${row.billed ? '原始扣费' : '原始估算'} ${exactAmount(row.cost)} × $factors = ${yuan(row.paymentCny!)}';
+  return '${row.billed ? '原始扣费' : '原始金额'} ${exactAmount(row.cost)} × $factors = ${yuan(row.paymentCny!)}';
 }
 
-String replyAmount(double? value) {
-  if (value == null) return '—';
-  if (value > 0 && value < .0001) return exactAmount(value);
-  return '\$${value.toStringAsFixed(5)}'.replaceFirst(RegExp(r'0$'), '');
-}
-
-String componentAmount(double? value) {
-  if (value == null) return '—';
-  final precise = exactAmount(value);
-  if (precise.contains('e')) return precise;
-  final decimal = precise.indexOf('.');
-  return decimal < 0 ? precise : precise.padRight(decimal + 7, '0');
-}
-
-// Keep at least four places for comparison with the reply, showing the
-// precision of the operands before rounding the final sum for display.
-String exactAmount(double? value) {
-  if (value == null) return '—';
-  if (value > 0 && value < 1e-10) return '\$$value';
-  final decimal = value
-      .toStringAsFixed(12)
-      .replaceFirstMapped(RegExp(r'(\.\d{4}\d*?)0+$'), (m) => m[1]!);
-  return '\$$decimal';
-}
+String componentAmount(double? value) =>
+    value == null ? '—' : dollars(value, places: 6);
+String exactAmount(double? value) => value == null ? '—' : dollars(value);

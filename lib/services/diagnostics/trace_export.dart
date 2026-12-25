@@ -149,6 +149,71 @@ Iterable<Json> _responses(Json trace, Json identity) sync* {
   );
 }
 
+// Never pass local checkpoints, drafts or attachment paths to an export.
+// Resolve request references against their original version, including a
+// completed continuation that was later undone.
+List<Json> _diagnostics(List<Json> events) {
+  final texts = <String, List<String>>{};
+  for (final e in events) {
+    final meta = e['luma'] as Json;
+    if (meta['history'] != true || e['payload']['type'] != 'message') continue;
+    final key = meta['attemptId'] ?? meta['turnId'];
+    (texts[key] ??= []).add(e['payload']['content'][0]['text']);
+  }
+  final result = <Json>[];
+  for (final e in events) {
+    final meta = e['luma'] as Json;
+    if (meta['history'] == true) {
+      if (const {
+        'task_started',
+        'task_complete',
+        'turn_aborted',
+        'error',
+      }.contains(e['payload']['type'])) {
+        result.add({
+          ...e,
+          'luma': {'turnId': meta['turnId'], 'attemptId': meta['attemptId']},
+        });
+      }
+      continue;
+    }
+    final q = meta.remove('questionRef');
+    final a = meta.remove('answerRef');
+    if (a is Json) {
+      final offset = a['start'];
+      final length = a['length'];
+      var resolved = false;
+      for (final text in texts[meta['attemptId']] ?? const <String>[]) {
+        if (offset is! int ||
+            length is! int ||
+            offset < 0 ||
+            length < 0 ||
+            offset > text.length - length) {
+          continue;
+        }
+        final part = text.substring(offset, offset + length);
+        if (_digest(part).toString() != a['digest']) continue;
+        result.add(_message('assistant', part, e['timestamp'], meta));
+        resolved = true;
+        break;
+      }
+      if (!resolved) meta['incomplete'] = true;
+    }
+    result.add(e);
+    if (q != null) {
+      final question = texts[meta['turnId']]
+          ?.where((text) => _digest(text).toString() == q)
+          .firstOrNull;
+      if (question != null) {
+        result.addAll(_userMessages(question, e['timestamp'], meta));
+      } else {
+        meta['incomplete'] = true;
+      }
+    }
+  }
+  return result;
+}
+
 List<Json> _requests(List<Json> events) {
   final records = <String, Json>{};
   for (final e in events) {
@@ -267,16 +332,23 @@ Iterable<Json> _withHistory(
       }
       supplement(answer.substring(offset));
     }
+    final terminal = lines
+        .where(
+          (e) => const {
+            'task_complete',
+            'turn_aborted',
+          }.contains(e['payload']['type']),
+        )
+        .lastOrNull;
     for (final line in lines) {
+      if (identical(line, terminal)) continue;
       if (before[line] case final extra?) yield* extra;
       if (!omit.contains(line)) yield line;
     }
     yield* pending;
+    if (terminal != null) yield terminal;
   }
-  // Keep events whose turn is no longer in ordinary history.
-  for (final rest in groups.values) {
-    yield* rest;
-  }
+  // Reverted turns are not part of a whole-thread transcript.
 }
 
 // Check the selected file itself. An in-memory bill can outlive a failed
@@ -337,11 +409,10 @@ TracePreview _prepare(
   Set<String> bills,
   bool failed,
   Iterable<String> secrets,
-  String? turnId,
   String? requestId,
 ) {
   final records = _requests(events);
-  final turns = thread.turns.where((t) => turnId == null || t.id == turnId);
+  final turns = thread.turns;
   final missing = _missingRecords(
     thread.id,
     turns,

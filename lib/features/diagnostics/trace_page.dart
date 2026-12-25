@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../meter.dart';
 import '../../services/diagnostics/trace_store.dart';
@@ -26,7 +27,6 @@ Future<void> showTracePage(
   BuildContext context,
   Thread thread,
   Ledger ledger, {
-  String? turnId,
   String? requestId,
   List<String> secrets = const [],
   Future<bool> Function(Thread)? save,
@@ -37,7 +37,7 @@ Future<void> showTracePage(
     context,
     MaterialPageRoute(
       builder: (_) =>
-          _TracePage(store, thread, ledger, turnId, requestId, secrets, save),
+          _TracePage(store, thread, ledger, requestId, secrets, save),
     ),
   );
 }
@@ -46,14 +46,13 @@ class _TracePage extends StatefulWidget {
   final TraceStore store;
   final Thread thread;
   final Ledger ledger;
-  final String? turnId, requestId;
+  final String? requestId;
   final List<String> secrets;
   final Future<bool> Function(Thread)? save;
   const _TracePage(
     this.store,
     this.thread,
     this.ledger,
-    this.turnId,
     this.requestId,
     this.secrets,
     this.save,
@@ -67,11 +66,7 @@ class _TracePageState extends State<_TracePage> {
   bool busy = false;
   TracePreview? pack;
   String? error;
-  String get scope => widget.requestId != null
-      ? '本次请求'
-      : widget.turnId != null
-      ? '本轮问答'
-      : '整个会话';
+  String get scope => widget.requestId != null ? '本次请求' : '整个会话';
 
   @override
   void initState() {
@@ -90,7 +85,6 @@ class _TracePageState extends State<_TracePage> {
       final preview = await widget.store.preview(
         widget.thread,
         widget.ledger.rows,
-        turnId: widget.turnId,
         requestId: widget.requestId,
         secrets: widget.secrets,
       );
@@ -109,7 +103,7 @@ class _TracePageState extends State<_TracePage> {
         !await confirm(
           context,
           '开启本机调试记录？',
-          '后续问答和工具活动将在本机长期明文保存，直至你清除记录或删除会话。记录排除认证信息、私密推理和附件正文，仍可能包含个人信息。',
+          '普通问答已保存在本机。开启后会额外保存请求和工具活动详情，直至清除记录或删除会话。记录排除认证信息、私密推理和附件正文，仍可能包含个人信息。',
           '开启',
         )) {
       return;
@@ -183,7 +177,7 @@ class _TracePageState extends State<_TracePage> {
         actions: [
           IconButton(
             tooltip: '刷新记录',
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const Icon(LumaIcons.refresh),
             onPressed: busy ? null : load,
           ),
         ],
@@ -208,7 +202,7 @@ class _TracePageState extends State<_TracePage> {
                   title: const Text('清除调试记录'),
                   subtitle: Text('同时移除本会话的用量', style: context.small),
                   leading: Icon(
-                    Icons.delete_outline,
+                    LumaIcons.delete,
                     color: Theme.of(context).colorScheme.error,
                     size: 20,
                   ),
@@ -248,7 +242,7 @@ class _TracePageState extends State<_TracePage> {
               const SizedBox(height: 16),
               prism.FilledButton.icon(
                 onPressed: busy ? null : saveJsonl,
-                icon: const Icon(Icons.file_download_outlined),
+                icon: const Icon(LumaIcons.download),
                 label: const Text('保存 JSONL 文件'),
               ),
             ],

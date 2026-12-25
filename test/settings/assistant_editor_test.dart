@@ -269,7 +269,7 @@ void main() {
       const role = AssistantProfile(id: 'review', name: '校对', prompt: '自定义角色');
       await store.load();
       await store.save(role);
-      vault.values['history'] = ['旧对话'];
+      vault.values['rollouts'] = ['旧对话'];
       final book = Book([
         const Gateway(id: 'a', label: '第一家', models: [defaultModel]),
         const Gateway(
@@ -317,7 +317,7 @@ void main() {
       await tap(find.text('删除'));
       expect(store.profiles, hasLength(1));
       expect(store.active.id, 'default');
-      expect(vault.values['history'], ['旧对话']);
+      expect(vault.values['rollouts'], ['旧对话']);
       await tap(find.byTooltip('编辑助手 Luma'));
       expect(find.text('删除助手'), findsNothing);
     },

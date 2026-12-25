@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../agent.dart' show Problem;
 import '../../services/skills/skill_python.dart';
@@ -37,7 +38,7 @@ class SkillsPage extends StatelessWidget {
             LumaRow(
               title: const Text('技能库未载入'),
               subtitle: const Text('检查本地数据后重试'),
-              trailing: const Icon(Icons.refresh_rounded),
+              trailing: const Icon(LumaIcons.refresh),
               onTap: () async {
                 try {
                   await store.load();
@@ -50,7 +51,7 @@ class SkillsPage extends StatelessWidget {
         else ...[
           if (items.isEmpty) ...[
             const SizedBox(height: 24),
-            Icon(Icons.extension_outlined, color: context.secondary, size: 32),
+            Icon(LumaIcons.skills, color: context.secondary, size: 32),
             const SizedBox(height: 12),
             Text(
               '导入前可预览 SKILL.md、参考资料和 Python 脚本。',
@@ -61,7 +62,7 @@ class SkillsPage extends StatelessWidget {
           ],
           prism.FilledButton.icon(
             onPressed: store.saving ? null : () => _openImport(context, store),
-            icon: const Icon(Icons.add_rounded),
+            icon: const Icon(LumaIcons.add),
             label: const Text('导入技能'),
           ),
           if (items.isNotEmpty) ...[

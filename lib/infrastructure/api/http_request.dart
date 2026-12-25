@@ -45,12 +45,13 @@ Future<HttpClientResponse> sendBody(
     case 'gemini':
       applyGeminiOptions(body, g, test);
     default:
-      g.applyOptions(body, test: test);
+      g.applyOptions(body, test: test, ask: meter.askPurpose != null);
   }
   // Only the app's random conversation IDs are eligible, never user text.
   final session = meter.sessionId;
   if (!test &&
       !meter.test &&
+      meter.askPurpose == null &&
       g.protocol == 'responses' &&
       g.provider == 'OpenAI' &&
       session != null &&

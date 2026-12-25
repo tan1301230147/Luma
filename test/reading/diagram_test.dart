@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:luma_agent/luma_icons.dart';
 import 'package:luma_agent/domain/conversation/conversation.dart';
 import 'package:luma_agent/features/chat/widgets/exchange.dart';
 import 'package:luma_agent/features/preview/diagram.dart';
@@ -166,7 +167,15 @@ void main() {
       await w.pumpAndSettle();
       expect(w.widget<DiagramView>(diagram).source, longFlow);
       expect(w.getSize(diagram).width, lessThanOrEqualTo(320));
-      await w.tap(find.byTooltip('查看图表').last);
+      final expand = find.byTooltip('查看图表').last;
+      expect(
+        find.descendant(
+          of: expand,
+          matching: find.byIcon(LumaIcons.fullscreen),
+        ),
+        findsOneWidget,
+      );
+      await w.tap(expand);
       expect(target, (index: 1, language: 'mermaid', source: longFlow));
       controller.jumpTo(0);
       await w.pumpAndSettle();

@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'support/rollout_fixture.dart';
 
 import 'package:luma_agent/style.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,7 +50,7 @@ void main() {
         ..error = 'stopped',
     );
     t.turns.add(Turn('next', 'm'));
-    final x = Thread.from(jsonDecode(jsonEncode(t))).context();
+    final x = restartSession(t).context();
     expect(x.length, 33);
     expect(x.first['content'], 'Q4');
     expect(x.last['content'], 'next');
@@ -62,7 +62,7 @@ void main() {
     final v = Memory();
     final t = Thread('https://api.openai.com/v1')
       ..turns.add(Turn('first', 'demo')..answer = 'response');
-    await v.save('history', [t]);
+    await v.seedThreads([t]);
     await w.pumpWidget(Luma(v));
     await w.pumpAndSettle();
     Future<void> tap(Finder f) async {
@@ -102,6 +102,6 @@ void main() {
     await tap(find.text('聊天历史'));
     await tap(find.byTooltip('删除对话'));
     await tap(find.text('删除'));
-    expect(v.values['history'], isEmpty);
+    expect(v.values['rollouts'], isEmpty);
   });
 }

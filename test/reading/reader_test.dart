@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:luma_agent/luma_icons.dart';
 import 'package:luma_agent/reply.dart';
 import 'package:luma_agent/follow_chat.dart';
 import 'package:luma_agent/shared/markdown/view.dart';
@@ -82,53 +83,6 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets('quote the actual selection using the platform toolbar', (
-    w,
-  ) async {
-    String? selection;
-    await w.pumpWidget(
-      TestPage(
-        home: Scaffold(
-          body: Center(
-            child: MarkdownView(
-              root: null,
-              fallback: 'Luma',
-              onQuote: (v) => selection = v,
-            ),
-          ),
-        ),
-      ),
-    );
-    await w.longPress(find.text('Luma'));
-    await w.pumpAndSettle();
-    await w.tap(find.text('引用'));
-    await w.pumpAndSettle();
-    expect(selection, 'Luma');
-  });
-
-  testWidgets('quote a table selection directly from the expanded view', (
-    w,
-  ) async {
-    String? quote;
-    final root = Node.tree(parseMessage(('|项目|\n|---|\n|Luma|', true)));
-    await w.pumpWidget(
-      TestPage(
-        home: Scaffold(
-          body: MarkdownView(root: root, onQuote: (v) => quote = v),
-        ),
-      ),
-    );
-    await w.tap(find.byTooltip('全屏查看表格'));
-    await w.pumpAndSettle();
-    await w.longPress(find.text('Luma'));
-    await w.pumpAndSettle();
-    expect(find.text('引用'), findsOneWidget);
-    await w.tap(find.text('引用'));
-    await w.pumpAndSettle();
-    expect(quote, 'Luma');
-    expect(find.byTooltip('全屏查看表格'), findsOneWidget);
-  });
-
   for (final (size, dark, scale) in [
     (Viewports.mobile, false, 1.0),
     (Viewports.desktop, true, 1.8),
@@ -173,6 +127,20 @@ const word = "a long, single line of code that would not fit on the mobile scree
       expect(find.byType(Math), findsOneWidget);
       Future<void> tap(String tooltip) async {
         final button = find.byTooltip(tooltip);
+        if (tooltip.startsWith('复制')) {
+          final icon = find.descendant(
+            of: button,
+            matching: find.byIcon(LumaIcons.copy),
+          );
+          expect(w.widget<Icon>(icon).size, 18);
+        }
+        if (tooltip.startsWith('全屏查看')) {
+          final icon = find.descendant(
+            of: button,
+            matching: find.byIcon(LumaIcons.fullscreen),
+          );
+          expect(w.widget<Icon>(icon).size, 18);
+        }
         await w.ensureVisible(button);
         await w.pumpAndSettle();
         await w.tap(button);

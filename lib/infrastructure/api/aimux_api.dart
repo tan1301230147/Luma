@@ -114,7 +114,10 @@ class AimuxApi extends ModelApi {
         'abort': abort.wireId,
         'options': {
           'maxRetries': 0,
-          if (!test) 'instructions': step.meter.g.instructions,
+          // For Responses Ask, sendBody supplies top-level instructions.
+          // Passing them here as well would duplicate them in input.
+          if (!test && !(gateway.responses && step.meter.askPurpose != null))
+            'instructions': step.meter.g.instructions,
           if (step.functions.isNotEmpty) 'tools': step.functions,
         },
       });

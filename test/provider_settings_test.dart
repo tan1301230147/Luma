@@ -1,3 +1,4 @@
+import 'package:luma_agent/luma_icons.dart';
 import 'package:luma_agent/style.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
@@ -465,7 +466,7 @@ void main() {
     'Search without effort keeps one compact entry and cancels safely',
     (w) async {
       await w.start(Memory(), _original);
-      expect(find.byIcon(Icons.language_rounded), findsNothing);
+      expect(find.byIcon(LumaIcons.web), findsNothing);
       expect(
         w.getCenter(find.byTooltip('添加附件')).dx,
         lessThan(w.getCenter(find.byTooltip('发送')).dx),

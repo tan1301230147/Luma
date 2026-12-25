@@ -275,7 +275,7 @@ void main() {
   testWidgets('连续点击只发一次，侧滑抽屉切换时附件草稿互相独立', (w) async {
     final page = _Page(w);
     await page.vault.save('theme', {'mode': 'dark', 'zoom': 130});
-    await page.vault.save('history', [
+    await page.vault.seedThreads([
       Thread(g.url)
         ..draft = '附有文档'
         ..draftAttachments = [
@@ -344,7 +344,7 @@ void main() {
 
   testWidgets('历史页与其他会话不弹出原会话审批，回到原会话可拒绝', (w) async {
     final page = _Page(w);
-    await page.vault.save('history', [Thread(g.url)..draft = '另一草稿']);
+    await page.vault.seedThreads([Thread(g.url)..draft = '另一草稿']);
     await page.enableScript();
     await page.start();
     await page.send('请求审批');
@@ -396,7 +396,7 @@ void main() {
 
   testWidgets('后台回复结束不改变阅读位置与输入焦点，返回长文仍停在原处', (w) async {
     final page = _Page(w);
-    await page.vault.save('history', [
+    await page.vault.seedThreads([
       Thread(g.url)..turns.add(Turn('长文', 'm')..answer = '示例内容\n\n' * 45),
     ]);
     await page.start();

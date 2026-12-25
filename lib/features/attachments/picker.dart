@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
+import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../services/attachments/attachments.dart';
 import '../../style.dart';
@@ -89,9 +90,9 @@ Future<List<Json>?> pickAttachments(
           shrinkWrap: true,
           children: [
             if (Platform.isAndroid)
-              option(_Source.camera, Icons.photo_camera_outlined, '拍照'),
-            option(_Source.pictures, Icons.photo_library_outlined, '选择图片'),
-            option(_Source.files, Icons.attach_file_rounded, '选择文件'),
+              option(_Source.camera, LumaIcons.camera, '拍照'),
+            option(_Source.pictures, LumaIcons.photos, '选择图片'),
+            option(_Source.files, LumaIcons.attachment, '选择文件'),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Text(

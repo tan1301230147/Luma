@@ -54,11 +54,12 @@ class Ledger extends ChangeNotifier {
   }
 
   void _link(RecordRow row) {
-    if (row.data['test'] == true || row.state == '进行中') return;
+    if (row.isAsk || row.data['test'] == true || row.state == '进行中') return;
     final thread = _threads[row.sessionId]?.target;
     if (thread == null) return;
-    final turn = thread.turns.where((v) => v.id == row.turnId).firstOrNull;
-    if (turn == null) return;
+    final index = thread.indexOfTurn(row.turnId);
+    if (index < 0) return;
+    final turn = thread.turns[index];
     final version = turn.versions
         .where((v) => v.id == row.attemptId)
         .firstOrNull;
@@ -226,7 +227,9 @@ class Ledger extends ChangeNotifier {
     _sessions.clear();
     for (final row in rows) {
       if (row.data['test'] == true) continue;
-      if (row.turnId case final id?) (_turns[id] ??= []).add(row);
+      if (row.turnId case final id? when !row.isAsk) {
+        (_turns[id] ??= []).add(row);
+      }
       if (row.sessionId case final id?) (_sessions[id] ??= []).add(row);
     }
     _indexed = true;

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../action_glyph.dart';
+import '../../luma_icons.dart';
 import '../../chat.dart';
 import '../../data.dart';
 import '../../follow_chat.dart';
@@ -22,6 +22,7 @@ import '../mcp/mcp_page.dart';
 import '../usage/usage.dart';
 import '../preview/preview.dart';
 import 'chat_controller.dart';
+import 'share_document.dart';
 import 'widgets/question_panel.dart';
 
 part 'widgets/drawer.dart';
@@ -208,7 +209,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (v != null) await save(v);
   }
 
-  Future<void> choose({bool compare = false}) async {
+  Future<void> choose() async {
     focus.unfocus();
     final c = chat;
     final view = _view;
@@ -217,28 +218,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
       (controller) =>
           Chooser(book, scrollController: controller, onFavorite: c.favorite),
     );
-    if (v == null || !mounted || view != _view || (compare && c.busy)) return;
+    if (v == null || !mounted || view != _view) return;
     final (i, op) = v;
     if (!op.startsWith('model:')) return;
     final next = book.items[i].remember(op.substring(6));
-    if (compare) {
-      if (!next.ready) {
-        toast(context, '请先配置该供应商');
-        return;
-      }
-      if (await confirm(
-            context,
-            '用 ${next.model} 回答？',
-            '将向 ${Uri.parse(next.url).authority} 发送本轮提问、所需历史和附件，按一次新请求计量。原回答会保留。',
-            '生成新版本',
-          ) &&
-          mounted &&
-          view == _view &&
-          !c.busy) {
-        await send(retry: true, override: next);
-      }
-      return;
-    }
     await c.applyBook(book.put(i, next), preserveThread: true);
   }
 
@@ -256,38 +239,33 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
   }
 
-  Future<void> send({
-    bool retry = false,
-    bool more = false,
-    Gateway? override,
-  }) async {
+  Future<void> send({bool retry = false, bool more = false}) async {
     if (chat.busy) return;
-    if (override == null && !g.ready) {
+    if (!g.ready) {
       await setup();
       return;
     }
     focus.unfocus();
     final view = _view;
+    final original = more ? chat.current?.turns.lastOrNull : null;
+    final before = original?.answer;
     await chat.submit(
       text: input.text,
       retry: retry,
       more: more,
-      override: override,
       approveScript: (title, body) => mounted
           ? confirm(context, title, body, '允许这一次')
           : Future.value(false),
       approve: (request) =>
           mounted ? askMcpApproval(context, request) : Future.value(false),
-      confirmTransfer: (url) => override != null && override.url == url
-          ? Future.value(true)
-          : confirm(
-              context,
-              more ? '确认续写目标？' : '切换对话供应商？',
-              more
-                  ? '将原问题、已有回答、选用的历史和附件发往 ${g.name}（$url），使用 ${g.model} 续写。'
-                  : '继续会将当前提问、选用的历史内容和附件发送至 $url。取消后可另开新对话。',
-              '继续',
-            ),
+      confirmTransfer: (url) => confirm(
+        context,
+        more ? '确认续写目标？' : '切换对话供应商？',
+        more
+            ? '将原问题、已有回答、选用的历史和附件发往 ${g.name}（$url），使用 ${g.model} 续写。'
+            : '继续会将当前提问、选用的历史内容和附件发送至 $url。取消后可另开新对话。',
+        '继续',
+      ),
       onSubmitted: () {
         if (!mounted || view != _view) return;
         if (!retry) input.clear();
@@ -297,6 +275,27 @@ class _ChatPageState extends ConsumerState<ChatPage>
         }
       },
     );
+    if (mounted &&
+        view == _view &&
+        original != null &&
+        original.canUndoContinuation &&
+        original.answer != before) {
+      final version = original.current;
+      final answer = original.answer;
+      toast(
+        context,
+        '已续写',
+        action: '撤销',
+        onAction: () {
+          if (mounted &&
+              view == _view &&
+              original.current == version &&
+              original.answer == answer) {
+            unawaited(chat.undoContinuation(original));
+          }
+        },
+      );
+    }
   }
 
   void open(Thread t, [String? id]) {
@@ -372,22 +371,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
   }
 
-  void quote(String text) {
-    final quoted = text.trim().split('\n').map((s) => '> $s').join('\n');
-    final value = '${input.text.isEmpty ? '' : '${input.text}\n\n'}$quoted\n\n';
-    input.value = TextEditingValue(
-      text: value,
-      selection: TextSelection.collapsed(offset: value.length),
-    );
-    chat.updateDraft(value);
-    focus.requestFocus();
-  }
-
-  void branch(int index, bool edit) {
-    chat.fork(index, edit: edit);
-    if (edit) focus.requestFocus();
-  }
-
   Widget message(Thread t, int i) {
     final turn = t.turns[i], c = chat;
     final last = i == t.turns.length - 1;
@@ -410,23 +393,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 context,
                 t,
                 c.ledger,
-                turnId: turn.id,
                 requestId: id,
                 secrets: [for (final g in c.book.items) g.key],
               ),
-        onQuote: (text) {
-          if (mounted && c.current == t && !c.busy) quote(text);
-        },
         onChanged: () => c.save(t),
         onContinue: last ? () => send(retry: true, more: true) : null,
-        onUndoContinuation: last ? () => c.undoContinuation(turn) : null,
-        onCompare: last ? () => choose(compare: true) : null,
-        onEdit: () => branch(i, true),
-        onBranch: () => branch(i, false),
-        onBookmark: () {
-          turn.bookmarked = !turn.bookmarked;
-          unawaited(c.save(t));
-        },
+        onBranch: () => c.fork(i),
+        onShare: () => showDocumentShare(context, t, turn, book, c.ledger),
       ),
     );
   }
@@ -451,32 +424,32 @@ class _ChatPageState extends ConsumerState<ChatPage>
             MenuRow(
               '在对话中查找',
               () => select('search'),
-              icon: const Icon(Icons.search_rounded),
+              icon: const Icon(LumaIcons.search),
             ),
             if (hasUsage)
               MenuRow(
                 '会话用量',
                 () => select('usage'),
-                icon: const Icon(Icons.bar_chart_rounded),
+                icon: const Icon(LumaIcons.usage),
               ),
             if (!t.temporary)
               SubmenuRow(
                 '管理与导出',
-                icon: const Icon(Icons.folder_open_rounded),
+                icon: const Icon(LumaIcons.folder),
                 menu: threadActionMenu(t, export: true),
               ),
             if (!t.temporary && TraceStore.from(chat.vault) != null)
               MenuRow(
                 '本机调试记录',
                 () => select('trace'),
-                icon: const Icon(Icons.bug_report_outlined),
+                icon: const Icon(LumaIcons.diagnostics),
                 checked: t.debugLogging,
               ),
             Divider(height: 12, indent: 12, endIndent: 12, color: c.line),
             MenuRow(
               '保留早期摘录',
               () => select('summary'),
-              icon: const Icon(Icons.notes_rounded),
+              icon: const Icon(LumaIcons.summary),
               checked: compress,
             ),
           ]);
@@ -807,10 +780,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 }
               });
             },
-            icon: ActionIcon(
-              wide ? ActionGlyph.sidebar : ActionGlyph.menu,
-              size: 22,
-            ),
+            icon: Icon(wide ? LumaIcons.sidebar : LumaIcons.menu, size: 22),
           ),
           // Mirror the optional action so the text itself
           // stays on the chat column's center line.
@@ -844,7 +814,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
               builder: (anchor) => prism.IconButton(
                 tooltip: '对话选项',
                 style: toolbarStyle(),
-                icon: const ActionIcon(ActionGlyph.more, size: 21),
+                icon: const Icon(LumaIcons.more, size: 21),
                 onPressed: () => options(anchor, t, state.compress),
               ),
             ),
@@ -852,7 +822,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
             tooltip: '新对话',
             style: toolbarStyle(primary: true),
             onPressed: newChat,
-            icon: const ActionIcon(ActionGlyph.compose, size: 22),
+            icon: const Icon(LumaIcons.compose, size: 22),
           ),
         ],
       ),

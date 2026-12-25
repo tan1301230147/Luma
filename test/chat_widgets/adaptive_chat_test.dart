@@ -18,7 +18,7 @@ void main() {
     await vault.save('gateway', Book([g]).toJson());
     final thread = Thread(g.url)
       ..turns.add(Turn('测试导出', 'demo')..answer = '正文');
-    await vault.save('history', [thread.toJson()]);
+    await vault.seedThreads([thread]);
     await w.pumpWidget(Luma(vault));
     await w.pumpAndSettle();
     final chat = ProviderScope.containerOf(
@@ -108,7 +108,7 @@ void main() {
       turn.answer = '第二版';
       turn.finish();
       final thread = Thread(g.url)..turns.add(turn);
-      await vault.save('history', [thread.toJson()]);
+      await vault.seedThreads([thread]);
       await w.pumpWidget(Luma(vault));
       await w.pumpAndSettle();
       final field = find.byType(TextField);

@@ -1,7 +1,7 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:material_ui/material_ui.dart';
 
-import '../../action_glyph.dart';
+import '../../luma_icons.dart';
 import '../../domain/conversation/conversation.dart';
 import '../../popover.dart';
 import '../../style.dart';
@@ -56,37 +56,32 @@ Widget threadActionMenu(
       tint: key == ThreadAction.delete ? Theme.of(ctx).colorScheme.error : null,
     );
     return MenuList([
-      option(ThreadAction.title, '重命名', const ActionIcon(ActionGlyph.compose)),
+      option(ThreadAction.title, '重命名', const Icon(LumaIcons.edit, size: 20)),
       option(
         ThreadAction.pin,
         thread.pinned ? '取消置顶' : '置顶',
-        const Icon(Icons.push_pin_outlined),
+        Icon(thread.pinned ? LumaIcons.unpin : LumaIcons.pin, size: 20),
       ),
       option(
         ThreadAction.archive,
         thread.archived ? '取消归档' : '归档',
-        const Icon(Icons.archive_outlined),
+        Icon(
+          thread.archived ? LumaIcons.unarchive : LumaIcons.archive,
+          size: 20,
+        ),
       ),
-      option(ThreadAction.tags, '编辑标签', const Icon(Icons.sell_outlined)),
+      option(ThreadAction.tags, '编辑标签', const Icon(LumaIcons.tag)),
       if (thread.turns.isNotEmpty) ...[
         if (search)
-          option(
-            ThreadAction.search,
-            '在对话中查找',
-            const Icon(Icons.search_rounded),
-          ),
+          option(ThreadAction.search, '在对话中查找', const Icon(LumaIcons.search)),
         if (export)
-          option(
-            ThreadAction.export,
-            '导出对话记录',
-            const Icon(Icons.file_download_outlined),
-          ),
+          option(ThreadAction.export, '导出对话记录', const Icon(LumaIcons.download)),
       ],
       if (delete)
         option(
           ThreadAction.delete,
           '删除对话',
-          const ActionIcon(ActionGlyph.trash),
+          const Icon(LumaIcons.delete, size: 20),
         ),
     ]);
   },

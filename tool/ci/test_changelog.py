@@ -39,24 +39,46 @@ class ChangelogTest(unittest.TestCase):
         changelog.add(["支持对话预览。", "支持对话预览。"])
         commit("lib/preview.dart", "内部实现细节")
         commit("lib/chat.dart", "fix(chat): 修正上翻时的跳动\n\n不对外展示的说明")
+        commit("tool/ci/build.py", "fix: 修复构建任务")
+        commit("lib/view.dart", "refactor: 整理组件")
         sha = commit("core/src/lib.rs", "improve context selection")
         changelog.collect()
         changelog.collect()
         self.assertEqual(changelog.changes().splitlines(), [
-            "- 支持对话预览。", "- 修正上翻时的跳动", f"- 更新本机核心（提交 {sha[:10]}）。"])
+            "### 功能", "", "- **应用** 支持对话预览。", "", "### 错误修复", "", "- **chat** 修正上翻时的跳动"])
+        archive = changelog.archive("v2.0.0+106")
+        self.assertEqual(archive.count(sha[:10]), 1)
+        self.assertIn("修复构建任务", archive)
+        self.assertIn("整理组件", archive)
+        self.assertNotIn("不对外展示", archive)
+
+    def test_only_internal_changes_stay_in_archive(self):
+        changelog.add(["更新脚本。"], "internal", "发布")
+        self.assertEqual(changelog.changes(), "")
+        self.assertIn("### 内部调整\n\n- **发布** 更新脚本。", changelog.archive("v2.0.0+106"))
+
+    def test_notice_is_unique_and_expires_after_archive(self):
+        changelog.add(["请备份。"], "notice")
+        changelog.add(["请备份。"], "notice")
+        with self.assertRaises(ValueError):
+            changelog.add(["请迁移。"], "notice")
+        self.assertEqual(changelog.changes(), "**升级提示** 请备份。")
+        changelog.FILE.write_text(changelog.archive("v2.0.0+106"), encoding="utf-8")
+        changelog.add(["减少排版。"], "perf", "阅读")
+        self.assertEqual(changelog.changes(), "### 性能\n\n- **阅读** 减少排版。")
 
     def test_next_build_of_same_version_starts_with_empty_list(self):
-        commit("lib/chat.dart", "支持预览")
+        commit("lib/chat.dart", "feat: 支持预览")
         git("tag", "v2.0.0+106")
         changelog.collect()
         published = changelog.archive("v2.0.0+106")
         changelog.FILE.write_text(published, encoding="utf-8")
         git("commit", "-qam", "自动归档")
-        commit("lib/chat.dart", "修正字号")
+        commit("lib/chat.dart", "fix: 修正字号")
         changelog.collect()
-        self.assertEqual(changelog.changes(), "- 修正字号")
+        self.assertEqual(changelog.changes(), "### 错误修复\n\n- **应用** 修正字号")
         archived = changelog.archive("v2.0.0+107")
-        self.assertIn("## v2.0.0+107\n\n- 修正字号\n\n## v2.0.0+106\n\n- 支持预览", archived)
+        self.assertIn("## v2.0.0+107\n\n### 错误修复\n\n- **应用** 修正字号\n\n## v2.0.0+106\n\n### 功能\n\n- **应用** 支持预览", archived)
         with self.assertRaisesRegex(ValueError, "归档"):
             changelog.archive("v2.0.0+106")
 

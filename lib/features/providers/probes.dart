@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../agent.dart';
 import '../../data.dart';
 import '../../meter.dart';
@@ -233,9 +234,7 @@ class _ProbeState extends State<ProbePanel> {
         LumaRow(
           contentPadding: EdgeInsets.zero,
           title: Text(g.model, style: context.strong.copyWith(fontSize: 18)),
-          trailing: g.ids.length <= 1
-              ? null
-              : const Icon(Icons.expand_more_rounded),
+          trailing: g.ids.length <= 1 ? null : const Icon(LumaIcons.down),
           onTap: running != null || g.ids.length <= 1
               ? null
               : () async {
@@ -263,9 +262,9 @@ class _ProbeState extends State<ProbePanel> {
                 ? IconButton(
                     tooltip: '停止测试',
                     onPressed: running?.stop,
-                    icon: const Icon(Icons.stop_circle_outlined),
+                    icon: const Icon(LumaIcons.stop),
                   )
-                : const Icon(Icons.play_arrow_rounded),
+                : const Icon(LumaIcons.play),
             leading: active == e.key
                 ? const SizedBox.square(
                     dimension: 20,

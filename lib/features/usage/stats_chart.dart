@@ -20,8 +20,7 @@ enum _Metric {
     if (this == cost && t.hasCny) return t.costSummary;
     if (value(t) == null) return '—';
     return switch (this) {
-      cost =>
-        '${t.reported < t.priced ? '≈ ' : ''}${usd(t.amount)}${t.priced < t.count ? '（部分）' : ''}',
+      cost => '${usd(t.amount)}${t.priced < t.count ? '（部分）' : ''}',
       requests => digits(t.count),
       tokens => '${digits(t.tokens)}${t.known < t.count ? '（部分）' : ''}',
       cache => t.ratio,
@@ -78,7 +77,7 @@ class _StatsChartState extends State<_StatsChart>
     if (item != _Metric.cost || !trend.totals.hasCny) return item.format(t);
     final b = t.cny;
     if (b.total == null) return '—';
-    return '${b.hasEstimates ? '≈ ' : ''}${yuan(b.total!)}${b.totalCount < b.count ? '（部分）' : ''}';
+    return '${yuan(b.total!)}${b.totalCount < b.count ? '（部分）' : ''}';
   }
 
   Widget _metric(_Metric item) {
@@ -319,7 +318,7 @@ class _StatsChartState extends State<_StatsChart>
 
   Widget _pageButton(bool previous) => IconButton(
     tooltip: previous ? '更早的日期' : '更晚的日期',
-    icon: ActionIcon(previous ? ActionGlyph.previous : ActionGlyph.next),
+    icon: Icon(previous ? LumaIcons.previous : LumaIcons.next, size: 20),
     onPressed: (previous ? range.first == 0 : range.page == 0)
         ? null
         : () => widget.onChange((
@@ -340,7 +339,7 @@ class _StatsChartState extends State<_StatsChart>
             onPressed: index > first
                 ? () => _select(scale.at(index - 1))
                 : null,
-            icon: const ActionIcon(ActionGlyph.previous),
+            icon: const Icon(LumaIcons.previous, size: 20),
           ),
           Expanded(
             child: prism.Tooltip(
@@ -371,11 +370,7 @@ class _StatsChartState extends State<_StatsChart>
                         ),
                       ),
                       const SizedBox(width: 8),
-                      ActionIcon(
-                        ActionGlyph.close,
-                        size: 16,
-                        color: context.secondary,
-                      ),
+                      Icon(LumaIcons.close, size: 16, color: context.secondary),
                     ],
                   ),
                 ),
@@ -387,7 +382,7 @@ class _StatsChartState extends State<_StatsChart>
             onPressed: index < last && !scale.at(index + 1).isAfter(scale.end)
                 ? () => _select(scale.at(index + 1))
                 : null,
-            icon: const ActionIcon(ActionGlyph.next),
+            icon: const Icon(LumaIcons.next, size: 20),
           ),
         ],
       ),

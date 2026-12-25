@@ -261,7 +261,7 @@ bool _startsWith(Uint8List bytes, List<int> prefix) =>
 class AttachmentStore {
   final Directory directory;
   AttachmentStore(Directory vaultRoot)
-    : directory = Directory(p.join(vaultRoot.path, 'attachments'));
+    : directory = Directory(p.join(vaultRoot.path, 'session_attachments'));
 
   static Future<AttachmentStore> open() async {
     final base = Platform.isAndroid

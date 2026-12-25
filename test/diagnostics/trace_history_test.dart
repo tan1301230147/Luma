@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/file_vault.dart';
+import 'package:luma_agent/infrastructure/storage/conversation_store.dart';
 import 'package:luma_agent/meter.dart';
 import 'package:luma_agent/services/diagnostics/trace_store.dart';
 
@@ -63,7 +64,65 @@ void main() {
     return meter.id;
   }
 
-  test('混合采集的会话按原轮次补齐，单轮不混入其他问题', () async {
+  test('正式会话只写一份问答，单笔可取原文，清除诊断不破坏会话', () async {
+    final history = ConversationStore(vault);
+    final turn = Turn('唯一问题', g.model, status: AnswerStatus.streaming);
+    thread.turns.add(turn);
+    thread.draft = '私人草稿';
+    await history.save([thread]);
+    final meter = Meter(
+      g,
+      false,
+      sessionId: thread.id,
+      turnId: turn.id,
+      attemptId: turn.current.id,
+    );
+    final run = store.forThread(thread)!;
+    final trace = run.begin(meter, 0)!;
+    trace.sent(utf8.encode('{}'));
+    final frame = jsonEncode({
+      'type': 'response.output_text.delta',
+      'delta': '唯一回答',
+    });
+    trace.receive(utf8.encode('data: $frame\n\n'));
+    turn.current.appendText('唯一回答');
+    trace.end();
+    meter.raw({'input_tokens': 10, 'output_tokens': 4});
+    final row = meter.finish('成功');
+    trace.finish(row.data);
+    await ledger.add(row);
+    run.endTurn();
+    turn.finish();
+    await history.save([thread]);
+    await store.flush();
+    final events = await vault.log.read(thread.id);
+    expect(
+      events
+          .where((e) => e['payload']['type'] == 'message')
+          .map((e) => e['payload']['content'][0]['text']),
+      ['唯一问题', '唯一回答'],
+    );
+    final preview = await store.preview(
+      thread,
+      ledger.rows,
+      requestId: meter.id,
+    );
+    expect(messages(preview), ['唯一问题', '唯一回答']);
+    expect(preview.files.values.single, isNot(contains('私人草稿')));
+    final whole = await store.preview(thread, ledger.rows);
+    expect(messages(whole), ['唯一问题', '唯一回答']);
+    expect(whole.files.values.single, isNot(contains('私人草稿')));
+    await store.clear(thread.id);
+    expect(await store.read(thread.id), isEmpty);
+    expect(await vault.loadRows(), isEmpty);
+    final reopened = (await ConversationStore(
+      FileVault(vault.root),
+    ).load()).single;
+    expect(reopened.turns.single.answer, '唯一回答');
+    expect(reopened.draft, '私人草稿');
+  });
+
+  test('混合采集的会话按原轮次补齐', () async {
     final a = Turn('Q1', g.model)..answer = 'A1';
     final b = Turn('Q2', g.model);
     final c = Turn('Q3', g.model)..answer = 'A3';
@@ -76,10 +135,6 @@ void main() {
       'A2',
       'Q3',
       'A3',
-    ]);
-    expect(messages(await store.preview(thread, ledger.rows, turnId: a.id)), [
-      'Q1',
-      'A1',
     ]);
   });
 
@@ -122,14 +177,6 @@ void main() {
       (await store.preview(
         thread,
         ledger.rows,
-        turnId: second.id,
-      )).missingUsage,
-      0,
-    );
-    expect(
-      (await store.preview(
-        thread,
-        ledger.rows,
         requestId: complete,
       )).missingUsage,
       0,
@@ -144,7 +191,7 @@ void main() {
       (await store.preview(thread, [memory], requestId: id)).missingUsage,
       1,
     );
-    final child = thread.branchFrom(1, includeAnswer: true);
+    final child = thread.branchFrom(1);
     final inherited = await store.preview(child, ledger.rows);
     expect(inherited.missingUsage, 0);
     expect(inherited.missing, 0);

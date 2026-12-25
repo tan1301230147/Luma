@@ -93,7 +93,8 @@ _Selection _selectHistory(
   }
 }
 
-({List<ConversationData> messages, int notice}) requestContext(
+({List<ConversationData> messages, int notice, String? compacted})
+requestContext(
   Thread thread,
   String question,
   List<ConversationData> files, {
@@ -117,9 +118,13 @@ _Selection _selectHistory(
     historyItems: historyItems,
   );
   final messages = selection.messages;
-  if (selection.plan.excerpts != 0) {
-    messages.first['content'] =
-        '${selection.summary}\n\n${messages.first['content']}';
+  final compacted = selection.plan.excerpts == 0 ? null : selection.summary;
+  if (compacted != null) {
+    messages.first['content'] = '$compacted\n\n${messages.first['content']}';
   }
-  return (messages: messages, notice: selection.plan.notice);
+  return (
+    messages: messages,
+    notice: selection.plan.notice,
+    compacted: compacted,
+  );
 }

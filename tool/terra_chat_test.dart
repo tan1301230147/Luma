@@ -80,18 +80,24 @@ void main() {
       }, fireImmediately: true);
       await loaded.future.timeout(const Duration(seconds: 15));
       final c = scope.read(chatProvider.notifier);
+      stdout.writeln(
+        'Terra before request sessions=${c.all.length} damaged=${c.store.damagedCount}',
+      );
+      expect(c.store.damagedCount, 0);
       c.newChat();
       if (c.gateway.model != model || c.gateway.url != config.url) {
         fail('模型或供应商不匹配');
       }
       final web = mode == 'web';
-      final g = c.gateway.withTools(web ? ['web_search'] : []);
+      c.book = c.book.put(
+        c.book.index,
+        c.book.active.withTools(web ? ['web_search'] : []),
+      );
       await c
           .submit(
             text: web
                 ? '请联网检索并打开 Flutter 官方文档中关于 ListView 的页面，说明 ListView.builder 的用途，给出两条官方来源链接，中文回答，限 250 字。'
                 : '用中文介绍如何在 Flutter 中阅读长篇 Markdown。分成 6 个二级标题，每节约 120 字，包含一张表格、一个 Dart 代码块和一个列表。结尾写“阅读测试完成”。',
-            override: g,
             approve: (_) async => false,
             approveScript: (_, _) async => false,
             confirmTransfer: (_) async => false,
@@ -127,6 +133,18 @@ void main() {
       final restored = (await ConversationStore(
         FileVault(root),
       ).load()).singleWhere((t) => t.id == thread.id);
+      final events = await vault.log.read(thread.id);
+      final messages = events
+          .where((e) => e['payload']['type'] == 'message')
+          .toList();
+      expect(
+        messages.where((e) => e['payload']['role'] == 'user'),
+        hasLength(1),
+      );
+      expect(
+        messages.where((e) => e['payload']['role'] == 'assistant'),
+        hasLength(1),
+      );
       final turn = restored.turns.single;
       final rows = (await vault.loadRows())
           .where((r) => r['turnId'] == turn.id)

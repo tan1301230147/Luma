@@ -21,7 +21,7 @@ Future<void> _start(WidgetTester tester) async {
   final vault = Memory();
   await vault.save('gateway', Book([g]).toJson());
   final thread = Thread(g.url)..turns.add(Turn('已有问题', 'm')..answer = '已有回答');
-  await vault.save('history', [thread]);
+  await vault.seedThreads([thread]);
   await tester.pumpWidget(Luma(vault));
   await tester.pumpAndSettle();
 }

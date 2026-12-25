@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../luma_icons.dart';
 import '../../services/agent/problem.dart';
 import '../../services/mcp/mcp_service.dart';
 import '../../style.dart';
@@ -34,7 +35,7 @@ class McpPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 32, 16, 24),
               child: Column(
                 children: [
-                  Icon(Icons.hub_outlined, size: 32, color: context.secondary),
+                  Icon(LumaIcons.network, size: 32, color: context.secondary),
                   const SizedBox(height: 12),
                   Text(
                     '添加可信的 Streamable HTTP 服务器，测试连接后在助手中选择工具。每次调用都需要你确认。',
@@ -100,7 +101,7 @@ class McpPage extends StatelessWidget {
           if (service.busy) const LinearProgressIndicator(),
           prism.FilledButton.icon(
             onPressed: service.busy ? null : () => edit(),
-            icon: const Icon(Icons.add_rounded),
+            icon: const Icon(LumaIcons.add),
             label: const Text('添加服务器'),
           ),
         ],

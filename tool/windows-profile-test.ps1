@@ -14,8 +14,8 @@ try {
     [IO.Directory]::CreateDirectory("$temp/scripts") | Out-Null
     Copy-Item "$repo/scripts/debug-windows.ps1" "$temp/scripts"
     Copy-Item "$repo/docs/测试规范/Terra/start.ps1" $terra
-    Set-Content "$old/config.json" '{"index":0,"items":[{"model":"gpt-6.1-terra","protocol":"responses","key":"fake","url":"https://test.invalid"}]}'
-    Set-Content "$old/conversation-index.json" 'first'
+    Set-Content "$terra/config.json" '{"index":0,"items":[{"model":"gpt-6.1-terra","protocol":"responses","key":"fake","url":"https://test.invalid"}]}'
+    Set-Content "$old/session_index.jsonl" 'first'
     function Invoke-UnbuiltDebug {
         param([hashtable]$Options)
         try { & "$temp/scripts/debug-windows.ps1" -NoBuild @Options }
@@ -28,14 +28,14 @@ try {
     Invoke-UnbuiltDebug @{Session='synthetic'}
     if (Test-Path "$terra/profile") { throw 'Named session accessed Terra.' }
     Invoke-UnbuiltDebug @{}
-    if (!(Test-Path "$data/conversation-index.json")) { throw 'Default launch lost previous history.' }
-    Set-Content "$data/conversation-index.json" 'second'
+    if (Test-Path "$data/session_index.jsonl") { throw 'Default launch imported old history.' }
+    Set-Content "$data/session_index.jsonl" 'second'
     Add-Content "$data/config.json" ' '
     $hash = (Get-FileHash "$data/config.json").Hash
     Invoke-UnbuiltDebug @{Terra=$true}
     Invoke-UnbuiltDebug @{}
-    if ((Get-Content "$data/conversation-index.json") -ne 'second' -or
-        (Get-Content "$old/conversation-index.json") -ne 'first' -or
+    if ((Get-Content "$data/session_index.jsonl") -ne 'second' -or
+        (Get-Content "$old/session_index.jsonl") -ne 'first' -or
         (Get-FileHash "$data/config.json").Hash -ne $hash) { throw 'Profile overwritten.' }
     'Windows Debug persistence passed.'
 } finally {

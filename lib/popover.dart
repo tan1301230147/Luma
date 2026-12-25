@@ -1,7 +1,7 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
-import 'action_glyph.dart';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
+import 'luma_icons.dart';
 import 'style.dart';
 
 /// Position relative to the tapped control, in navigator coordinates.
@@ -275,17 +275,9 @@ Widget questionSelectionToolbar(BuildContext c, EditableTextState state) {
                     child: Row(
                       children: [
                         if (item.kind == ContextMenuButtonKind.copy)
-                          ActionIcon(
-                            ActionGlyph.copy,
-                            color: c.menuInk,
-                            size: 18,
-                          )
+                          CopyIcon(color: c.menuInk)
                         else if (item.kind == ContextMenuButtonKind.selectAll)
-                          Icon(
-                            Icons.select_all_rounded,
-                            color: c.menuInk,
-                            size: 18,
-                          ),
+                          Icon(LumaIcons.selectAll, color: c.menuInk, size: 18),
                         const SizedBox(width: 9),
                         Flexible(
                           child: Text(
@@ -381,12 +373,12 @@ class MenuRow extends StatelessWidget {
                       ),
                       if (branch || checked) ...[
                         const SizedBox(width: 4),
-                        ActionIcon(
+                        Icon(
                           opensLeft
-                              ? ActionGlyph.previous
+                              ? LumaIcons.previous
                               : branch
-                              ? ActionGlyph.next
-                              : ActionGlyph.done,
+                              ? LumaIcons.next
+                              : LumaIcons.done,
                           size: 17,
                         ),
                       ],

@@ -1,5 +1,6 @@
 {
   "index": 0,
+  "functionModels": { "titleGeneration": null },
   "items": [
     {
       "id": "openai-personal",

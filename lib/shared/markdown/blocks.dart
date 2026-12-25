@@ -11,7 +11,6 @@ class _Block extends StatefulWidget {
   final double lineHeight;
   final bool fullscreen, animate;
   final Duration? addedAt;
-  final ValueChanged<String>? onQuote;
   const _Block(
     this.node, {
     this.index = -1,
@@ -21,7 +20,6 @@ class _Block extends StatefulWidget {
     this.fullscreen = false,
     this.animate = false,
     this.addedAt,
-    this.onQuote,
   });
 
   @override
@@ -70,19 +68,12 @@ class _BlockState extends State<_Block> {
   Future<void> _expand() async {
     final node = widget.node;
     final spacing = widget.lineHeight;
-    final allowQuote = widget.onQuote != null;
-    final quote = await Navigator.push<String>(
+    await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (ctx) => _Block(
-          node,
-          lineHeight: spacing,
-          fullscreen: true,
-          onQuote: allowQuote ? (s) => Navigator.pop(ctx, s) : null,
-        ),
+        builder: (ctx) => _Block(node, lineHeight: spacing, fullscreen: true),
       ),
     );
-    if (mounted && quote != null) widget.onQuote?.call(quote);
   }
 
   @override
@@ -141,7 +132,7 @@ class _BlockState extends State<_Block> {
             backgroundColor: _wrap ? Colors.white24 : Colors.transparent,
           ),
           onPressed: () => setState(() => _wrap = !_wrap),
-          icon: const Icon(Icons.wrap_text_rounded, size: 20),
+          icon: const Icon(LumaIcons.wrap, size: 20),
         ),
       IconButton(
         tooltip: code ? '复制$copyTitle' : '复制为 TSV',
@@ -150,13 +141,13 @@ class _BlockState extends State<_Block> {
           code ? node.value[2] as String : node.tsv,
           copyTitle,
         ),
-        icon: Icon(Icons.copy_rounded, size: 18, color: color),
+        icon: CopyIcon(color: color),
       ),
       if (!full)
         IconButton(
           tooltip: diagram ? '查看图表' : '全屏查看$title',
           onPressed: diagram ? _preview : _expand,
-          icon: Icon(Icons.open_in_full_rounded, size: 18, color: color),
+          icon: Icon(LumaIcons.fullscreen, size: 18, color: color),
         ),
     ];
     final content = diagram
@@ -172,7 +163,6 @@ class _BlockState extends State<_Block> {
             streaming: widget.streaming,
             animate: widget.animate,
             lineHeight: widget.lineHeight,
-            onQuote: widget.onQuote,
           );
     final label = Text(
       switch (language) {
@@ -270,11 +260,7 @@ class _BlockState extends State<_Block> {
             child: content,
           );
     return widget.fullscreen
-        ? _QuoteArea(
-            onQuote: widget.onQuote,
-            allText: () => source,
-            child: body,
-          )
+        ? _SelectionArea(allText: () => source, child: body)
         : body;
   }
 
@@ -420,7 +406,6 @@ extension on _SectionState {
       animate: widget.animate,
       addedAt: widget.addedAt,
       lineHeight: widget.lineHeight,
-      onQuote: widget.onQuote,
     );
     if (!widget.streaming) return block;
     final slot = _slot++;
@@ -433,7 +418,6 @@ extension on _SectionState {
         old.windowed == block.windowed &&
         old.animate == block.animate &&
         old.lineHeight == block.lineHeight &&
-        old.onQuote == block.onQuote &&
         old.node.sameAs(node)) {
       return old;
     }

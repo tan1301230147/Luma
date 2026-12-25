@@ -36,7 +36,7 @@ class ReleaseNotesTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))
         Path("CHANGELOG.md").write_text(
-            "# 版本记录\n\n## 未发布\n\n- Claude 和 Gemini 支持附件。\n\n## v2.0.0+121\n\n- 旧版。\n", encoding="utf-8")
+            "# 版本记录\n\n## 未发布\n\n### 功能\n\n- **附件** Claude 和 Gemini 支持附件。\n\n## v2.0.0+121\n\n- 旧版。\n", encoding="utf-8")
 
     def test_release_matrix(self):
         root = Path(__file__).resolve().parents[2]
@@ -52,8 +52,8 @@ class ReleaseNotesTest(unittest.TestCase):
     def test_only_release_has_download_guidance(self):
         readme = Path(__file__).resolve().parents[2].joinpath("README.md").read_text(encoding="utf-8")
         self.assertNotRegex(readme, r"(?i)下载|download|/releases|SHA-256")
-        notes = publish.release_notes(REPO, TAG, SHA, "Luma 1", "1.4.0")
-        self.assertIn("| 平台 | 下载 |", notes)
+        notes = publish.release_notes(REPO, TAG, SHA)
+        self.assertIn("| 平台 | 安装包 |", notes)
         self.assertIn("x64 安装版", notes)
         self.assertIn(f"https://github.com/{REPO}/blob/{SHA}/Sideloadly.md", notes)
         self.assertIn("未签名", notes)
@@ -62,16 +62,26 @@ class ReleaseNotesTest(unittest.TestCase):
         for system, count in (("Android", 2), ("Windows", 4), ("macOS", 1), ("Linux", 3), ("iOS", 1)):
             rows = [line for line in notes.splitlines() if line.startswith(f"| {system} |")]
             self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0].count("<br>"), count - 1)
+            self.assertEqual(rows[0].count("[!["), count)
         for name in BASE_NAMES:
             image = f"https://raw.githubusercontent.com/{REPO}/{SHA}/screenshots/download/{name}.svg"
             asset = name.replace("Luma-", "Luma-v1.4.0-build123-")
             self.assertIn(f"]({image})](https://github.com/{REPO}/releases/download/{quote(TAG)}/{asset})", notes)
 
     def test_upgrade_notice_and_complete_downloads_for_v2(self):
-        notes = publish.release_notes(REPO, "v2.0.0+123", SHA, "Luma 2", "2.0.0")
-        for topic in ("v2", "不迁移", "重新导入", "API Key", "Claude", "Gemini", "附件"):
-            self.assertIn(topic, notes)
+        publish.changelog.add(["旧会话不迁移，请先备份。"], "notice")
+        publish.changelog.add(["调整测试。"], "internal", "测试")
+        publish.changelog.add(["减少重复排版。"], "perf", "渲染")
+        publish.changelog.add(["修复跳动。"], "fix", "阅读")
+        notes = publish.release_notes(REPO, "v2.0.0+123", SHA)
+        self.assertEqual(re.findall(r"^### (.+)$", notes, re.M), ["功能", "错误修复", "性能", "安装"])
+        self.assertIn("**升级提示** 旧会话不迁移，请先备份。", notes)
+        self.assertNotRegex(notes, "调整测试|多数 Android|本次更新|API Key")
+        self.assertIn("**附件** Claude 和 Gemini 支持附件。", notes)
+        self.assertTrue(notes.splitlines()[-1].startswith("| 文件校验 | [SHA-256]"))
+        self.assertIn(f"/archive/{SHA}.zip", notes)
+        self.assertIn("AIMux", notes)
+        self.assertIn("Prism UI", notes)
         self.assertNotIn("1.3.0", notes)
         urls = re.findall(r"/releases/download/v2\.0\.0%2B123/([^)]+)\)", notes)
         expected = {name.replace("1.4.0", "2.0.0") for name in PACKAGES}
@@ -87,7 +97,7 @@ class PublishTest(unittest.TestCase):
         }))
         Path("pubspec.yaml").write_text("version: 1.4.0+101\n")
         Path("CHANGELOG.md").write_text(
-            "# 版本记录\n\n## 未发布\n\n- 窄屏可以预览对话。\n\n## v1.4.0+122\n\n- 上次的功能。\n", encoding="utf-8")
+            "# 版本记录\n\n## 未发布\n\n### 功能\n\n- **对话** 窄屏可以预览对话。\n\n## v1.4.0+122\n\n- 上次的功能。\n", encoding="utf-8")
         self.dist = Path("dist")
         self.dist.mkdir()
         for name in BASE_NAMES:
@@ -189,9 +199,9 @@ class PublishTest(unittest.TestCase):
             self.assertFalse(self.release["prerelease"])
             self.assertEqual(self.latest, "true")
             self.assertEqual(self.title, "Luma 0.2.2 · Build 123")
-            self.assertTrue(self.notes.startswith(f"## {self.title}\n"))
+            self.assertTrue(self.notes.startswith("### 功能\n"))
             self.assertNotRegex(self.notes, "测试版|预发布|未稳定|主版本")
-            self.assertIn("v2", self.notes)
+            self.assertNotIn("升级提示", self.notes)
             publish.main()
 
     def test_only_pending_changes_appear_in_chinese_release(self):
@@ -199,9 +209,11 @@ class PublishTest(unittest.TestCase):
         self.assertIn("窄屏可以预览对话。", self.notes)
         self.assertNotIn("上次的功能", self.notes)
         self.assertNotIn("Astra", self.notes)
-        self.assertIn("本次更新", self.notes)
+        self.assertNotIn("本次更新", self.notes)
+        self.assertNotIn(self.title, self.notes)
+        self.assertEqual(re.findall(r"^### (.+)$", self.notes, re.M), ["功能", "安装"])
         self.assertEqual(self.title, "Luma 1.4.0 · Build 123")
-        self.assertTrue(self.notes.startswith(f"## {self.title}\n"))
+        self.assertTrue(self.notes.startswith("### 功能\n"))
 
     def test_archive_after_publication_and_retry_after_interrupted_writeback(self):
         self.block_archive = True
@@ -212,7 +224,7 @@ class PublishTest(unittest.TestCase):
         self.writes.clear()
         publish.main()
         self.assertEqual(self.writes, [("COMMIT", "graphql")])
-        self.assertEqual(self.archive, "# 版本记录\n\n## 未发布\n\n## v1.4.0+123\n\n- 窄屏可以预览对话。\n\n"
+        self.assertEqual(self.archive, "# 版本记录\n\n## 未发布\n\n## v1.4.0+123\n\n### 功能\n\n- **对话** 窄屏可以预览对话。\n\n"
                          "## v1.4.0+122\n\n- 上次的功能。\n")
 
     def test_empty_or_malformed_changes_cannot_create_release(self):

@@ -62,30 +62,37 @@ final class TraceStore {
     });
   }
 
-  Future<List<Json>> read(String session) =>
-      _queue(() async => _requests(await _disk.log.read(session)));
+  Future<List<Json>> read(String session) => _queue(
+    () async => _requests(_diagnostics(await _disk.log.read(session))),
+  );
 
   Future<TracePreview> preview(
     Thread thread,
     Iterable<RecordRow> rows, {
-    String? turnId,
     String? requestId,
     Iterable<String> secrets = const [],
   }) async {
     if (thread.temporary) throw StateError('临时对话不保留日志');
-    final events = await _queue(() => _disk.log.read(thread.id));
+    final events = _diagnostics(await _queue(() => _disk.log.read(thread.id)));
     final corrupt = _disk.log.damaged > 0;
+    final ids = thread.turns is TurnPages
+        ? (thread.turns as TurnPages).ids.toSet()
+        : thread.turns.map((t) => t.id).toSet();
     final selected = events.where((e) {
       final m = e['luma'];
+      if (requestId == null &&
+          m['turnId'] != null &&
+          !ids.contains(m['turnId'])) {
+        return false;
+      }
       return e['type'] == 'session_meta' ||
-          ((turnId == null || m['turnId'] == turnId) &&
-              (requestId == null || m['id'] == requestId));
+          requestId == null ||
+          m['id'] == requestId;
     }).toList();
     final bills = rows
         .where(
           (r) =>
               r.sessionId == thread.id &&
-              (turnId == null || r.turnId == turnId) &&
               (requestId == null || r.id == requestId),
         )
         .map((r) => r.id)
@@ -95,16 +102,12 @@ final class TraceStore {
         selected.length <= 1) {
       throw StateError('找不到该请求');
     }
-    if (turnId != null && !thread.turns.any((t) => t.id == turnId)) {
-      throw StateError('找不到该轮对话');
-    }
     return _prepare(
       thread,
       selected,
       bills,
       failed(thread.id) || corrupt,
       secrets,
-      turnId,
       requestId,
     );
   }
@@ -117,6 +120,7 @@ final class TraceRun {
     final last = _last;
     if (last == null || !_active) return;
     _last = null;
+    if (_store._disk.log.manages(_session)) return;
     final meta = last._identity;
     unawaited(
       _store
@@ -155,6 +159,59 @@ final class TraceRun {
   bool get _active =>
       _epoch == _store._disk.log.generation &&
       (_store._generation[_session] ?? 0) == _generation;
+
+  // Ask has no chat messages or turn lifecycle. Only the validated result
+  // belongs in diagnostics, never the source excerpt or raw wire response.
+  void recordAsk(Meter meter, RecordRow row, {String? result, String? reason}) {
+    if (!_active ||
+        !_thread.debugLogging ||
+        _thread.temporary ||
+        meter.sessionId != _session ||
+        meter.askPurpose == null) {
+      return;
+    }
+    final scrub = _Scrubber([meter.g.key]);
+    final model = scrub.text(meter.g.model);
+    final at = _store._now().toUtc().toIso8601String();
+    final detail = event(
+      'turn_context',
+      {
+        'model': model,
+        'turn_id': meter.turnId,
+        if (meter.g.effort.isNotEmpty) 'effort': meter.g.effort,
+      },
+      at,
+      {
+        'version': 1,
+        'step': 0,
+        'model': model,
+        'id': meter.id,
+        'sessionId': _session,
+        'turnId': meter.turnId,
+        'mode': 'ask',
+        'purpose': meter.askPurpose!.wire,
+        'started': meter.started.toUtc().toIso8601String(),
+        'ended': at,
+        'state': row.state,
+        'status': ?meter.status,
+        'reason': ?reason,
+        'incomplete': false,
+        'maxOutputTokens': meter.g.outputBudget,
+        if (result != null) 'result': scrub.text(result),
+      },
+    );
+    unawaited(
+      _store
+          ._queue(() async {
+            if (_active) {
+              await _store._disk.log.append(_session, [detail], existing: true);
+            }
+          })
+          .catchError((Object _) {
+            if (_active) _store._failed.add(_session);
+          }),
+    );
+  }
 
   RequestTrace? begin(Meter meter, int step) {
     if (!_thread.debugLogging ||

@@ -96,7 +96,7 @@ class _TraceArchivePageState extends State<_TraceArchivePage> {
         const SizedBox(height: 16),
         prism.FilledButton.icon(
           onPressed: saving ? null : () => save(archive),
-          icon: const Icon(Icons.file_download_outlined),
+          icon: const Icon(LumaIcons.download),
           label: Text(saving ? '正在保存…' : '保存 ZIP 文件'),
         ),
       ] else

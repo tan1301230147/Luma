@@ -146,8 +146,12 @@ class ChatController extends Notifier<ChatState> {
     final run = _runs[t.id];
     if (run?.prompt != null) return '待回答';
     if (run != null) return run.approval == null ? '生成中' : '待确认';
-    final turn = t.turns.lastOrNull;
-    return switch (turn?.versions[turn.lastRequestIndex].status) {
+    final listed = t.listing;
+    final turn = listed == null ? t.turns.lastOrNull : null;
+    final status = listed == null
+        ? turn?.versions[turn.lastRequestIndex].status
+        : AnswerStatus.values.byName(listed['status']);
+    return switch (status) {
       AnswerStatus.success => '已完成',
       AnswerStatus.failed => '失败',
       AnswerStatus.stopped => '已停止',
@@ -273,9 +277,12 @@ class ChatController extends Notifier<ChatState> {
       if (store.damagedCount != 0) {
         warnings.add('有 ${store.damagedCount} 条会话无法读取，已保留原文件');
       }
+      if (store.tornTail) warnings.add('部分记录不完整，已恢复完整轮次');
       if (store.indexRecovered) warnings.add('已从会话文件重建列表');
       if (vault case final FileVault disk
-          when store.damagedCount == 0 && !store.indexRecovered) {
+          when store.damagedCount == 0 &&
+              !store.indexRecovered &&
+              !store.tornTail) {
         try {
           await pruneAttachments(_retained, store: AttachmentStore(disk.root));
         } catch (_) {
@@ -350,6 +357,11 @@ class ChatController extends Notifier<ChatState> {
     }
     // Only startup migration can transfer an inherited legacy role. An
     // imported provider must never replace an already configured assistant.
+    // An independent title-model choice must not reset conversation controls.
+    if (next.titleGeneration != book.titleGeneration &&
+        identical(next.active, book.active)) {
+      keepEffort = true;
+    }
     next = next.withoutLegacyPrompts();
     final owner = current;
     final previous = book.active;
@@ -413,17 +425,21 @@ class ChatController extends Notifier<ChatState> {
     }
     final copy = [...book.items];
     copy[i] = copy[i].toggleFavorite(id);
-    final next = Book(copy, book.index);
+    final next = Book(copy, book.index, book.titleGeneration);
     await vault.save('gateway', next.toJson());
     if (!alive) return;
     final updated = next.items[i];
-    book = Book([
-      for (final g in book.items)
-        if (g.id == updated.id)
-          Gateway.from({...g.toJson(), 'favorites': updated.favorites})
-        else
-          g,
-    ], book.index);
+    book = Book(
+      [
+        for (final g in book.items)
+          if (g.id == updated.id)
+            Gateway.from({...g.toJson(), 'favorites': updated.favorites})
+          else
+            g,
+      ],
+      book.index,
+      book.titleGeneration,
+    );
     refresh();
   }
 
@@ -501,6 +517,12 @@ class ChatController extends Notifier<ChatState> {
 
   Iterable<Json> _files(Thread t) sync* {
     yield* t.draftAttachments;
+    if (t.listing?['files'] case final List ids) {
+      for (final id in ids) {
+        yield {'id': id};
+      }
+      return;
+    }
     for (final turn in t.turns) {
       yield* turn.attachments;
       for (final version in turn.versions) {
@@ -675,10 +697,10 @@ class ChatController extends Notifier<ChatState> {
     return true;
   }
 
-  void fork(int index, {required bool edit}) {
+  void fork(int index) {
     final original = current;
     if (busy || original == null) return;
-    final child = original.branchFrom(index, includeAnswer: !edit);
+    final child = original.branchFrom(index);
     _activate(child);
     if (!child.temporary) all.insert(0, child);
     unawaited(save(child));
@@ -708,10 +730,9 @@ class ChatController extends Notifier<ChatState> {
     required void Function() onSubmitted,
     bool retry = false,
     bool more = false,
-    Gateway? override,
   }) async {
     if (busy || !alive || _phase != ChatPhase.ready) return;
-    if (more && (!retry || override != null)) return;
+    if (more && !retry) return;
     if (retry && (current == null || current!.turns.isEmpty)) return;
     if (!retry &&
         text.trim().isEmpty &&
@@ -732,7 +753,7 @@ class ChatController extends Notifier<ChatState> {
       refresh('助手的默认模型已失效，请在助手页重新选择');
       return;
     }
-    var g = override == null ? gateway : profile.apply(override);
+    var g = gateway;
     final previous = original?.current;
     if (more) {
       if (!original!.canContinue) return;
@@ -816,7 +837,6 @@ class ChatController extends Notifier<ChatState> {
         ? const <LumaSkill>[]
         : skills.match(question, skillIds: profile.skillIds);
     if (!more &&
-        override == null &&
         selected.isEmpty &&
         mcpTools.isEmpty &&
         files.isEmpty &&
@@ -948,6 +968,7 @@ class ChatController extends Notifier<ChatState> {
     if (selected.isNotEmpty) skills.addListener(checkGrants);
     if (mcpTools.isNotEmpty) McpService.instance.addListener(checkGrants);
     final version = turn.current;
+    if (plan.compacted != null) version.compacted = plan.compacted;
     _draft?.cancel();
     var error = '';
     try {
