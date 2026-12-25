@@ -216,12 +216,11 @@ class _ReplyState extends State<Reply> {
       }
       final added = job.$1.length - (_document?.text.length ?? 0);
       setState(() {
-        if (_animate &&
-            (added > 1024 ||
-                job.$1.length >= 8000 ||
-                (parsed?.children.length ?? 0) >= 96)) {
-          _animate = false;
-        }
+        _animate =
+            !job.$2 &&
+            added <= 1024 &&
+            job.$1.length < 8000 &&
+            (parsed?.children.length ?? 0) < 96;
         _use(doc);
       });
     }

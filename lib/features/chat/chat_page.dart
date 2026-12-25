@@ -327,6 +327,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
           save: c.save,
           undo: c.restore,
           onExport: exportRecords,
+          onExportSelected: TraceStore.from(c.vault) == null
+              ? null
+              : (anchor, threads) => showTraceArchivePage(
+                  anchor,
+                  threads,
+                  c.ledger,
+                  book: c.book,
+                ),
           onJump: (value) => match = value,
         ),
       ),

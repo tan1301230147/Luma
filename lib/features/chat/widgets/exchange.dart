@@ -231,15 +231,7 @@ class _ExchangeState extends State<Exchange> {
     final local = time.toLocal().toString();
     return Tooltip(
       message: local.substring(0, 16),
-      child: Text(
-        local.substring(11, 16),
-        style: TextStyle(
-          color: context.secondary,
-          fontSize: 12,
-          height: 1.3,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
+      child: Text(local.substring(11, 16), style: context.timestampStyle),
     );
   }
 
@@ -319,7 +311,7 @@ class _ExchangeState extends State<Exchange> {
     ],
   );
 
-  Widget actions() {
+  Widget actions([Widget? duration]) {
     final compact = context.compactDesktopControls;
     final textStyle = TextButton.styleFrom(
       minimumSize: Size(48, compact ? 30 : 48),
@@ -387,8 +379,21 @@ class _ExchangeState extends State<Exchange> {
                 ),
                 const SizedBox(width: 4),
                 timestamp(t.current.finishedAt ?? t.current.time),
+                if (duration != null) ...[
+                  ExcludeSemantics(
+                    child: Text(
+                      ' · ',
+                      style: context.timestampStyle.copyWith(
+                        color: context.secondary.withValues(alpha: .65),
+                      ),
+                    ),
+                  ),
+                  Flexible(child: duration),
+                ],
               ],
-            ),
+            )
+          else
+            ?duration,
           if (widget.onContinue != null && t.canContinue)
             TextButton(
               style: textStyle,
@@ -406,6 +411,7 @@ class _ExchangeState extends State<Exchange> {
     final steps = ToolActivityCard.forAnswer(
       answer,
       waiting: widget.waiting && !t.continuing,
+      approvalPending: widget.runStatus == '待确认',
     );
     var start = 0;
     Widget segment(int end, bool streaming) => Padding(
@@ -546,15 +552,17 @@ class _ExchangeState extends State<Exchange> {
               onPressed: locked ? null : () => select(index),
               child: Text('第 ${index + 1} 版$issue，查看详情'),
             ),
-          actions(),
           if (widget.ledger case final ledger?)
             ReplyUsage(
+              actionsBuilder: actions,
               ledger: ledger,
               onTrace: widget.onTrace,
               sessionId: widget.thread?.id,
               turnId: t.id,
               attemptId: t.current.id,
-            ),
+            )
+          else
+            actions(),
         ],
       ],
     ),

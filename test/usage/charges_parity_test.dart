@@ -92,24 +92,27 @@ void main() {
     'state': '成功',
     'in': 94,
     'out': 157,
-    'rates': _rates,
   };
 
-  test('Backfill preserves the snapshot and the missing hit after restore', () {
-    final row = RecordRow.restore(history)!;
-    expect(row.estimate(historical: true), isTrue);
+  const pricing = UsagePricing(manual: _rates);
+  test('Restoring usage preserves missing cache observations', () {
+    final row = RecordRow.restore(history, pricing: pricing)!;
     expect(row.cost, closeTo(.007032, 1e-15));
-    expect(row.data['fresh'], 94);
-    final restored = RecordRow.restore(row.data)!;
-    expect(restored.estimate(historical: true), isFalse);
-    expect(restored.data['rates'], _rates);
+    expect(row.data['fresh'], isNull);
+    expect(row.reference.fresh, 94);
+    final restored = RecordRow.restore(row.data, pricing: pricing)!;
+    expect(restored.data['rates'], isNull);
+    expect(restored.rates, _rates);
     expect(restored.breakdown.cache, isNull);
     expect(restored.breakdown.total, row.cost);
   });
 
-  test('A reported zero survives backfill with nonzero reference fees', () {
-    final row = RecordRow.restore({...history, 'billed': true, 'cost': 0})!;
-    expect(row.estimate(historical: true), isFalse);
+  test('A reported zero survives repricing with nonzero reference fees', () {
+    final row = RecordRow.restore({
+      ...history,
+      'billed': true,
+      'cost': 0,
+    }, pricing: pricing)!;
     final fees = row.breakdown;
     expect(fees.input, .000752);
     expect(fees.output, .00628);
@@ -117,26 +120,30 @@ void main() {
     expect(fees.hasReported, isTrue);
     expect(fees.hasEstimates, isFalse);
   });
-  test('Legacy zero-input estimates retain missing hit evidence', () {
-    final old = {
-      ...history,
-      'in': 0,
-      'fresh': 0,
-      'cost': .00628,
-      'billed': false,
-    };
-    expect(RecordRow.restore(old)!.breakdown.cache, isNull);
-    expect(RecordRow.restore({...old, 'inferredHit': 0})!.breakdown.cache, 0);
-  });
+  test(
+    'A missing zero-input cache count can still be inferred from a measured miss',
+    () {
+      final row = RecordRow.restore({
+        ...history,
+        'in': 0,
+        'fresh': 0,
+      }, pricing: pricing)!;
+      expect(row.reference.hit, 0);
+      expect(row.cache, isNull);
+      expect(row.breakdown.cache, 0);
+    },
+  );
 
   test(
     'Zero input does not turn an unknown cache hit into a reported zero',
     () {
       for (final cached in [null, 0]) {
-        final row = RecordRow.restore({...history, 'in': 0, 'cache': cached})!;
-        expect(row.estimate(historical: true), isTrue);
-        final restored = RecordRow.restore(row.data)!;
-        expect(restored.estimate(historical: true), isFalse);
+        final row = RecordRow.restore({
+          ...history,
+          'in': 0,
+          'cache': cached,
+        }, pricing: pricing)!;
+        final restored = RecordRow.restore(row.data, pricing: pricing)!;
         expect(restored.breakdown.cache, cached == null ? null : 0);
         expect(restored.breakdown.cacheCount, row.breakdown.cacheCount);
         expect(restored.data['cache'], cached);

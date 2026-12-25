@@ -24,10 +24,13 @@ void main() {
         'paymentMultiplier': 0.11,
       }),
     );
-    final row = RecordRow.restore(request(g, 0.0006329).data)!;
+    final row = RecordRow.restore(
+      request(g, 0.0006329).data,
+      pricing: UsagePricing.forGateway(g),
+    )!;
     expect(Totals([row]).cost, '¥0.0005012568');
   });
-  test('关闭换算保留成本，历史按请求系数换算，原始预算金额不变', () {
+  test('当前供应商分别配置换算，美元预算金额不变', () {
     const enabled = Gateway(
       cnyEnabled: true,
       cnyExchangeRate: 7.2,
@@ -39,7 +42,10 @@ void main() {
     expect(off.paymentMultiplier, 0.11);
     expect(off.cnyEnabled, isFalse);
     expect(const Gateway().cnyEnabled, isFalse);
-    final old = RecordRow.restore(request(restored(enabled), 1).data)!;
+    final old = RecordRow.restore(
+      request(restored(enabled), 1).data,
+      pricing: UsagePricing.forGateway(enabled),
+    )!;
     final next = request(
       const Gateway(
         cnyEnabled: true,
@@ -59,14 +65,14 @@ void main() {
     expect(table[2], endsWith('\t\t'));
     expect(Totals([request(enabled, 0)]).cost, '¥0.00');
   });
-  test('旧配置与旧流水保留历史有效成本', () {
+  test('兼容旧配置中的每美元成本，不在日志中保存换算系数', () {
     final old = parseConfig({
       'items': [
         {...const Gateway().toJson(), 'cnyEnabled': true, 'cnyPerUsd': 0.11},
       ],
     }).active;
     expect(request(old, 1).paymentCny, 0.11);
-    expect(RecordRow({'cost': 1, 'cnyPerUsd': 0.11}).paymentCny, 0.11);
+    expect(request(old, 1).data, isNot(contains('cnyPerUsd')));
   });
   test('开启时拒绝空值、非数字、零和负数', () {
     for (final value in [null, '1', 0, -1, double.infinity, double.nan]) {

@@ -144,45 +144,63 @@ void main() {
     },
   );
 
-  test(
-    'Only exact row names are loaded and cleared across a restart',
-    () async {
-      await vault.putRow({'id': '9', 'state': '成功'});
-      await vault.putRow({'id': '10'});
-      await raw('row-11.json').writeAsBytes([0xff]);
-      await raw('row-12.json').writeAsString('{"id":"13","state":"进行中"}');
-      final unrelated = [
-        'row-.json',
-        'row-abc.json',
-        'row-14.json.bak',
-        'row-15.JSON',
-        'row-１６.json',
-        'row-17.json.123.tmp',
-      ];
-      for (final name in unrelated) {
-        await raw(name).writeAsString('keep');
-      }
-      final folder = await Directory(raw('row-18.json').path).create();
-      // Existing vaults sort by filename in descending lexical order.
-      expect(await vault.loadRows(), [
-        {'id': '9', 'state': '成功'},
-        {'id': '10'},
-      ]);
-      expect(vault.damagedRowCount, 2);
-      await expectLater(vault.deletePendingRow('12'), throwsFormatException);
-      expect(await raw('row-11.json').readAsBytes(), [0xff]);
-      expect(await raw('row-12.json').exists(), isTrue);
-      await vault.clearRows();
-      expect(vault.damagedRowCount, 0);
-      final reopened = FileVault(root);
-      expect(await reopened.loadRows(), isEmpty);
-      expect(reopened.damagedRowCount, 0);
-      expect(await folder.exists(), isTrue);
-      for (final name in unrelated) {
-        expect(await raw(name).readAsString(), 'keep');
-      }
-    },
-  );
+  test('只读取和清除合规的会话日志，保留其他目录、文件和旧记录', () async {
+    final time = DateTime.utc(2026, 12, 21, 16, 5, 10).millisecondsSinceEpoch;
+    final first = {'id': '100', 'state': '成功', 'time': time};
+    final second = {'id': '101', 'time': time + 1200};
+    await vault.putRow(first);
+    await vault.putRow(second);
+    const day = 'sessions/2026/12/21';
+    const stamp = 'rollout-2026-12-21T16-05-10';
+    const id = '01234567-0123-4567-abcd-0123456789ab';
+    const name = '$stamp-$id.jsonl';
+    final bad = await raw('$day/$name').writeAsBytes([0xff]);
+    final unrelated = [
+      'row-11.json',
+      '$day/$name.bak',
+      '$day/$name.123.tmp',
+      '$day/$stamp-abc.jsonl',
+      '$day/$stamp-${'-' * 36}.jsonl',
+      'sessions/$name',
+      'sessions/backup/2026/12/21/$name',
+    ];
+    for (final path in unrelated) {
+      final file = await raw(path).create(recursive: true);
+      await file.writeAsString('keep');
+    }
+    final folder = await Directory(
+      raw('$day/$stamp-${id.replaceFirst('0', '1')}.jsonl').path,
+    ).create();
+    expect(await vault.loadRows(), [second, first]);
+    expect(vault.damagedRowCount, 1);
+    expect(await bad.readAsBytes(), [0xff]);
+    await vault.clearRows();
+    expect(vault.damagedRowCount, 0);
+    expect(await bad.exists(), isFalse);
+    final reopened = FileVault(root);
+    expect(await reopened.loadRows(), isEmpty);
+    expect(reopened.damagedRowCount, 0);
+    expect(await folder.exists(), isTrue);
+    for (final name in unrelated) {
+      expect(await raw(name).readAsString(), 'keep');
+    }
+  });
+
+  test('错配会话的用量事件拒绝加载与撤销且原始记录保持不变', () async {
+    await vault.putRow({'id': '12', 'sessionId': 'one', 'state': '进行中'});
+    final file = root.listSync(recursive: true).whereType<File>().single;
+    final lines = await file.readAsLines();
+    final event = jsonDecode(lines.last);
+    expect(event['payload']['type'], 'token_count');
+    event['luma']['sessionId'] = 'other';
+    lines.last = jsonEncode(event);
+    final damaged = '${lines.join('\n')}\n';
+    await file.writeAsString(damaged);
+    expect(await vault.loadRows(), isEmpty);
+    expect(vault.damagedRowCount, 1);
+    await expectLater(vault.deletePendingRow('12'), throwsFormatException);
+    expect(await file.readAsString(), damaged);
+  });
 
   test(
     'A failed replacement cleans up and queued operations keep order',
@@ -203,8 +221,11 @@ void main() {
       row['state'] = '成功';
       await Future.wait([failure, ...writes]);
       expect(await blocker.exists(), isTrue);
-      final files = await root.list().where((e) => e is File).toList();
-      expect(files.single.uri.pathSegments.last, 'row-2.json');
+      final files = root.listSync(recursive: true).whereType<File>();
+      expect(
+        files.single.uri.pathSegments.last,
+        matches(RegExp(r'^rollout-.*\.jsonl$')),
+      );
       expect(await FileVault(root).loadRows(), [
         {'id': '2', 'state': '进行中'},
       ]);

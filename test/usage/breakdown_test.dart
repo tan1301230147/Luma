@@ -119,7 +119,7 @@ void main() {
         expect(row.total, 1200);
         expect(row.data['fresh'], 100);
         _check(row.breakdown);
-        _check(RecordRow.restore(row.data)!.breakdown);
+        _check(RecordRow.restore(row.data, pricing: row.pricing)!.breakdown);
         expect(row.breakdown.hasEstimates, isTrue);
         expect(row.breakdown.partial, isFalse);
       }
@@ -242,7 +242,7 @@ void main() {
   );
 
   test(
-    'Negative or contradictory cache evidence stays unknown even after historical backfill',
+    'Negative or contradictory cache evidence stays unknown after repricing',
     () {
       for (final usage in [
         {'prompt_cache_hit_tokens': -2},
@@ -260,8 +260,9 @@ void main() {
         expect(row.breakdown.input, isNull);
         expect(row.breakdown.cache, isNull);
         expect(row.breakdown.output, closeTo(.004, 1e-12));
-        final restored = RecordRow.restore(row.data)!;
-        expect(restored.estimate(historical: true), isFalse);
+        final restored = RecordRow.restore(row.data, pricing: row.pricing)!;
+        expect(restored.cost, isNull);
+        expect(restored.breakdown.output, closeTo(.004, 1e-12));
       }
     },
   );

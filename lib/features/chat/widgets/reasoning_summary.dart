@@ -40,7 +40,7 @@ class _ReasoningSummaryViewState extends State<ReasoningSummaryView> {
               mainAxisSize: MainAxisSize.min,
               spacing: 4,
               children: [
-                const Flexible(child: Text('思考摘要')),
+                const Flexible(child: Text('推理摘要')),
                 Icon(
                   expanded
                       ? Icons.expand_less_rounded

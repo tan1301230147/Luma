@@ -46,13 +46,15 @@ class CostBudget {
     required bool test,
     required bool externalTool,
     required List<Json>? messages,
+    UsagePricing? pricing,
   }) {
     if (!enabled) return;
     if (externalTool) {
       throw const BudgetExceeded('外部工具费用未知，预算保护已暂停调用。请关闭该工具或调整费用预算。');
     }
-    final quote = RateSnapshot.forGateway(gateway);
-    final rates = quote.rates;
+    final rates = (pricing ?? UsagePricing.forGateway(gateway)).ratesFor(
+      gateway.model,
+    );
     if (rates == null) {
       throw const BudgetExceeded('模型单价未知，预算保护已暂停请求。请补充模型价格或调整费用预算。');
     }

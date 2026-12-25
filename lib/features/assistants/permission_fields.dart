@@ -23,7 +23,7 @@ class SkillPermissions extends StatelessWidget {
     return ExpansionTile(
       title: Row(
         children: [
-          const Expanded(child: Text('Skill')),
+          const Expanded(child: Text('Skills')),
           Text(
             selected == null ? '全部 · $count' : '${selected!.length}',
             style: context.small,
@@ -37,7 +37,8 @@ class SkillPermissions extends StatelessWidget {
           value: selected == null,
           onChanged: (enabled) => onChanged(enabled ? null : []),
         ),
-        if (items.isEmpty) const LumaRow(title: Text('请先在「设置 → 技能」中安装并启用技能。')),
+        if (items.isEmpty)
+          const LumaRow(title: Text('请先在「设置 → Skills」中导入并启用技能。')),
         if (selected != null)
           for (final skill in items)
             CheckboxListTile(

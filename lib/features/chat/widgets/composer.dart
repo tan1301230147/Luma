@@ -141,7 +141,6 @@ extension _Composer on _ChatPageState {
                     ),
                     icon: const Icon(Icons.add_rounded),
                   ),
-                  const SizedBox(width: 8),
                   prism.IconButton.filled(
                     tooltip: active ? '停止生成' : '发送',
                     style: prism.ButtonStyle.from(

@@ -80,26 +80,17 @@ void main() {
         expect(trace['id'], ledger.rows.single.id);
         expect(trace['status'], error ? 400 : 200);
         expect(trace['incomplete'], false);
-        expect(trace['headers']['x-request-id'], 'req_safe');
-        expect(trace['request'], sent);
+        expect(sent['model'], g.model);
         final pack = await store.preview(t, ledger.rows);
-        final dir = 'requests/${ledger.rows.single.id}';
-        final meta = jsonDecode(pack.files['$dir/meta.json']!);
-        expect(meta['target']['method'], 'POST');
-        expect(meta['target']['url'], '${g.url}/chat/completions');
-        expect(meta['target']['protocol'], 'chat');
-        expect(pack.files['$dir/prompts.json'], contains(g.instructions));
-        expect(pack.files['$dir/response.txt'], isNotEmpty);
-        expect(pack.files.values.join(), isNot(contains(key)));
+        final body = pack.files.values.single;
+        expect(body, contains('turn_context'));
+        expect(body, contains('token_count'));
+        expect(body, isNot(contains('dont-save')));
+        expect(body, isNot(contains(key)));
         expect(trace['billing']['state'], error ? '失败' : '成功');
         expect(jsonEncode(trace), isNot(contains(key)));
         expect(jsonEncode(trace), isNot(contains('dont-save')));
-        if (error) {
-          expect(trace['response'], contains('错误尾部'));
-        } else {
-          expect(trace['events'], isNotEmpty);
-          expect(trace['events'].last['data'], '[DONE]');
-        }
+        expect(body, contains(error ? '"type":"error"' : '"role":"assistant"'));
       },
       skip: Platform.environment['LUMA_TEST_AIMUX'] != '1',
     );

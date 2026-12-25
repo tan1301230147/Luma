@@ -42,33 +42,59 @@ void main() {
     }
   });
 
-  test(
-    'Editable configuration, history and usage share a portable file format',
-    () async {
-      final dir = await Directory.systemTemp.createTemp('luma-test-');
-      addTearDown(() => dir.delete(recursive: true));
-      final v = FileVault(dir);
-      await v.read('gateway');
-      final file = v.file('gateway');
-      final example = jsonDecode(
-        await File('config.example.json').readAsString(),
-      );
-      expect(parseConfig(example).active.model, defaultModel);
-      example['items'][0]['label'] = 'My gateway';
-      await file.writeAsString(jsonEncode(example));
-      expect(Book.read(await v.read('gateway')).active.name, 'My gateway');
-      await v.save('gateway', example);
-      expect(jsonDecode(await file.readAsString()), example);
-      await v.putRow({'id': '100', 'state': '成功'});
-      await v.putRow({'id': '101', 'state': '已停止'});
-      expect((await v.loadRows()).first['id'], '101');
-      await v.clearRows();
-      expect(await v.loadRows(), isEmpty);
-      expect(await file.exists(), isTrue);
-      example['items'][0]['url'] = 'http://example.invalid/v1';
-      expect(() => parseConfig(example), throwsFormatException);
-    },
-  );
+  test('可编辑 JSON 配置与会话 JSONL 分开保存，清空用量保留配置', () async {
+    final dir = await Directory.systemTemp.createTemp('luma-test-');
+    addTearDown(() => dir.delete(recursive: true));
+    final v = FileVault(dir);
+    await v.read('gateway');
+    final file = v.file('gateway');
+    final example = jsonDecode(
+      await File('config.example.json').readAsString(),
+    );
+    expect(parseConfig(example).active.model, defaultModel);
+    example['items'][0]['label'] = 'My gateway';
+    await file.writeAsString(jsonEncode(example));
+    expect(Book.read(await v.read('gateway')).active.name, 'My gateway');
+    await v.save('gateway', example);
+    expect(jsonDecode(await file.readAsString()), example);
+    final at = DateTime.utc(2026, 12, 21, 16, 5, 10).millisecondsSinceEpoch;
+    final first = {'id': '100', 'state': '成功', 'time': at, 'sessionId': 'demo'};
+    final next = {
+      'id': '101',
+      'state': '已停止',
+      'time': at + 1000,
+      'sessionId': 'demo',
+    };
+    await v.putRow(first);
+    await v.putRow(next);
+    expect(await FileVault(dir).loadRows(), [next, first]);
+    final folder = Directory('${dir.path}/sessions/2026/12/21');
+    final log = folder.listSync().whereType<File>().single;
+    expect(
+      log.uri.pathSegments.last,
+      matches(
+        RegExp(
+          r'^rollout-2026-12-21T16-05-10-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.jsonl$',
+        ),
+      ),
+    );
+    final lines = (await log.readAsLines()).map(jsonDecode);
+    expect(lines.first['type'], 'session_meta');
+    expect(
+      lines
+          .where((e) => e['payload']['type'] == 'token_count')
+          .map((e) => e['luma']['id']),
+      ['100', '101'],
+    );
+    expect(await v.file('row-100').exists(), isFalse);
+    expect(await v.file('row-101').exists(), isFalse);
+    await v.clearRows();
+    expect(await FileVault(dir).loadRows(), isEmpty);
+    expect(await log.exists(), isFalse);
+    expect(jsonDecode(await file.readAsString()), example);
+    example['items'][0]['url'] = 'http://example.invalid/v1';
+    expect(() => parseConfig(example), throwsFormatException);
+  });
   for (final responses in [false, true]) {
     test(
       'Desktop SSE, usage and tool continuation responses=$responses',

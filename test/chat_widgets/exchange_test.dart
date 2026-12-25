@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/chat.dart';
 import 'package:luma_agent/data.dart';
+import 'package:luma_agent/features/reading/follow_chat.dart';
 import 'package:luma_agent/services/agent/activity.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -209,6 +210,196 @@ void main() {
       expect(find.text('已重新连接'), findsNothing);
     });
   }
+  for (final size in Viewports.all) {
+    testWidgets('相邻网页活动按调用原位更新，展开保留动作、关键词和来源 $size', (w) async {
+      w.useViewport(size);
+      if (size == Viewports.mobile) {
+        w.useAccessibility(scale: 2, disableAnimations: true);
+      }
+      final turn = Turn('问题', '模型')..answer = '前文';
+      final activity = ToolActivity((_) {}, (item) {
+        final i = turn.tools.indexWhere((a) => a['id'] == item['id']);
+        if (i < 0) {
+          turn.tools.add({...item, 'offset': 2});
+        } else {
+          turn.tools[i] = {...item, 'offset': turn.tools[i]['offset']};
+        }
+      });
+      Future<void> frame({bool waiting = true}) =>
+          w.pumpWidget(screen(Exchange(turn, waiting, null)));
+      activity.update('a', 'web_search', 'running', query: '关键词');
+      await frame();
+      expect(find.text('进行中'), findsOneWidget);
+      await w.tap(find.text('联网搜索'));
+      await w.pump();
+      activity.update('a', 'web_search', 'completed', action: 'search');
+      activity.update('b', 'web_search', 'running', action: 'open_page');
+      await frame();
+      final group = find.text('联网活动 · 2 项');
+      expect(group, findsOneWidget);
+      expect(
+        w.getTopLeft(group).dy,
+        greaterThan(w.getTopLeft(find.text('前文')).dy),
+      );
+      expect(find.text('打开网页'), findsOneWidget);
+      expect(find.text('关键词'), findsOneWidget);
+      activity.update(
+        'b',
+        'web_search',
+        'completed',
+        sources: ['https://example.org/a'],
+      );
+      activity.update(
+        'c',
+        'web_search',
+        'running',
+        action: 'find_in_page',
+        query: '查找内容',
+      );
+      await frame();
+      expect(find.text('页内查找'), findsOneWidget);
+      expect(find.text('查找内容'), findsOneWidget);
+      expect(find.text('https://example.org/a'), findsOneWidget);
+      activity.update(
+        'c',
+        'web_search',
+        'completed',
+        sources: ['https://example.org/b'],
+      );
+      turn.answer += '后文';
+      await frame(waiting: false);
+      for (var i = 0; i < 60 && find.text('后文').evaluate().isEmpty; i++) {
+        await w.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await w.pump(const Duration(milliseconds: 20));
+      }
+      final header = find.text('联网活动 · 3 项');
+      expect(
+        w.getTopLeft(header).dy,
+        lessThan(w.getTopLeft(find.text('后文')).dy),
+      );
+      expect(find.text('https://example.org/b'), findsOneWidget);
+      expect(find.textContaining('进行中'), findsNothing);
+      await tap(w, header);
+      expect(find.text('查找内容'), findsNothing);
+      expect(find.text('https://example.org/a'), findsNothing);
+      expect(find.textContaining('2 个来源'), findsOneWidget);
+      await tap(w, header);
+      expect(find.text('查找内容'), findsOneWidget);
+      expect(w.takeException(), isNull);
+    });
+  }
+
+  testWidgets('正文、审批工具、用户提问及结果卡片隔开不同分组', (w) async {
+    final turn = Turn('提问', '模型')..answer = '分界';
+    void add(
+      String id,
+      String type, {
+      int offset = 0,
+      String status = 'completed',
+      Json? card,
+    }) {
+      turn.tools.add({
+        'id': id,
+        'type': type,
+        'offset': offset,
+        'status': status,
+        'label': id,
+        'card': ?card,
+      });
+    }
+
+    add('调用一', 'local_time');
+    add('调用二', 'tool_search');
+    add('工具三', 'local_time', offset: 2);
+    add('已提交回答', 'ask_user', offset: 2);
+    add('步骤四', 'local_time', offset: 2);
+    add(
+      '清单',
+      'show_result',
+      offset: 2,
+      card: {
+        'kind': 'checklist',
+        'title': '行程',
+        'rows': [
+          ['订票'],
+          ['订房'],
+        ],
+      },
+    );
+    add('步骤五', 'local_time', offset: 2);
+    add('MCP · 查询', 'mcp', offset: 2, status: 'running');
+    await w.pumpWidget(
+      screen(Exchange(turn, true, null, runStatus: '待确认', onChanged: () {})),
+    );
+    final labels = [
+      '工具调用 · 2 项',
+      '分界',
+      '工具三',
+      '已提交回答',
+      '步骤四',
+      '订票',
+      '步骤五',
+      'MCP · 查询',
+    ];
+    final positions = labels
+        .map((label) => w.getTopLeft(find.text(label)).dy)
+        .toList();
+    expect(positions, orderedEquals(positions.toList()..sort()));
+    expect(find.text('待确认'), findsOneWidget);
+    expect(find.text('进行中'), findsNothing);
+    await w.tap(find.text('订票'));
+    await w.pump();
+    expect(turn.tools[5]['checked'], [0]);
+    expect(w.takeException(), isNull);
+  });
+
+  testWidgets('上翻后工具分组新增和更新不会恢复追底', (w) async {
+    final turn = Turn('问题', '模型');
+    turn.current.reasoningSummaries['1'] = '摘要段落\n' * 70;
+    late ScrollController scroll;
+    Future<void> frame(bool waiting) async {
+      await w.pumpWidget(
+        TestPage(
+          home: Scaffold(
+            body: FollowChat((s) {
+              scroll = s;
+              return ListView(
+                controller: s,
+                children: [Exchange(turn, waiting, null)],
+              );
+            }),
+          ),
+        ),
+      );
+      await w.pump();
+      await w.pump();
+    }
+
+    await frame(true);
+    await w.drag(find.byType(ListView), const Offset(0, 180));
+    await w.pump(const Duration(seconds: 1));
+    await w.pump();
+    final held = scroll.offset;
+    expect(scroll.position.extentAfter, greaterThan(1));
+    for (final id in ['a', 'b']) {
+      turn.tools.add({
+        'id': id,
+        'type': 'web_search',
+        'status': 'running',
+        'offset': turn.answer.length,
+      });
+      await frame(true);
+      expect(scroll.offset, held);
+      turn.tools.last['status'] = 'completed';
+    }
+    turn.finish();
+    await frame(false);
+    expect(scroll.offset, held);
+    expect(find.text('联网活动 · 2 项'), findsOneWidget);
+  });
+
   testWidgets('网页步骤跟随已有正文并显示完整地址', (w) async {
     final t = Turn('问题', '模型')
       ..answer = '先核实。已查证。'
@@ -462,8 +653,9 @@ void main() {
       ],
     );
     await tester.pumpWidget(screen(Exchange(turn, false, null)));
-    await tap(tester, find.text('联网搜索').first);
-    await tap(tester, find.text('联网搜索').last);
+    expect(find.text('计算器'), findsNothing);
+    await tap(tester, find.text('工具调用 · 3 项'));
+    expect(find.text('联网搜索'), findsNWidgets(2));
     expect(find.text('旧标题'), findsOneWidget);
     activity.citations([
       {'url': url, 'title': '新标题'},
@@ -483,6 +675,23 @@ void main() {
     await tap(tester, find.text('新标题'));
     expect(find.text(url), findsNWidgets(2));
     await tap(tester, find.text('取消'));
+  });
+
+  test('搜索完成后补充引用，保留同一调用的耗时和关键词', () {
+    final events = <Json>[];
+    final notes = <String>[];
+    final activity = ToolActivity(notes.add, events.add);
+    activity.update('q', 'web_search', 'running', query: '词条');
+    activity.update('q', 'web_search', 'completed');
+    final elapsed = events.last['durationMs'];
+    expect(elapsed, isA<int>());
+    activity.citations([
+      {'url': 'https://example.org/citation', 'title': '完整标题'},
+    ], 'other');
+    expect(events.last['id'], 'q');
+    expect(events.last['durationMs'], elapsed);
+    expect(events.last['query'], '词条');
+    expect(notes, ['已联网搜索']);
   });
 
   testWidgets('无标题搜索仅显示网址，后续引用原位补齐', (tester) async {
@@ -542,12 +751,41 @@ void main() {
         },
       ]);
     await tester.pumpWidget(screen(Exchange(turn, false, null)));
-    expect(find.text('失败'), findsOneWidget);
-    await tap(tester, find.text('联网搜索'));
+    expect(find.textContaining('失败'), findsOneWidget);
+    await tap(tester, find.text('联网活动 · 2 项'));
+    expect(find.text('联网搜索'), findsOneWidget);
     expect(find.text('搜索失败'), findsOneWidget);
     expect(find.textContaining('1 个来源'), findsOneWidget);
-    await tap(tester, find.text('打开网页'));
+    expect(find.text('打开网页'), findsOneWidget);
     expect(find.text('https://example.org'), findsOneWidget);
+  });
+
+  testWidgets('同组失败、运行和中断并存时提示失败，保留展开中每个调用的状态', (w) async {
+    final turn = Turn('测试', '模型')
+      ..tools.addAll([
+        {'id': 'a', 'type': 'web_search', 'status': 'failed', 'error': '无法搜索'},
+        {
+          'id': 'b',
+          'type': 'web_search',
+          'action': 'open_page',
+          'status': 'running',
+        },
+      ]);
+    await w.pumpWidget(screen(Exchange(turn, true, null)));
+    final header = find.text('联网活动 · 2 项');
+    expect(find.text('进行中 · 失败'), findsOneWidget);
+    expect(find.text('无法搜索'), findsNothing);
+    await w.tap(header);
+    await w.pump();
+    expect(find.text('无法搜索'), findsOneWidget);
+    expect(find.text('进行中'), findsOneWidget);
+    turn.finish(stopped: true);
+    await w.pumpWidget(screen(Exchange(turn, false, null)));
+    expect(find.text('失败 · 已中断'), findsOneWidget);
+    expect(find.text('已中断'), findsOneWidget);
+    expect(find.text('失败'), findsOneWidget);
+    expect(find.text('进行中'), findsNothing);
+    expect(find.text('无法搜索'), findsOneWidget);
   });
 
   testWidgets('18 条搜索标题在窄屏大字下可重复展开和收起，无重复链接', (tester) async {

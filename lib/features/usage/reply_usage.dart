@@ -13,7 +13,9 @@ class ReplyUsage extends StatelessWidget {
   final String? sessionId;
   final String? attemptId;
   final ValueChanged<String>? onTrace;
+  final Widget Function(Widget? duration)? actionsBuilder;
   const ReplyUsage({
+    this.actionsBuilder,
     super.key,
     required this.ledger,
     required this.turnId,
@@ -32,7 +34,7 @@ class ReplyUsage extends StatelessWidget {
         attemptId: attemptId,
       );
       if (records.isEmpty || records.first.state == '进行中') {
-        return const SizedBox.shrink();
+        return actionsBuilder?.call(null) ?? const SizedBox.shrink();
       }
       // The ledger replaces each local ID on completion. Order by the
       // increasing numeric ID, not completion time or file enumeration.
@@ -45,6 +47,7 @@ class ReplyUsage extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: _Equation(
           rows,
+          actionsBuilder: actionsBuilder,
           onDetails: () => panel<void>(
             context,
             _ReplyPanel(rows, onTrace),
@@ -93,13 +96,11 @@ class _ReplyPanelState extends State<_ReplyPanel> {
         const SizedBox(height: 22),
         _Overview(rows, totals),
         const SizedBox(height: 16),
-        _TokenBreakdown(rows, totals, expanded),
-        Divider(height: expanded ? 14 : 22, color: context.line),
         Semantics(
           expanded: expanded,
           child: LumaRow(
             contentPadding: EdgeInsets.zero,
-            title: Text(expanded ? '收起计价与耗时明细' : '展开计价与耗时明细'),
+            title: const Text('用量明细'),
             trailing: RotatedBox(
               quarterTurns: expanded ? 2 : 0,
               child: arrow(ActionGlyph.down),
@@ -107,6 +108,10 @@ class _ReplyPanelState extends State<_ReplyPanel> {
             onTap: () => setState(() => expanded = !expanded),
           ),
         ),
+        if (expanded) ...[
+          _UsageDetails(rows, totals),
+          const SizedBox(height: 16),
+        ],
         Divider(height: 1, color: context.line),
         LumaRow(
           contentPadding: EdgeInsets.zero,
@@ -163,7 +168,7 @@ Widget _quantity(String value, TextStyle style, {TextAlign? align}) {
       children: [
         TextSpan(
           text: value.substring(unit),
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
         ),
       ],
     ),
@@ -196,48 +201,46 @@ class _Overview extends StatelessWidget {
       ('输出速度', "${replySpeed(rows)?.toStringAsFixed(1) ?? '—'} Tokens/s"),
     ];
     final number = context.strong.copyWith(fontFeatures: _figures);
-    Widget headline(String label, String value, {bool cost = false}) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: context.small.copyWith(fontSize: 14)),
-        const SizedBox(height: 3),
-        _quantity(
-          value,
-          number.copyWith(
-            fontSize: 29,
-            color: cost ? context.accent : context.ink,
-          ),
-        ),
-      ],
-    );
+    final feeLabel = t.mixed
+        ? '费用（分币种）'
+        : t.hasCny
+        ? (t.breakdown.hasEstimates ? null : '实报费用换算')
+        : '$fee · USD';
+    final label = context.small.copyWith(fontSize: 15);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LayoutBuilder(
-          builder: (context, box) => Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(minWidth: box.maxWidth * .42),
-                child: headline(
-                  '总用量${partial(t.known)}',
-                  tokenCount(t.known == 0 ? null : t.tokens),
-                ),
-              ),
-              headline(
-                t.mixed
-                    ? '费用（分币种）'
-                    : t.hasCny
-                    ? (t.breakdown.hasEstimates ? '预估支付' : '实际支付')
-                    : '$fee · USD',
-                '${t.payment(exactAmount)}${partial(t.priced)}',
-                cost: true,
-              ),
-            ],
+        if (feeLabel != null) ...[
+          Text(feeLabel, style: label, textAlign: TextAlign.center),
+          const SizedBox(height: 4),
+        ],
+        for (final amount in [
+          if (t.cny.total case final value?) yuan(value),
+          if (t.unconverted.total case final value?) exactAmount(value),
+          if (t.priced == 0) '—',
+        ])
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '$amount${partial(t.priced)}',
+              style: number.copyWith(fontSize: 34, color: context.accent),
+            ),
           ),
+        const SizedBox(height: 8),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Text('总用量${partial(t.known)}', style: label),
+            _quantity(
+              tokenCount(t.known == 0 ? null : t.tokens),
+              number.copyWith(fontSize: 20),
+              align: TextAlign.center,
+            ),
+          ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 22),
         Container(
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
           decoration: BoxDecoration(
@@ -247,29 +250,25 @@ class _Overview extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final style = number.copyWith(
-                fontSize: constraints.maxWidth < 310 ? 14 : 16,
+                fontSize: constraints.maxWidth < 310 ? 16 : 18,
               );
               final vertical =
                   constraints.maxWidth <
-                      MediaQuery.textScalerOf(context).scale(16) * 16 ||
-                  metrics.any((m) => m.$2.length > 14);
+                      MediaQuery.textScalerOf(context).scale(16) * 20 ||
+                  metrics.any((m) => m.$2.length > 16);
               if (vertical) {
                 return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (final (name, value) in metrics)
                       Padding(
                         padding: const EdgeInsets.all(4),
-                        child: Row(
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 8,
                           children: [
-                            Expanded(child: Text(name, style: context.small)),
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                value,
-                                style: style,
-                                textAlign: TextAlign.end,
-                              ),
-                            ),
+                            Text(name, style: label),
+                            _quantity(value, style, align: TextAlign.end),
                           ],
                         ),
                       ),
@@ -291,7 +290,7 @@ class _Overview extends StatelessWidget {
                       flex: name == '输出速度' ? 13 : 10,
                       child: Column(
                         children: [
-                          Text(name, style: context.small),
+                          Text(name, style: label),
                           const SizedBox(height: 4),
                           _quantity(value, style, align: TextAlign.center),
                         ],
@@ -308,16 +307,28 @@ class _Overview extends StatelessWidget {
   }
 }
 
-class _TokenBreakdown extends StatelessWidget {
+class _UsageDetails extends StatefulWidget {
   final List<RecordRow> rows;
   final Totals totals;
-  final bool expanded;
-  const _TokenBreakdown(this.rows, this.totals, this.expanded);
+  const _UsageDetails(this.rows, this.totals);
+
+  @override
+  State<_UsageDetails> createState() => _UsageDetailsState();
+}
+
+class _UsageDetailsState extends State<_UsageDetails> {
+  bool showFormulas = false;
 
   @override
   Widget build(BuildContext context) {
-    final small = context.small.copyWith(fontFeatures: _figures);
+    final rows = widget.rows;
+    final totals = widget.totals;
+    final small = context.small.copyWith(fontSize: 15, fontFeatures: _figures);
     String partial(int n) => n < rows.length ? '（部分）' : '';
+
+    final columnThreshold =
+        MediaQuery.textScalerOf(context).scale(16) * 330 / 16;
+    const priceFraction = .44;
 
     Widget line(CostPart part, {bool nested = false}) {
       final counts = rows.map(part.tokens).whereType<int>().toList();
@@ -342,7 +353,7 @@ class _TokenBreakdown extends StatelessWidget {
           : '${tokenCount(counts.reduce((a, b) => a + b))}${partial(counts.length)}';
       final name = part.title.replaceFirst('金额', '');
       final style = context.strong.copyWith(
-        fontSize: nested ? 15 : 17,
+        fontSize: nested ? 16 : 17,
         fontWeight: nested ? FontWeight.w400 : FontWeight.w600,
         fontFeatures: _figures,
       );
@@ -366,8 +377,7 @@ class _TokenBreakdown extends StatelessWidget {
                   style: style,
                   textAlign: TextAlign.end,
                 );
-                final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-                if (constraints.maxWidth < scale * 330 ||
+                if (constraints.maxWidth < columnThreshold ||
                     count.length > 14 ||
                     price.length > 13) {
                   return Column(
@@ -387,12 +397,15 @@ class _TokenBreakdown extends StatelessWidget {
                     label,
                     const SizedBox(width: 4),
                     Expanded(child: quantity),
-                    SizedBox(width: constraints.maxWidth * .44, child: money),
+                    SizedBox(
+                      width: constraints.maxWidth * priceFraction,
+                      child: money,
+                    ),
                   ],
                 );
               },
             ),
-            if (expanded)
+            if (showFormulas)
               for (final formula in part.formulas(rows))
                 Padding(
                   padding: EdgeInsets.only(top: 3, left: nested ? 12 : 0),
@@ -418,9 +431,48 @@ class _TokenBreakdown extends StatelessWidget {
     final freshTools = completeSum((r) => r.freshParts?.tools);
     final remaining = completeSum((r) => r.freshParts?.other);
     final reasoning = completeSum((r) => r.reasoningTokens);
-    final hasRates = rows.any((r) => r.data['rates'] != null);
+    final hasRates = rows.any((r) => r.rates != null);
     final request = rows.singleOrNull;
     final estimate = request?.reference.estimate;
+    final showSum =
+        rows.length > 1 && rows.length <= 4 && totals.priced == rows.length;
+    final hasConversion = rows.any(
+      (row) => row.cnyPerUsd != null && row.cost != null,
+    );
+    final canExplain =
+        showSum ||
+        hasConversion ||
+        estimate != null ||
+        (hasRates &&
+            [
+              CostPart.input,
+              CostPart.cache,
+              CostPart.write,
+              CostPart.output,
+            ].any((part) => part.formulas(rows).isNotEmpty));
+    Widget detail(String name, String value) => LayoutBuilder(
+      builder: (context, box) {
+        final columns = box.maxWidth >= columnThreshold && value.length <= 14;
+        return Padding(
+          padding: EdgeInsets.only(
+            left: 12,
+            top: 8,
+            right: columns ? box.maxWidth * priceFraction : 0,
+          ),
+          child: Wrap(
+            spacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              Text(name, style: small),
+              _quantity(
+                value,
+                small.copyWith(color: context.ink, fontSize: 16),
+              ),
+            ],
+          ),
+        );
+      },
+    );
     Widget note(String value) => Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Text(value, style: small),
@@ -428,75 +480,49 @@ class _TokenBreakdown extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final stacked =
-                constraints.maxWidth <
-                MediaQuery.textScalerOf(context).scale(16) * 330 / 16;
-            return Row(
-              children: [
-                Text('计费项', style: small),
-                if (!stacked) ...[
-                  Expanded(
-                    child: Text('用量', textAlign: TextAlign.end, style: small),
-                  ),
-                  SizedBox(
-                    width: constraints.maxWidth * .44,
-                    child: Text('费用', textAlign: TextAlign.end, style: small),
-                  ),
-                ] else
-                  Expanded(
-                    child: Text(
-                      '用量与费用',
-                      textAlign: TextAlign.end,
-                      style: small,
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-        Divider(height: 12, color: context.line),
+        if (canExplain)
+          LumaSwitchRow(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('计价算式'),
+            value: showFormulas,
+            onChanged: (value) => setState(() => showFormulas = value),
+          ),
+        if (totals.reported > 0 && hasRates) Text('分项估算', style: small),
         line(CostPart.allInput),
-        if (expanded && tools != null)
-          note(
-            '工具定义 ${tokenCount(tools)} · 其他输入 ${tokenCount(totals.input - tools)}',
-          ),
-        if (expanded &&
-            rows.isNotEmpty &&
-            instructions != null &&
-            freshTools != null &&
-            remaining != null)
-          note(
-            '新增输入分布 · 供应商指令 ${digits(instructions)} · 工具定义 ${digits(freshTools)} · 其他 ${digits(remaining)}',
-          ),
-        if (!expanded) ...[
-          if (completeSum(CostPart.cache.tokens) case final hits?)
-            note('其中缓存命中 ${tokenCount(hits)}'),
-        ] else ...[
-          line(CostPart.input, nested: true),
-          line(CostPart.cache, nested: true),
-          if (rows.any((r) => r.data['write'] != null))
-            line(CostPart.write, nested: true),
-        ],
-        Divider(height: expanded ? 14 : 22, color: context.line),
+        line(CostPart.input, nested: true),
+        line(CostPart.cache, nested: true),
+        if (rows.any((r) => r.data['write'] != null) &&
+            (showFormulas || completeSum(CostPart.write.tokens) != 0))
+          line(CostPart.write, nested: true),
+        Divider(height: 24, color: context.line),
         line(CostPart.output),
-        if (reasoning != null)
-          note(
-            '推理 ${tokenCount(reasoning)} · 其他输出 ${tokenCount(totals.output - reasoning)}',
-          ),
-        if (expanded) Divider(height: 14, color: context.line),
-        if (expanded && request?.generationMs != null)
-          note('首字后用时 ${request!.generationMs! / 1000} s')
-        else if (expanded && rows.length > 1 && replySpeed(rows) != null)
-          note('速度按可计时请求的输出量和首字后的用时合计计算'),
-        if (expanded && rows.length > 1 && rows.first.firstToken == null)
-          note('首次请求未记录首字等待时间'),
-        if (expanded && totals.hasCny)
+        if (reasoning != null) ...[
+          detail('推理', tokenCount(reasoning)),
+          detail('其他输出', tokenCount(totals.output - reasoning)),
+        ],
+        if (request?.generationMs != null)
+          detail('首字后用时', '${request!.generationMs! / 1000} s'),
+        if (tools != null) ...[
+          Divider(height: 24, color: context.line),
+          Text('输入用途', style: context.strong),
+          detail('工具定义', tokenCount(tools)),
+          detail('其他输入', tokenCount(totals.input - tools)),
+        ],
+        if (instructions != null &&
+            freshTools != null &&
+            remaining != null) ...[
+          Divider(height: 24, color: context.line),
+          Text('新增输入分布', style: context.strong),
+          detail('供应商指令', tokenCount(instructions)),
+          detail('工具定义', tokenCount(freshTools)),
+          detail('其他新增', tokenCount(remaining)),
+        ],
+        if (showFormulas && hasConversion) const SizedBox(height: 12),
+        if (showFormulas && hasConversion)
           for (final row in rows)
             if (row.cnyPerUsd != null && row.cost != null)
               note(paymentFormula(row)),
-        if (expanded && request != null && estimate != null)
+        if (showFormulas && request != null && estimate != null)
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Text(
@@ -505,13 +531,8 @@ class _TokenBreakdown extends StatelessWidget {
               style: small,
             ),
           ),
-        if (expanded && totals.reported > 0 && hasRates)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text('总金额优先采用供应商实报，分项按单价估算。', style: context.small),
-          ),
-        if (rows.length > 1 && (expanded || totals.priced < rows.length)) ...[
-          if (expanded && rows.length <= 4 && totals.priced == rows.length)
+        if (rows.length > 1) ...[
+          if (showFormulas && showSum)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
@@ -589,7 +610,13 @@ class _Equation extends StatelessWidget {
   final List<RecordRow> rows;
   final TextStyle style;
   final VoidCallback? onDetails;
-  const _Equation(this.rows, {required this.style, this.onDetails});
+  final Widget Function(Widget? duration)? actionsBuilder;
+  const _Equation(
+    this.rows, {
+    required this.style,
+    this.onDetails,
+    this.actionsBuilder,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -603,8 +630,7 @@ class _Equation extends StatelessWidget {
         : digits(t.tokens);
     final tokens = '$count Tokens${partial(t.known)}';
     final money = t.payment(footer ? replyAmount : exactAmount);
-    final amount =
-        '${footer && t.hasCny && t.breakdown.hasEstimates ? '≈ ' : ''}$money${partial(t.priced)}';
+    final amount = '$money${partial(t.priced)}';
     final duration = _duration(t.duration);
     final speed = replySpeed(rows)?.toStringAsFixed(1);
     if (footer) {
@@ -641,19 +667,49 @@ class _Equation extends StatelessWidget {
         0xff99caff,
       );
       final cost = tag(amount, '回答费用，点按查看精确金额与估算依据', 0xff006957, 0xff76dfbf);
-      final time = tag(duration, '请求总用时，包含等待首字的时间', 0xff905109, 0xffffc982);
+      final time = prism.Tooltip(
+        message: '请求总用时，包含等待首字的时间',
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            onTap: onDetails,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: context.compactDesktopControls ? 0 : 48,
+                minHeight: context.compactDesktopControls ? 30 : 48,
+              ),
+              child: Align(
+                widthFactor: 1,
+                heightFactor: 1,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  duration,
+                  style: context.timestampStyle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
       final rate = tag(
         '${speed ?? '—'} tok/s',
         '每秒输出的 Tokens 数，按可计时请求的首字至结束时间估算',
         0xff6946a3,
         0xffcbb1ff,
       );
-      Widget group(Widget first, Widget second) => Wrap(
+      final actions = actionsBuilder;
+      final tags = Wrap(
         spacing: 6,
         runSpacing: context.compactDesktopControls ? 5 : 0,
-        children: [first, second],
+        children: [usage, cost, if (actions == null) time, rate],
       );
-      return group(group(usage, cost), group(time, rate));
+      if (actions == null) return tags;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [actions(time), tags],
+      );
     }
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,

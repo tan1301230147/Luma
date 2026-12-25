@@ -11,6 +11,16 @@ import '../support/viewports.dart';
 import '../support/fixtures.dart' show Memory, g;
 import 'input_replay.dart';
 
+void expectComposerActions(WidgetTester w, String action) {
+  final add = w.getRect(find.byTooltip('添加附件'));
+  final submit = w.getRect(find.byTooltip(action));
+  expect(add.width, greaterThanOrEqualTo(48));
+  expect(submit.width, greaterThanOrEqualTo(48));
+  expect(add.center.dy, closeTo(submit.center.dy, .1));
+  expect(add.right, closeTo(submit.left, .1));
+  expect(submit.right, closeTo(w.getRect(find.byType(TextField)).right, .1));
+}
+
 void main() {
   setUpMobileViewport();
   for (final attached in [false, true]) {
@@ -51,6 +61,7 @@ void main() {
       expect(editor.value, composing);
       expect(chat.current!.draft, composing.text);
       expect(w.getSize(field).height, lessThanOrEqualTo(70));
+      expectComposerActions(w, '发送');
       if (attached) expect(find.byTooltip('移除附件 示例.txt'), findsOneWidget);
       w.testTextInput.enterText('$draft中文\n下一行');
       await w.pumpAndSettle();
@@ -76,6 +87,7 @@ void main() {
     await page.parsed('短回复继续');
     expect(w.widget<MarkdownView>(bodies.first), same(previous));
     expect(page.body.root!.plainText, '短回复继续');
+    expectComposerActions(w, '停止生成');
     await w.tap(find.byTooltip('停止生成'));
     await w.pumpAndSettle();
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
@@ -95,6 +107,7 @@ void main() {
     for (final size in [Viewports.desktop, Viewports.mobile]) {
       w.useViewport(size);
       await w.pumpAndSettle();
+      expectComposerActions(w, '发送');
       final field = w.widget<TextField>(input);
       expect(field.focusNode!.hasFocus, isTrue);
       expect(field.controller!.selection, selected);

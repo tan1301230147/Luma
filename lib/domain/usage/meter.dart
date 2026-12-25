@@ -22,7 +22,6 @@ class Meter {
   bool get observed => _usage?.observed == 1;
 
   final String? sessionId, turnId, attemptId;
-  final RateSnapshot _price;
   final String id = _nextId();
   static int _last = 0;
   static String _nextId() {
@@ -31,8 +30,7 @@ class Meter {
     return _last.toString();
   }
 
-  Meter(this.g, this.test, {this.sessionId, this.turnId, this.attemptId})
-    : _price = RateSnapshot.forGateway(g);
+  Meter(this.g, this.test, {this.sessionId, this.turnId, this.attemptId});
   double? billed;
   int? count(dynamic n) => n is int && n >= 0 ? n : null;
   bool _cacheConflict = false;
@@ -139,6 +137,26 @@ class Meter {
     );
   }
 
+  // Opaque IDs and model names are untrusted provider text. Never log
+  // an arbitrary header value, attachment, URL, signature or reflected key.
+  static final _identifier = RegExp(
+    r'^[\p{L}\p{N}_][\p{L}\p{N}_./:@+-]{0,255}$',
+    unicode: true,
+  );
+  static final _sensitive = RegExp(
+    r'(?:authorization|cookie|api[-_]?key|signature|secret|password|token|credential|bearer|basic):|(?:^|[./:@+-])sk-[\w-]{6,}|://',
+    caseSensitive: false,
+  );
+  String? _safeId(String? value) {
+    if (value == null ||
+        !_identifier.hasMatch(value) ||
+        _sensitive.hasMatch(value) ||
+        (g.key.isNotEmpty && value.contains(g.key))) {
+      return null;
+    }
+    return value;
+  }
+
   RecordRow finish(String state) {
     clock.stop();
     final charges = ReferenceCharges(
@@ -148,10 +166,10 @@ class Meter {
       written: written ?? 0,
       uncached: fresh,
       conflict: _cacheConflict,
-      rates: _price.rates,
+      rates: null,
     );
     final valid = charges.valid;
-    return RecordRow.measured({
+    return RecordRow({
       'app': 'Luma',
       'id': id,
       if (sessionId != null) 'sessionId': sessionId,
@@ -159,9 +177,9 @@ class Meter {
       if (attemptId != null) 'attemptId': attemptId,
       'contextWindow': g.contextWindow,
       'status': status,
-      'requestId': requestId,
-      'responseId': responseId,
-      'returned': returnedModel,
+      'requestId': _safeId(requestId),
+      'responseId': _safeId(responseId),
+      'returned': _safeId(returnedModel),
       'host': Uri.parse(g.url).authority,
       'protocol': switch (g.protocol) {
         'anthropic' => 'Anthropic Messages',
@@ -170,14 +188,7 @@ class Meter {
         _ => 'Chat Completions',
       },
       'effort': test && g.persistent ? null : efforts[g.effort],
-      'rateSource': _price.source,
-      'rates': _price.rates,
-      if (g.cnyEnabled &&
-          g.cnyExchangeRate != null &&
-          g.paymentMultiplier != null) ...{
-        'cnyExchangeRate': g.cnyExchangeRate,
-        'paymentMultiplier': g.paymentMultiplier,
-      },
+      'providerId': g.id,
       'write': written,
       if (!valid) 'cacheConflict': true,
       'fresh': fresh ?? (cache == null ? null : charges.fresh),
@@ -216,8 +227,8 @@ class Meter {
         'reasoningTokens': _reasoning,
       'cache': cache,
       'total': total,
-      'cost': billed,
+      if (billed != null) 'cost': billed,
       'billed': billed != null,
-    }, charges);
+    }, pricing: UsagePricing.forGateway(g));
   }
 }

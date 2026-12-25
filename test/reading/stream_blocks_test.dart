@@ -2,10 +2,50 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/reply.dart';
 import 'package:luma_agent/shared/markdown/view.dart';
 import 'package:material_ui/material_ui.dart';
+import '../support/test_page.dart';
 import '../support/viewports.dart';
 
 void main() {
   setUpMobileViewport();
+  for (final source in [
+    '- [旧行](https://example.org/a)\n- 新',
+    '> [旧行](https://example.org/a)\n>\n> 新',
+    '|标题|\n|---|\n|[旧行](https://example.org/a)|\n|新',
+  ]) {
+    testWidgets('流式追加复用容器内的稳定行，链接与主题仍可更新 ${source[0]}', (w) async {
+      Future<void> show(String text, {bool dark = false}) => w.pumpWidget(
+        TestPage(
+          dark: dark,
+          home: Scaffold(
+            body: MarkdownView(
+              root: Node.tree(parseMessage((text, false))),
+              streaming: true,
+            ),
+          ),
+        ),
+      );
+      final old = find.text('旧行');
+      // List items stretch to the column width. Hit the linked glyphs.
+      Future<void> tapLink() =>
+          w.tapAt(w.getTopLeft(old) + const Offset(8, 12));
+      await show(source);
+      final row = w.widget<Text>(old);
+      await show('$source行');
+      expect(w.widget<Text>(old), same(row));
+      expect(find.text('新行'), findsOneWidget);
+      await tapLink();
+      await w.pumpAndSettle();
+      expect(find.text('https://example.org/a'), findsOneWidget);
+      await w.tap(find.text('取消'));
+      await w.pumpAndSettle();
+      await show(source.replaceAll('/a', '/b'), dark: true);
+      await w.pumpAndSettle();
+      expect(Theme.of(w.element(old)).brightness, Brightness.dark);
+      await tapLink();
+      await w.pumpAndSettle();
+      expect(find.text('https://example.org/b'), findsOneWidget);
+    });
+  }
   testWidgets('流式末尾追加时复用原表格和代码，更新单元格、代码或完成排版时重新渲染', (w) async {
     Future<void> render(
       String suffix, {

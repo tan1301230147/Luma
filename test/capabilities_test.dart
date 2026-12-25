@@ -73,6 +73,36 @@ void main() {
       expect(() => configured(changes), throwsFormatException);
     }
   });
+  test('固定输出详细度和摘要保留原格式及实验参数，跳过探测和搜索模型', () {
+    for (final level in ['persistent', 'medium']) {
+      final g = Gateway(reasoning: {defaultModel: level});
+      final body = <String, dynamic>{
+        'text': {
+          'format': {'type': 'text'},
+        },
+        'reasoning': {
+          'effort': 'low',
+          'experimental': {'other': true},
+        },
+      };
+      g.applyOptions(body, test: false);
+      expect(body['text'], {
+        'format': {'type': 'text'},
+        'verbosity': 'high',
+      });
+      expect(body['reasoning']['summary'], 'detailed');
+      expect(body['reasoning']['experimental']['other'], true);
+      expect(body['reasoning']['effort'], level == 'persistent' ? null : level);
+      final probe = <String, dynamic>{};
+      g.applyOptions(probe, test: true);
+      expect(probe['text'], isNull);
+    }
+    for (final model in ['gpt-5-search-api', 'gpt-5-unknown', 'o4-mini']) {
+      final body = <String, dynamic>{};
+      Gateway(model: model).applyOptions(body, test: false);
+      expect(body['text'], isNull);
+    }
+  });
   test(
     'Hosted search defaults on independent of local tools, except probes',
     () async {
@@ -81,7 +111,8 @@ void main() {
       expect(body['tools'], [
         {'type': 'web_search', 'search_context_size': 'low'},
       ]);
-      expect(body['reasoning'], {'effort': 'medium', 'summary': 'auto'});
+      expect(body['text']['verbosity'], 'high');
+      expect(body['reasoning'], {'effort': 'medium', 'summary': 'detailed'});
       expect((await capture(g, test: true)).containsKey('tools'), isFalse);
       expect(
         (await capture(
@@ -98,7 +129,7 @@ void main() {
         const Gateway(responses: true, reasoning: {defaultModel: 'persistent'}),
       );
       expect(body['reasoning'], {
-        'summary': 'auto',
+        'summary': 'detailed',
         'experimental': {
           'persistent': {'deadline': '24h'},
         },

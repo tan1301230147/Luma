@@ -120,6 +120,7 @@ class Agent {
     if (stopped) return;
     if (_api != null) throw const Problem('请求正在进行中');
     if (checkUrl(g.url) != null) throw const Problem('供应商地址无效');
+    var failedRun = false;
     initialClock = null;
     final api = _api = (_factory ?? AimuxApi.new)(g, messages, test);
     if (!test && g.kimiSearch) _kimi = KimiSearch(g);
@@ -405,9 +406,11 @@ class Agent {
       }
     } catch (error) {
       if (stopped) return;
+      failedRun = true;
       activity.failRunning(describe(error));
       rethrow;
     } finally {
+      trace?.endTurn(stopped: stopped, failed: failedRun);
       _cancelMcp = null;
       _kimi?.close();
       _kimi = null;

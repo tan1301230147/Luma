@@ -168,8 +168,9 @@ void main() {
       expect(paths, ['/v1/responses', '/v1/responses']);
       final next = requests.last;
       expect(next['store'], false);
+      expect(next['text']['verbosity'], 'high');
       expect(next['reasoning'], {
-        'summary': 'auto',
+        'summary': 'detailed',
         'experimental': {
           'persistent': {'deadline': '24h'},
         },

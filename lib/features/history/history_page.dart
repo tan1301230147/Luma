@@ -16,6 +16,7 @@ class History extends StatefulWidget {
   final ChangeThreads remove;
   final SaveThread? save;
   final ExportThread? onExport;
+  final Future<void> Function(BuildContext, List<Thread>)? onExportSelected;
 
   /// Restores the list as it was just before the last deletion.
   final ChangeThreads? undo;
@@ -28,6 +29,7 @@ class History extends StatefulWidget {
     super.key,
     this.save,
     this.onExport,
+    this.onExportSelected,
     this.undo,
     this.onJump,
   });
@@ -60,8 +62,8 @@ class _HistoryState extends State<History> {
         ? '删除这段对话？'
         : '删除所选 ${targets.length} 段对话？';
     final detail = clear
-        ? '将删除全部 ${targets.length} 段对话，包括归档和草稿。用量记录会保留。'
-        : '将删除所选对话的所有消息、草稿和书签。用量记录会保留。';
+        ? '将删除全部 ${targets.length} 段对话，包括归档和草稿。对应日志和用量将一并删除，撤销只能恢复对话。'
+        : '将删除所选对话的所有消息、草稿和书签。对应日志和用量将一并删除，撤销只能恢复对话。';
     if (!await confirm(context, title, detail, '删除') || !mounted) return;
 
     final before = List.of(widget.items);
@@ -240,6 +242,17 @@ class _HistoryState extends State<History> {
                     }
                   }),
           ),
+          if (widget.onExportSelected case final export?)
+            IconButton(
+              tooltip: '导出所选',
+              onPressed: selected.isEmpty || busy
+                  ? null
+                  : () => export(
+                      context,
+                      widget.items.where(selected.contains).toList(),
+                    ),
+              icon: const Icon(Icons.file_download_outlined),
+            ),
           IconButton(
             tooltip: '删除所选',
             onPressed: selected.isEmpty || busy

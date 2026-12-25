@@ -115,6 +115,23 @@ class LumaRow extends StatelessWidget {
   }
 }
 
+/// Starts at the next LumaRow's title, including Prism's leading gap.
+class LumaRowDivider extends StatelessWidget {
+  const LumaRowDivider({super.key, this.leadingWidth = 0});
+
+  final double leadingWidth;
+
+  @override
+  Widget build(BuildContext context) => Divider(
+    height: 1,
+    thickness: 0,
+    indent:
+        16 + (leadingWidth == 0 ? 0 : leadingWidth + prism.listLeadingTitleGap),
+    endIndent: 16,
+    color: context.line,
+  );
+}
+
 class LumaSwitch extends StatelessWidget {
   const LumaSwitch({super.key, required this.value, required this.onChanged});
   final bool value;

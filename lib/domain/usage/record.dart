@@ -9,64 +9,74 @@ bool validRates(Object? rates) =>
     rates.length <= 4 &&
     rates.every((value) => value is num && value.isFinite && value >= 0);
 
-class RateSnapshot {
-  final List<double>? rates;
-  final String source;
-  const RateSnapshot._(this.rates, this.source);
-  factory RateSnapshot.forGateway(Gateway gateway) {
-    final manual = gateway.rates[gateway.model];
-    final rates = manual ?? Prices.instance.find(gateway.model);
-    if (rates == null || !validRates(rates)) {
-      return const RateSnapshot._(null, '未匹配');
-    }
-    return RateSnapshot._(
-      List<double>.unmodifiable(rates),
-      manual == null ? Prices.instance.origin : '手动',
-    );
+/// Active price and currency settings. This is deliberately separate
+/// from the request event, which only stores observations.
+class UsagePricing {
+  final List<num>? manual;
+  final double? exchangeRate, multiplier;
+  const UsagePricing({this.manual, this.exchangeRate, this.multiplier});
+
+  factory UsagePricing.forGateway(Gateway gateway, [String? model]) =>
+      UsagePricing(
+        manual: gateway.rates[model ?? gateway.model],
+        exchangeRate: gateway.cnyEnabled ? gateway.cnyExchangeRate : null,
+        multiplier: gateway.cnyEnabled ? gateway.paymentMultiplier : null,
+      );
+
+  List<num>? ratesFor(String model) {
+    final selected = manual ?? Prices.instance.find(model);
+    return validRates(selected) ? selected : null;
   }
 }
 
 class RecordRow {
   static final _requestId = RegExp(r'^[0-9]+$');
   final Json data;
-  RecordRow(this.data);
-  RecordRow.measured(this.data, ReferenceCharges charges)
-    : _reference = charges {
-    // The meter already captured and validated an immutable rate snapshot.
-    if (cost == null && state != '进行中' && input != null && output != null) {
-      _applyEstimate(charges);
+  UsagePricing pricing;
+  RecordRow(this.data, {this.pricing = const UsagePricing()});
+
+  List<num>? get rates => pricing.ratesFor(data['model'] ?? '');
+  String get rateSource => rates == null
+      ? '未匹配'
+      : pricing.manual == null
+      ? Prices.instance.origin
+      : '手动';
+
+  // Recalculate from the active catalogue. Request measurements remain in
+  // the event and are never mutated by viewing or repricing history.
+  ReferenceCharges? _reference;
+  (num, num, num, num?)? _rates;
+  ReferenceCharges get reference {
+    final current = rates;
+    final key = current == null
+        ? null
+        : (
+            current[0],
+            current[1],
+            current[2],
+            current.length == 4 ? current[3] : null,
+          );
+    if (_reference == null || _rates != key) {
+      _reference = ReferenceCharges(
+        inputTokens: input,
+        outputTokens: output,
+        cached: cache,
+        written: data['write'] ?? 0,
+        uncached: data['fresh'],
+        conflict: data['cacheConflict'] == true,
+        rates: current,
+      );
+      _rates = key;
     }
+    return _reference!;
   }
 
-  // A ledger entry is a request snapshot. Backfill is the only change to
-  // its price inputs, and replaces the cached result with the new snapshot.
-  ReferenceCharges? _reference;
-  ReferenceCharges get reference => _reference ??= _charges(data['rates']);
   String get provider => data['provider'];
   String get name => data['name'] ?? provider;
   String get id => data['id'];
   String? get sessionId => data['sessionId'];
   String? get turnId => data['turnId'];
   String? get attemptId => data['attemptId'];
-  bool get _assumedFresh =>
-      cache == null &&
-      data['inferredHit'] == null &&
-      (data['cacheNote'] != null ||
-          (input == 0 && data['fresh'] == 0 && cost != null && !billed));
-  ReferenceCharges _charges(List? rates) => ReferenceCharges(
-    inputTokens: input,
-    outputTokens: output,
-    cached: cache ?? data['inferredHit'],
-    written: data['write'] ?? 0,
-    // Legacy estimates also stored the assumed miss count in "fresh".
-    // Never turn it back into a measured zero hit.
-    uncached: _assumedFresh ? null : data['fresh'],
-    conflict: data['cacheConflict'] == true,
-    rates: validRates(rates)
-        ? (rates is List<num> ? rates : rates!.cast<num>())
-        : null,
-  );
-
   CostBreakdown get breakdown =>
       CostBreakdown.request(charges: reference, total: cost, billed: billed);
   bool get cacheConsistent => reference.valid;
@@ -75,7 +85,8 @@ class RecordRow {
   // view, using the same native calculation and this request's rates.
   ({double? fresh, double? write}) get inputAmounts {
     final c = reference;
-    if (data['write'] == null || !c.valid || !validRates(data['rates'])) {
+    final current = rates;
+    if (data['write'] == null || !c.valid || current == null) {
       return (fresh: c.input, write: null);
     }
     double? part(int fresh, int written) => ReferenceCharges(
@@ -85,7 +96,7 @@ class RecordRow {
       written: written,
       uncached: fresh,
       conflict: false,
-      rates: (data['rates'] as List).cast<num>(),
+      rates: current,
     ).input;
     return (
       fresh: c.fresh == null ? null : part(c.fresh!, 0),
@@ -109,8 +120,11 @@ class RecordRow {
     return ms != null && tokens != null ? tokens * 1000.0 / ms : null;
   }
 
-  // A malformed optional field must never crash statistics or backfill later.
-  static RecordRow? restore(Object? raw) {
+  // A malformed optional field must never crash statistics or budget checks.
+  static RecordRow? restore(
+    Object? raw, {
+    UsagePricing pricing = const UsagePricing(),
+  }) {
     if (raw is! Json) return null;
     for (final key in const ['id', 'model', 'provider', 'state']) {
       if (raw[key] is! String || (raw[key] as String).isEmpty) return null;
@@ -129,8 +143,7 @@ class RecordRow {
       'returned',
       'protocol',
       'effort',
-      'rateSource',
-      'cacheNote',
+      'providerId',
       'responseId',
       'requestId',
       'sessionId',
@@ -150,7 +163,6 @@ class RecordRow {
       'total',
       'write',
       'fresh',
-      'inferredHit',
       'ms',
       'first',
       'contextWindow',
@@ -164,8 +176,17 @@ class RecordRow {
         return null;
       }
     }
-    if (raw['rates'] != null && !validRates(raw['rates'])) return null;
-    return RecordRow({...raw, if (raw['state'] == '进行中') 'state': '已中断'});
+    if (raw['rates'] != null ||
+        raw['rateSource'] != null ||
+        raw['cacheNote'] != null ||
+        raw['inferredHit'] != null ||
+        (raw['billed'] == false && raw['cost'] != null)) {
+      return null;
+    }
+    return RecordRow({
+      ...raw,
+      if (raw['state'] == '进行中') 'state': '已中断',
+    }, pricing: pricing);
   }
 
   String get model => data['model'];
@@ -208,10 +229,11 @@ class RecordRow {
 
   int? get reasoningTokens => _subset('reasoningTokens', output);
   int? get cache => data['cache'];
-  int? get measuredFresh =>
-      _assumedFresh || !cacheConsistent ? null : data['fresh'];
+  int? get measuredFresh => !cacheConsistent
+      ? null
+      : data['fresh'] ?? (cache == null ? null : reference.fresh);
 
-  // A complete legacy pair is enough to recover the total. Use the same
+  // A complete input/output pair is enough to recover the total. Use the same
   // checked sum as the meter and keep the original ledger fields intact.
   int? get total => data['total'] ?? _derivedTotal;
   late final int? _derivedTotal = _sumTokens();
@@ -230,19 +252,15 @@ class RecordRow {
     return value < 0 ? null : value;
   }
 
-  double? _positive(String key) {
-    final value = data[key];
-    return value is num && value.isFinite && value > 0
-        ? value.toDouble()
-        : null;
-  }
-
-  double? get cnyExchangeRate => _positive('cnyExchangeRate');
-  double? get paymentMultiplier => _positive('paymentMultiplier');
+  double? _positive(double? value) =>
+      value != null && value.isFinite && value > 0 ? value : null;
+  double? get cnyExchangeRate => _positive(pricing.exchangeRate);
+  double? get paymentMultiplier => _positive(pricing.multiplier);
   double? get cnyPerUsd {
     final rate = cnyExchangeRate, multiplier = paymentMultiplier;
-    if (rate == null || multiplier == null) return _positive('cnyPerUsd');
-    return rate * multiplier;
+    return rate == null || multiplier == null
+        ? null
+        : _positive(rate * multiplier);
   }
 
   double? get paymentCny {
@@ -250,69 +268,27 @@ class RecordRow {
     return rate == null || amount == null ? null : rate * amount;
   }
 
-  double? get cost => (data['cost'] as num?)?.toDouble();
-  DateTime get time => DateTime.fromMillisecondsSinceEpoch(data['time']);
-  // Keep the gateway's raw counters unchanged even when cache data is absent.
-  bool estimate({Book? book, bool historical = false}) {
-    if (cost != null ||
-        data['billed'] == true ||
-        input == null ||
-        output == null ||
-        input! < 0 ||
-        output! < 0 ||
-        state == '进行中') {
-      return false;
+  double? get cost {
+    if (data['cost'] case final num value) return value.toDouble();
+    if (billed || input == null || output == null || data['state'] == '进行中') {
+      return null;
     }
-    List? rates = data['rates'];
-    String? source = data['rateSource'];
-    if (rates == null) {
-      final matches = book?.items.where(
-        (g) =>
-            g.provider == provider &&
-            g.name == name &&
-            Uri.tryParse(g.url)?.authority == data['host'] &&
-            g.rates.containsKey(model),
-      );
-      if (matches != null && matches.length == 1) {
-        rates = matches.first.rates[model];
-        source = '手动';
-      } else {
-        rates = Prices.instance.find(model);
-        source = Prices.instance.origin;
-      }
-    }
-    if (rates == null || !validRates(rates)) return false;
-    final charges = data['rates'] == null ? _charges(rates) : reference;
-    if (!_applyEstimate(charges)) return false;
-    data.addAll({
-      'rates': List<num>.unmodifiable(rates),
-      'rateSource': historical ? '历史补估 · ${source ?? "原单价"}' : source,
-    });
-    return true;
+    return reference.estimate;
   }
 
-  bool _applyEstimate(ReferenceCharges charges) {
-    final amount = charges.estimate;
-    if (amount == null) return false;
-    _reference = charges;
-    data['cost'] = amount;
-    data['fresh'] = charges.fresh;
-    if (cache == null) {
-      final hit = charges.hit;
-      if (input! > 0 || hit == null) {
-        data['cacheNote'] = hit == null ? '未返回命中量，按未命中估算' : '按新增输入反推命中量';
-      }
-      if (hit != null) data['inferredHit'] = hit;
-    }
-    return true;
+  DateTime get time => DateTime.fromMillisecondsSinceEpoch(data['time']);
+
+  String? get cacheNote {
+    if (cache != null || reference.estimate == null) return null;
+    return reference.hit == null ? '未返回命中量，按未命中估算' : '按新增输入反推命中量';
   }
 
   String get costNote {
     if (state == '进行中') return '正在等待用量';
     if (data['cacheConflict'] == true) return '缓存数据冲突，无法估算输入分项';
-    if (cost != null) return data['cacheNote'] ?? '';
+    if (cost != null) return cacheNote ?? '';
     if (input == null || output == null) return '缺少输入或输出用量';
-    if (data['rates'] == null) return '未匹配模型单价';
+    if (rates == null) return '未匹配模型单价';
     return '用量数据不完整或冲突';
   }
 }

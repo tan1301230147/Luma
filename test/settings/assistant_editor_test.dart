@@ -85,7 +85,7 @@ void main() {
       await tap(find.byTooltip('编辑助手 Alice'));
       expect(find.text('联网搜索'), findsNothing);
       expect(find.text('推理强度'), findsNothing);
-      await tap(find.text('Skill'));
+      await tap(find.text('Skills'));
       await tap(find.text('允许所有已启用技能'));
       await tap(find.text('MCP'));
       await tap(find.text('check'));
@@ -116,9 +116,9 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Settings routes keep the selected store, budget and private configuration separate',
-    (w) async {
+  for (final viewport in Viewports.all) {
+    testWidgets('设置菜单保留扩展入口、页面返回和配置隔离 $viewport', (w) async {
+      w.useViewport(viewport);
       final vault = _Vault();
       final book = Book.read(null);
       final store = AssistantStore(vault);
@@ -132,6 +132,7 @@ void main() {
           look: initialLook,
           change: (_) async {},
           child: TestPage(
+            dark: viewport == Viewports.desktop,
             home: Preferences(
               () => book,
               (_) async {},
@@ -147,8 +148,8 @@ void main() {
       for (final page in [
         ('助手', '跟随当前模型'),
         ('费用预算', '每轮上限（美元）'),
-        ('技能', '技能'),
-        ('MCP 服务器', 'MCP 服务器'),
+        ('Skills', '导入技能'),
+        ('MCP', '添加服务器'),
         ('配置文件', '编辑 JSON'),
         ('关于 Luma', 'GitHub 项目'),
       ]) {
@@ -159,16 +160,35 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         await w.pumpAndSettle();
+        expect(entry.hitTestable(), findsOneWidget);
+        final row = find.widgetWithText(LumaRow, page.$1);
+        expect(w.getSize(row).height, greaterThanOrEqualTo(48));
+        expect(
+          DefaultTextStyle.of(
+            w.element(entry),
+          ).style.merge(w.widget<Text>(entry).style).fontWeight,
+          FontWeight.normal,
+        );
+        if (page.$1 == 'Skills' || page.$1 == 'MCP') {
+          expect(find.text('工具与扩展'), findsOneWidget);
+          expect(find.text('技能'), findsNothing);
+          expect(find.text('MCP 服务器'), findsNothing);
+          expect(find.textContaining('Skills ·'), findsNothing);
+          expect(find.textContaining('连接外部工具与管理权限'), findsNothing);
+        }
         await w.tap(entry);
         await w.pumpAndSettle();
         expect(find.text(page.$2), findsOneWidget);
+        if (page.$1 == 'Skills' || page.$1 == 'MCP') {
+          expect(find.text(page.$1), findsOneWidget);
+        }
         await w.binding.handlePopRoute();
         await w.pumpAndSettle();
         expect(find.byType(Preferences), findsOneWidget);
       }
       expect(vault.values, isEmpty);
-    },
-  );
+    });
+  }
 
   testWidgets('Create, edit and select a scoped assistant on a small phone', (
     w,
@@ -211,7 +231,7 @@ void main() {
     expect(find.text(defaultPrompt), findsOneWidget);
     await w.enterText(find.byType(LumaField).first, '校对');
     await w.pumpAndSettle();
-    await tap('Skill');
+    await tap('Skills');
     await tap('edit');
     await tap('保存');
     await tap('校对');
@@ -224,7 +244,7 @@ void main() {
     expect(store.byId('default').skillIds, isEmpty);
     await w.tap(find.byTooltip('编辑助手 校对'));
     await w.pumpAndSettle();
-    await tap('Skill');
+    await tap('Skills');
     await tap('允许所有已启用技能');
     await tap('保存');
     final reloaded = AssistantStore(vault);

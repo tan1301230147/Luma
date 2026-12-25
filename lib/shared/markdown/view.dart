@@ -14,6 +14,7 @@ import 'document.dart';
 import 'stream_text.dart';
 
 part 'blocks.dart';
+part 'paragraph.dart';
 part 'window.dart';
 
 /// Keep unknown schemes, credentials and malformed authorities as plain text.
@@ -257,6 +258,9 @@ class _MarkdownViewState extends State<MarkdownView> {
                       h: widget.headingKeys[h]!,
                 },
                 windowCards: manyCards,
+                addedAt: widget.animate && previous == null && !long
+                    ? WidgetsBinding.instance.currentFrameTimeStamp
+                    : null,
               );
         if (pos == _sections.length) {
           _sections.add(section);
@@ -331,6 +335,10 @@ class _Section extends StatefulWidget {
   final int firstCode;
   final bool streaming, animate, table;
   final bool windowCards;
+  // Cached groups may be mounted again much later. Never replay an old
+  // entrance animation after a viewport or Markdown structure change.
+  final Duration? addedAt;
+  final bool? headerCell;
   final double lineHeight;
   final ValueChanged<String>? onQuote;
   final Map<Node, GlobalKey> headingKeys;
@@ -346,19 +354,29 @@ class _Section extends StatefulWidget {
     this.fallback = '',
     this.table = false,
     this.windowCards = false,
+    this.addedAt,
+    this.headerCell,
   });
 
-  bool matches(MarkdownView view, Node next, int index) {
-    if (index != firstCode ||
-        view.animate != animate ||
-        view.onQuote != onQuote ||
-        view.lineHeight != lineHeight ||
-        view.streaming != streaming) {
+  bool matches(MarkdownView view, Node next, int index) =>
+      view.lineHeight == lineHeight &&
+      (!animate || view.animate) &&
+      _matches(next, index, view.streaming, view.onQuote, view.headingKeys);
+
+  bool _matches(
+    Node next,
+    int index,
+    bool live,
+    ValueChanged<String>? quote,
+    Map<Node, GlobalKey> keys,
+  ) {
+    if ((next.codeCount != 0 || next.hasTable) &&
+        (index != firstCode || quote != onQuote || live != streaming)) {
       return false;
     }
     if (!nodes.single.sameAs(next)) return false;
-    for (final h in next.headings) {
-      if (headingKeys[h] != view.headingKeys[h]) return false;
+    for (final (i, h) in next.headings.indexed) {
+      if (headingKeys[nodes.single.headings[i]] != keys[h]) return false;
     }
     return true;
   }
@@ -372,6 +390,58 @@ class _SectionState extends State<_Section> {
   int _nextBlock = 0;
   final _streamBlocks = <_Block>[];
   int _slot = 0;
+  final _parts = <_Section>[];
+  int _part = 0;
+
+  // A list, quote or table can remain the mutable tail for many updates.
+  // Give each item/cell its own link lifetime and reuse the settled prefix.
+  _Section _nested(Node next, {bool? headerCell}) {
+    final id = _part++;
+    final old = id < _parts.length ? _parts[id] : null;
+    final code = _nextBlock;
+    _nextBlock += next.codeCount;
+    if (old != null &&
+        old.headerCell == headerCell &&
+        (!old.animate || widget.animate) &&
+        old.lineHeight == widget.lineHeight &&
+        old.windowCards == widget.windowCards &&
+        old._matches(
+          next,
+          code,
+          widget.streaming,
+          widget.onQuote,
+          widget.headingKeys,
+        )) {
+      return old;
+    }
+    final child = _Section(
+      [next],
+      code,
+      widget.streaming,
+      widget.animate,
+      widget.lineHeight,
+      widget.onQuote,
+      {
+        for (final h in next.headings)
+          if (widget.headingKeys[h] != null) h: widget.headingKeys[h]!,
+      },
+      headerCell: headerCell,
+      windowCards: widget.windowCards,
+      addedAt: old != null || !widget.animate
+          ? null
+          : _previousCount > 0
+          ? WidgetsBinding.instance.currentFrameTimeStamp
+          : widget.addedAt,
+    );
+    if (old == null) {
+      _parts.add(child);
+    } else {
+      _parts[id] = child;
+    }
+    return child;
+  }
+
+  int _previousCount = 0;
 
   @override
   void dispose() {
@@ -462,34 +532,38 @@ class _SectionState extends State<_Section> {
 
   Widget _text(TextSpan span, {required TextStyle style}) =>
       widget.animate && !MediaQuery.disableAnimationsOf(context)
-      ? StreamText(span, style: style)
+      ? StreamText(span, style: style, addedAt: widget.addedAt)
       : Text.rich(span, style: style);
 
   Widget _containerChildren(Node node) {
     final list = node.kind == 'list';
     final items = node.children;
+    final children = [for (final item in items) _nested(item)];
     Widget slice(int start, int end) {
-      if (!list) return _body(items.sublist(start, end));
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: list ? 0 : 12,
         children: [
           for (var i = start; i < end; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 5),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    node.value == null ? '•  ' : '${node.value + i}. ',
-                    style: _style.copyWith(
-                      color: context.accent,
-                      fontWeight: FontWeight.bold,
+            if (!list)
+              children[i]
+            else
+              Padding(
+                padding: const EdgeInsets.only(bottom: 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      node.value == null ? '•  ' : '${node.value + i}. ',
+                      style: _style.copyWith(
+                        color: context.accent,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
-                  Expanded(child: _body(items[i].children)),
-                ],
+                    Expanded(child: children[i]),
+                  ],
+                ),
               ),
-            ),
         ],
       );
     }
@@ -518,6 +592,10 @@ class _SectionState extends State<_Section> {
   }
 
   Widget _body(List<Node> nodes) {
+    if (nodes.length == 1 && nodes.single.kind == 'text') {
+      final text = nodes.single.value as String;
+      if (text.length >= 4096) return _LongParagraph(text, _style);
+    }
     final blocks = <Widget>[], spans = <InlineSpan>[];
     void flush() {
       if (spans.isEmpty) return;
@@ -571,7 +649,7 @@ class _SectionState extends State<_Section> {
       });
     }
     flush();
-    if (!widget.animate && blocks.length == 1) return blocks.first;
+    if (blocks.length == 1) return blocks.first;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -589,14 +667,27 @@ class _SectionState extends State<_Section> {
   Widget build(BuildContext context) {
     _nextBlock = widget.firstCode;
     _slot = 0;
+    _part = 0;
+    _previousCount = _parts.length;
     final area = widget.nodes.isEmpty
         ? widget.animate
               ? _text(TextSpan(text: widget.fallback), style: _style)
               : Text(widget.fallback, style: _style)
         : widget.table
         ? _table(widget.nodes.single)
+        : widget.headerCell != null
+        ? _text(
+            _inline(widget.nodes.single) as TextSpan,
+            style: TextStyle(
+              height: widget.lineHeight,
+              fontWeight: widget.headerCell!
+                  ? FontWeight.bold
+                  : FontWeight.normal,
+            ),
+          )
         : _body(widget.nodes);
     _streamBlocks.length = _slot;
+    _parts.length = _part;
     return area;
   }
 }

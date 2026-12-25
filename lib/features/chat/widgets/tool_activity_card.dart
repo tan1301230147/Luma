@@ -52,31 +52,48 @@ class ToolProgress extends StatelessWidget {
 class ToolActivityCard extends StatefulWidget {
   final ConversationData item;
   final bool waiting;
-  final Map<Uri, String>? _titles;
+  final bool approvalPending;
+  final List<_Step>? _steps;
   const ToolActivityCard(this.item, {required this.waiting, super.key})
-    : _titles = null;
-  const ToolActivityCard._(
-    this.item,
-    this._titles, {
+    : _steps = null,
+      approvalPending = false;
+  ToolActivityCard._(
+    List<_Step> steps, {
     required this.waiting,
+    required this.approvalPending,
     super.key,
-  });
+  }) : item = steps.first.item,
+       _steps = steps;
 
   static List<ToolActivityCard> forAnswer(
     AnswerVersion answer, {
     required bool waiting,
+    bool approvalPending = false,
   }) {
     if (answer.tools.isEmpty) return const [];
-    final titles = _searchTitles(answer.tools);
-    return [
-      for (final (index, item) in answer.tools.indexed)
+    final steps = _activitySteps(answer.tools);
+    final cards = <ToolActivityCard>[];
+    for (var start = 0; start < steps.length;) {
+      final first = steps[start];
+      var end = start + 1;
+      while (!first.standalone &&
+          end < steps.length &&
+          !steps[end].standalone &&
+          first.item['offset'] == steps[end].item['offset']) {
+        end++;
+      }
+      // An arriving call can extend a group without resetting its disclosure.
+      cards.add(
         ToolActivityCard._(
-          item,
-          titles[index],
+          steps.sublist(start, end),
           waiting: waiting,
-          key: ValueKey((answer.id, index)),
+          approvalPending: approvalPending,
+          key: ValueKey((answer.id, first.item['id'] ?? start)),
         ),
-    ];
+      );
+      start = end;
+    }
+    return cards;
   }
 
   @override
@@ -93,208 +110,267 @@ Iterable<(Uri, Object?)> _sources(ConversationData item) sync* {
   }
 }
 
-bool _completedSearch(ConversationData item) =>
-    item['type'] == 'web_search' &&
-    item['status'] == 'completed' &&
-    (item['action'] == null || item['action'] == 'search');
+class _Step {
+  final ConversationData item;
+  final sources = <Uri, String>{};
+  _Step(this.item);
 
-Map<int, Map<Uri, String>> _searchTitles(List<ConversationData> items) {
-  final cards = <int, Map<Uri, String>>{};
-  final first = <Uri, int>{};
-  for (final (index, item) in items.indexed) {
-    if (!_completedSearch(item)) continue;
-    cards[index] = {};
+  bool get web => item['type'] == 'web_search';
+  bool get needsApproval =>
+      item['type'] == 'mcp' || item['type'] == 'skill_python';
+  bool get standalone =>
+      needsApproval ||
+      item['type'] == 'ask_user' ||
+      item['type'] == 'show_result';
+  bool get completedSearch =>
+      web &&
+      item['status'] == 'completed' &&
+      (item['action'] == null || item['action'] == 'search');
+
+  String? _text(String key) => switch (item[key]) {
+    final String text when text.trim().isNotEmpty => text,
+    _ => null,
+  };
+  String get title => switch (item['action']) {
+    'open_page' => '打开网页',
+    'find_in_page' => '页内查找',
+    _ => _text('label') ?? (web ? '联网搜索' : '工具调用'),
+  };
+  String? get query => _text('query');
+  String? get error => _text('error');
+  String? get duration => switch (item['durationMs']) {
+    final int ms when ms >= 1000 => '${(ms / 1000).toStringAsFixed(1)} 秒',
+    final int ms when ms >= 0 => '$ms 毫秒',
+    _ => null,
+  };
+
+  String status({required bool waiting, required bool approvalPending}) =>
+      switch (item['status']) {
+        'completed' => '已完成',
+        'failed' => '失败',
+        'running' when waiting && item['type'] == 'ask_user' => '待回答',
+        'running' when waiting && needsApproval && approvalPending => '待确认',
+        'running' when waiting => '进行中',
+        _ => '已中断',
+      };
+}
+
+List<_Step> _activitySteps(List<ConversationData> items) {
+  final steps = <_Step>[];
+  final first = <Uri, _Step>{};
+  for (final item in items) {
+    final step = _Step(item);
+    steps.add(step);
     for (final (uri, name) in _sources(item)) {
-      final title = searchSourceTitle(name, uri);
-
-      // Keep the first position, even when a later search gets the citation.
-      final owner = first[uri] ??= index;
-      cards[owner]![uri] = title ?? cards[owner]![uri] ?? '';
+      // Later citations refine the first search. An open or a find is a
+      // separate action and must still identify the page it targeted.
+      final owner = step.completedSearch ? first[uri] ??= step : step;
+      owner.sources[uri] =
+          searchSourceTitle(name, uri) ?? owner.sources[uri] ?? '';
     }
   }
-  return cards;
+  return steps;
 }
 
 class _ToolActivityCardState extends State<ToolActivityCard> {
   bool expanded = false;
 
+  String _status(_Step step) => step.status(
+    waiting: widget.waiting,
+    approvalPending: widget.approvalPending,
+  );
+
   @override
   Widget build(BuildContext context) {
-    final item = widget.item;
-    String? text(String key) => item[key] is String ? item[key] : null;
-    final web = item['type'] == 'web_search';
-    final title = text('label') ?? (web ? '联网搜索' : '工具调用');
-    final query = text('query');
-    final error = text('error');
-    final sources =
-        widget._titles ??
-        <Uri, String>{
-          for (final (uri, name) in _sources(item))
-            uri: searchSourceTitle(name, uri) ?? '',
-        };
-    if (_completedSearch(item) && sources.isEmpty && query == null) {
-      return const SizedBox.shrink();
-    }
-    final canExpand = sources.isNotEmpty || query != null || error != null;
-    final (status, icon, color) = switch (item['status']) {
-      'completed' => (
-        '已完成',
-        Icons.check_circle_outline_rounded,
-        context.accent,
-      ),
-      'running' when widget.waiting && item['type'] == 'ask_user' => (
-        '待回答',
-        Icons.forum_outlined,
-        context.accent,
-      ),
-      'running' when widget.waiting => (
-        '进行中',
-        Icons.schedule_rounded,
-        context.accent,
-      ),
-      'failed' => (
-        '失败',
-        Icons.error_outline_rounded,
-        Theme.of(context).colorScheme.error,
-      ),
-      _ => ('已中断', Icons.pause_circle_outline_rounded, context.secondary),
-    };
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Material(
-        color: context.card,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: web ? BorderSide(color: context.line) : BorderSide.none,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              expanded: canExpand ? expanded : null,
-              child: InkWell(
-                onTap: canExpand
-                    ? () => setState(() => expanded = !expanded)
-                    : null,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  constraints: const BoxConstraints(minHeight: 48),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Row(
-                        spacing: 8,
-                        children: [
-                          if (item['status'] == 'running' &&
-                              widget.waiting &&
-                              item['type'] != 'ask_user')
-                            SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: color,
-                              ),
-                            )
-                          else
-                            Icon(icon, size: 18, color: color),
-                          Expanded(
-                            child: Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 8,
-                              children: [
-                                Text(
-                                  title,
-                                  style: context.strong.copyWith(fontSize: 14),
-                                ),
-                                Text(
-                                  [
-                                    status,
-                                    if (item['durationMs'] case final int ms
-                                        when ms >= 0)
-                                      ms < 1000
-                                          ? '$ms 毫秒'
-                                          : '${(ms / 1000).toStringAsFixed(1)} 秒',
-                                    if (sources.isNotEmpty)
-                                      '${sources.length} 个来源',
-                                  ].join(' · '),
-                                  style: context.small,
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (canExpand)
-                            Icon(
-                              expanded
-                                  ? Icons.expand_less_rounded
-                                  : Icons.expand_more_rounded,
-                              size: 18,
-                              color: context.secondary,
-                            ),
-                        ],
-                      ),
-                      if (web &&
-                          !expanded &&
-                          (query != null || sources.isNotEmpty))
-                        Padding(
-                          padding: const EdgeInsets.only(top: 5, left: 26),
-                          child: Text(
-                            query ?? sources.keys.first.host,
-                            style: context.small,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                  ),
+    final steps = widget._steps ?? _activitySteps([widget.item]);
+    final first = steps.first;
+    final grouped = steps.length > 1;
+    final canExpand =
+        grouped ||
+        first.sources.isNotEmpty ||
+        first.query != null ||
+        first.error != null;
+    final show = expanded && canExpand;
+    final web = steps.every((step) => step.web);
+    final title = grouped
+        ? '${web ? "联网活动" : "工具调用"} · ${steps.length} 项'
+        : first.title;
+    final statuses = steps.map(_status).toSet();
+    final total = <Uri>{for (final step in steps) ...step.sources.keys}.length;
+    final status = statuses.length == 1
+        ? statuses.single
+        : ['进行中', '失败', '已中断'].where(statuses.contains).join(' · ');
+    final preview = !grouped && web && !show
+        ? first.query ?? first.sources.keys.firstOrNull?.host
+        : null;
+
+    return Material(
+      color: Colors.transparent,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            expanded: canExpand ? expanded : null,
+            button: canExpand,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: canExpand
+                  ? () => setState(() => expanded = !expanded)
+                  : null,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: _ActivityLine(
+                  title: title,
+                  status: status,
+                  preview: preview,
+                  duration: grouped ? null : first.duration,
+                  sourceCount: grouped && show ? 0 : total,
+                  expanded: canExpand ? show : null,
                 ),
               ),
             ),
-            if (expanded) ...[
-              if (query != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                  child: Text(query, style: context.small),
+          ),
+          if (show)
+            Container(
+              margin: const EdgeInsetsDirectional.only(start: 8, bottom: 4),
+              padding: const EdgeInsetsDirectional.only(start: 12),
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(color: context.line, width: 2),
                 ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                  child: Text(
-                    error,
-                    style: context.small.copyWith(color: color),
-                  ),
-                ),
-              for (final source in sources.entries)
-                ListTile(
-                  minTileHeight: 48,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                  title: Text(
-                    source.value.isEmpty ? source.key.toString() : source.value,
-                    style: context.small.copyWith(color: context.accent),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: source.value.isEmpty
-                      ? null
-                      : Text(
-                          source.key.toString(),
-                          style: context.small,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final step in steps) ...[
+                    if (grouped)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: _ActivityLine(
+                          title: step.title,
+                          status: _status(step),
+                          duration: step.duration,
+                          sourceCount: step.sources.length,
+                        ),
+                      ),
+                    if (step.query case final query?)
+                      Text(query, style: context.small),
+                    if (step.error case final error?)
+                      Text(
+                        error,
+                        style: context.small.copyWith(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    for (final source in step.sources.entries)
+                      ListTile(
+                        minTileHeight: 48,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          source.value.isEmpty
+                              ? source.key.toString()
+                              : source.value,
+                          style: context.small.copyWith(color: context.accent),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                  trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-                  onTap: () => openExternalLink(context, source.key),
+                        subtitle: source.value.isEmpty
+                            ? null
+                            : Text(
+                                source.key.toString(),
+                                style: context.small,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                        trailing: const Icon(
+                          Icons.open_in_new_rounded,
+                          size: 18,
+                        ),
+                        onTap: () => openExternalLink(context, source.key),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActivityLine extends StatelessWidget {
+  final String title, status;
+  final String? duration, preview;
+  final int sourceCount;
+  final bool? expanded;
+  const _ActivityLine({
+    required this.title,
+    required this.status,
+    required this.sourceCount,
+    this.duration,
+    this.preview,
+    this.expanded,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final failed = status.contains('失败');
+    final color = failed
+        ? Theme.of(context).colorScheme.error
+        : status == '待回答' || status == '待确认' || status.contains('进行中')
+        ? context.accent
+        : context.secondary;
+    final icon = failed
+        ? Icons.error_outline_rounded
+        : switch (status) {
+            '待回答' => Icons.forum_outlined,
+            '待确认' => Icons.lock_clock_outlined,
+            '进行中' || '进行中 · 已中断' => Icons.schedule_rounded,
+            '已中断' => Icons.pause_circle_outline_rounded,
+            _ => Icons.check_rounded,
+          };
+    return Row(
+      spacing: 6,
+      children: [
+        Icon(icon, size: 16, color: color),
+        Expanded(
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              Text(
+                title,
+                style: context.small.copyWith(
+                  fontSize: 14,
+                  color: context.ink,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              Text(
+                [
+                  status,
+                  ?duration,
+                  if (sourceCount > 0) '$sourceCount 个来源',
+                ].join(' · '),
+                style: context.small.copyWith(color: color),
+              ),
+              if (preview != null)
+                Text(
+                  preview!.replaceAll(RegExp(r'[\n\t\r]'), ' '),
+                  style: context.small,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
             ],
-          ],
+          ),
         ),
-      ),
+        if (expanded != null)
+          Icon(
+            expanded! ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            size: 18,
+            color: context.secondary,
+          ),
+      ],
     );
   }
 }

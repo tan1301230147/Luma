@@ -134,7 +134,9 @@ class _AssistantPageState extends State<AssistantPage> {
                     ])
                   else
                     Group([
-                      for (final p in store.profiles)
+                      for (final p in store.profiles) ...[
+                        if (p != store.profiles.first)
+                          const LumaRowDivider(leadingWidth: 20),
                         AssistantTile(
                           profile: p,
                           book: book,
@@ -143,9 +145,14 @@ class _AssistantPageState extends State<AssistantPage> {
                           trailing: IconButton(
                             tooltip: '编辑助手 ${p.name}',
                             onPressed: busy ? null : () => edit(p),
-                            icon: const Icon(Icons.edit_outlined),
+                            icon: Icon(
+                              Icons.edit_outlined,
+                              color: context.secondary,
+                              size: 20,
+                            ),
                           ),
                         ),
+                      ],
                     ]),
                 ],
               ),

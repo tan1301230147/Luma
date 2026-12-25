@@ -8,31 +8,28 @@ const _chunkLimit = 65536;
 final class RequestTrace {
   static final _current = Expando<RequestTrace>();
   static RequestTrace? of(Meter meter) => _current[meter];
-  RequestTrace._(this._run, Meter meter, int step, this._start)
+  RequestTrace._(this._run, Meter meter, int step, DateTime start)
     : _secret = meter.g.key,
-      _assembled = meter.g.instructions,
-      _protocol = meter.g.protocol,
       _attachments = _TextAttachments(_run._thread),
       _identity = {
         'version': 1,
+        'model': _Scrubber([meter.g.key]).text(meter.g.model),
         'sessionId': meter.sessionId,
         'turnId': meter.turnId,
         'attemptId': meter.attemptId,
         'id': meter.id,
         'step': step,
-        'started': _start.toUtc().toIso8601String(),
+        'started': start.toUtc().toIso8601String(),
       };
   final TraceRun _run;
-  final DateTime _start;
+  bool _first = false;
+
   final String _secret;
-  final String _assembled, _protocol;
   final _TextAttachments _attachments;
-  String? _url;
   final Json _identity;
   Uint8List? _body;
   final _response = BytesBuilder(copy: false);
   final _chunks = <(int, int)>[];
-  final _headers = <String, String>{};
   bool _truncated = false, _ended = false, _finished = false;
   int? _status;
   bool get capturing => _run._active && !_finished;
@@ -43,11 +40,6 @@ final class RequestTrace {
 
   void sent(Uint8List body, {Uri? endpoint}) {
     if (!capturing) return;
-    if (endpoint != null) {
-      // Do not retain arbitrary query parameters or user information.
-      _url =
-          '${endpoint.origin}${endpoint.path}${endpoint.query == 'alt=sse' ? '?alt=sse' : ''}';
-    }
     if (body.length > _wireLimit) {
       _truncated = true;
       return;
@@ -58,10 +50,6 @@ final class RequestTrace {
   void headers(int status, HttpHeaders headers) {
     if (!capturing) return;
     _status = status;
-    for (final k in ['content-type', 'x-request-id', 'request-id']) {
-      final value = headers[k]?.firstOrNull;
-      if (value != null) _headers[k] = value;
-    }
   }
 
   void receive(List<int> bytes) {
@@ -86,10 +74,7 @@ final class RequestTrace {
     if (!_run._active) return;
     final input = _TraceInput(_secret, _body, _response.takeBytes(), _chunks, {
       ..._identity,
-      'target': {'method': 'POST', 'protocol': _protocol, 'url': ?_url},
-      'assembledInstructions': _assembled,
       'status': _status,
-      'headers': _headers,
       'billing': bill,
       'reason': ?reason,
       'incomplete': !_ended || _body == null || _truncated,
@@ -175,30 +160,79 @@ final class RequestTrace {
     _writeTools();
   }
 
-  String get _key =>
-      'trace-${_run._session}-${_start.millisecondsSinceEpoch}-${_identity['id']}';
-
+  final _states = <String, String>{};
   void _writeTools() {
     if (!_finished || _tools.isEmpty || _toolsQueued || !_run._active) return;
     final store = _run._store;
-    bool active() =>
-        _run._active && store._now().difference(_start) < TraceStore.retention;
-    // Coalesce changes while the wire capture or a prior snapshot is being
-    // written. The isolate takes a copy, so later approvals cannot mutate it.
     _toolsQueued = true;
     unawaited(
       store
           ._queue(() async {
-            if (!active()) return;
-            final raw = await storage(store._disk.root, StorageOp.read, _key);
             _toolsQueued = false;
-            if (!active()) return;
-            if (raw == null) throw const FormatException();
-            final content = await _encodeTools(raw, _identity, _secret, _tools);
-            if (active()) await store._disk.saveEncoded(_key, content);
+            if (!_run._active) return;
+            final safe = jsonDecode(
+              await _encodeTools(
+                jsonEncode(_identity),
+                _identity,
+                _secret,
+                _tools,
+              ),
+            );
+            final lines = <Json>[];
+            for (final tool in (safe['tools'] as List).cast<Json>()) {
+              final id = tool['id'] as String;
+              final status = tool['status'] as String;
+              if (_states[id] == status) continue;
+              final meta = {
+                ..._identity,
+                if (safe['truncated'] == true) ...{
+                  'truncated': true,
+                  'incomplete': true,
+                },
+                'tool': {...tool}
+                  ..remove('arguments')
+                  ..remove('result'),
+              };
+              if (!_states.containsKey(id)) {
+                lines.add(
+                  event(
+                    'response_item',
+                    {
+                      'type': 'function_call',
+                      'name': tool['name'],
+                      'call_id': id,
+                      'arguments': jsonEncode(tool['arguments']),
+                    },
+                    tool['started'] ?? _identity['started'],
+                    meta,
+                  ),
+                );
+              }
+              if (status != 'pending' && status != 'running') {
+                lines.add(
+                  event(
+                    'response_item',
+                    {
+                      'type': 'function_call_output',
+                      'call_id': id,
+                      'output': tool['result'] ?? tool['error'] ?? status,
+                    },
+                    tool['ended'] ?? _identity['started'],
+                    meta,
+                  ),
+                );
+              }
+              _states[id] = status;
+            }
+            if (_run._active) {
+              await store._disk.log.append(
+                _run._session,
+                lines,
+                existing: true,
+              );
+            }
           })
           .catchError((Object _) {
-            _toolsQueued = false;
             if (_run._active) store._failed.add(_run._session);
           }),
     );
@@ -206,30 +240,61 @@ final class RequestTrace {
 
   void _write(_TraceInput? input) {
     final store = _run._store;
-    final session = _run._session;
+    final turn = _run._thread.turns
+        .where((t) => t.id == _identity['turnId'])
+        .firstOrNull;
+    if (input == null && turn?.continuing == true) {
+      _identity['continuation'] = true;
+    }
+    final question = turn?.question;
     unawaited(
       store
           ._queue(() async {
-            if (!_run._active ||
-                store._now().difference(_start) >= TraceStore.retention) {
-              return;
-            }
-            if (input == null) await store._list();
-            final String content;
+            if (!_run._active) return;
+            final lines = <Json>[];
             if (input == null) {
-              content = jsonEncode({..._identity, 'incomplete': true});
+              final at = _identity['started'] as String;
+              if (_first) {
+                lines.add(
+                  event(
+                    'event_msg',
+                    {'type': 'task_started', 'turn_id': _identity['turnId']},
+                    at,
+                    _identity,
+                  ),
+                );
+                if (question != null) {
+                  final text = _Scrubber([_secret]).text(question);
+                  lines.addAll(_userMessages(text, at, _identity));
+                }
+              }
+              lines.add(
+                event(
+                  'turn_context',
+                  {'turn_id': _identity['turnId'], 'model': _identity['model']},
+                  at,
+                  _identity,
+                ),
+              );
             } else {
               final (encoded, prefix) = await _encodeTrace(
                 input,
+                _identity,
                 _run._previous,
               );
               _run._previous = prefix;
-              content = encoded;
+              lines.addAll(encoded);
             }
-            if (_run._active) await store._disk.saveEncoded(_key, content);
+            if (_run._active) {
+              await store._disk.log.append(
+                _run._session,
+                lines,
+                existing: input != null,
+              );
+            }
           })
           .catchError((Object _) {
-            store._failed.add(session);
+            store._failed.add(_run._session);
           }),
     );
   }
@@ -302,10 +367,17 @@ typedef _Prefix = ({
 });
 Digest _digest(Object? value) => sha256.convert(utf8.encode(jsonEncode(value)));
 
-Future<(String, _Prefix?)> _encodeTrace(_TraceInput input, _Prefix? previous) =>
-    Isolate.run(() => _encode(input, previous));
+Future<(List<Json>, _Prefix?)> _encodeTrace(
+  _TraceInput input,
+  Json identity,
+  _Prefix? previous,
+) => Isolate.run(() => _encode(input, identity, previous));
 
-(String, _Prefix?) _encode(_TraceInput input, _Prefix? previous) {
+(List<Json>, _Prefix?) _encode(
+  _TraceInput input,
+  Json identity,
+  _Prefix? previous,
+) {
   _Prefix? current;
   Digest? responseKey;
   final comparison = <String, dynamic>{};
@@ -446,17 +518,15 @@ Future<(String, _Prefix?)> _encodeTrace(_TraceInput input, _Prefix? previous) =>
     current = null;
   }
   return (
-    const JsonEncoder.withIndent('  ').convert({
+    _responses({
       'request': ?requestBody,
       'providerResponse': scrub.clean(
         providerResponse(response, events, trace['billing']),
       ),
       ...trace,
-      'response': response,
       'events': events,
-      'chunks': input.chunks.map((c) => [c.$1, c.$2]).toList(),
       'redacted': scrub.count,
-    }),
+    }, identity).toList(),
     current,
   );
 }

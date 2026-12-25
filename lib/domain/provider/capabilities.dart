@@ -153,6 +153,13 @@ class ModelProfile {
     if (!searchOnly) ..._functionTools,
   ];
 
+  bool get supportsVerbosity =>
+      responses &&
+      openAI &&
+      RegExp(
+        r'^gpt-(?:5(?:\.[1-5])?(?:-mini|-nano)?|6(?:\.[1-3])?-(?:sol|astra|terra))(?:-\d{4}-\d\d-\d\d)?$',
+      ).hasMatch(id);
+
   bool get supportsSummary =>
       responses &&
       openAI &&
@@ -173,10 +180,30 @@ extension RequestOptions on Gateway {
   /// Applied once to both AIMux and direct SSE payloads. Preserve SDK functions.
   void applyOptions(Json body, {required bool test}) {
     final level = effort;
-    if (responses) body['store'] = false;
+    if (responses) {
+      body['store'] = false;
+      // A reused SDK body must not carry chat-only options into a probe.
+      for (final (field, key) in [
+        ('reasoning', 'summary'),
+        ('text', 'verbosity'),
+      ]) {
+        if (body[field] case final Map existing
+            when existing.containsKey(key)) {
+          final rest = {...existing}..remove(key);
+          if (rest.isEmpty) {
+            body.remove(field);
+          } else {
+            body[field] = rest;
+          }
+        }
+      }
+    }
     if (persistent && !test) {
+      final reasoning = {...?body['reasoning'] as Map?}..remove('effort');
       body['reasoning'] = {
+        ...reasoning,
         'experimental': {
+          ...?reasoning['experimental'] as Map?,
           'persistent': {'deadline': '24h'},
         },
       };
@@ -193,7 +220,7 @@ extension RequestOptions on Gateway {
           body['enable_thinking'] = level != 'none';
         }
       } else if (responses || provider == 'OpenRouter') {
-        body['reasoning'] = {'effort': level};
+        body['reasoning'] = {...?body['reasoning'] as Map?, 'effort': level};
       } else if (provider == 'DeepSeek') {
         body['thinking'] = {'type': level == 'none' ? 'disabled' : 'enabled'};
         if (level != 'none') body['reasoning_effort'] = level;
@@ -201,8 +228,14 @@ extension RequestOptions on Gateway {
         body['reasoning_effort'] = level;
       }
     }
+    if (!test && !_probe && active.supportsVerbosity) {
+      body['text'] = {...?body['text'] as Map?, 'verbosity': 'high'};
+    }
     if (!test && !_probe && active.supportsSummary && level != 'none') {
-      body['reasoning'] = {...?body['reasoning'] as Map?, 'summary': 'auto'};
+      body['reasoning'] = {
+        ...?body['reasoning'] as Map?,
+        'summary': 'detailed',
+      };
     }
     final capKey = responses
         ? 'max_output_tokens'

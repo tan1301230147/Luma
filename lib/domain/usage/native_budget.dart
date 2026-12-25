@@ -52,7 +52,7 @@ double _limit(double? limit) => limit == null
 BudgetDecision checkCostBudget({
   required int inputTokens,
   required int outputTokens,
-  required List<double> rates,
+  required List<num> rates,
   required double? turnLimit,
   required double turnSpent,
   required double? sessionLimit,
@@ -60,10 +60,10 @@ BudgetDecision checkCostBudget({
 }) => _check(
   inputTokens,
   outputTokens,
-  rates[0],
-  rates[1],
-  rates[2],
-  rates.length > 3 ? rates[3] : double.nan,
+  rates[0].toDouble(),
+  rates[1].toDouble(),
+  rates[2].toDouble(),
+  rates.length > 3 ? rates[3].toDouble() : double.nan,
   _limit(turnLimit),
   turnSpent,
   _limit(sessionLimit),

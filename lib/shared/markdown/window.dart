@@ -23,8 +23,8 @@ class _WindowGroupState extends State<_WindowGroup> {
   ScrollableState? _owner;
   ScrollPosition? _position;
   bool _queued = false;
-  // Correct only an above-viewport placeholder being replaced, never an
-  // ordinary text update or a user's drag.
+  // A placeholder above the viewport must not push the page under a moving
+  // finger. Correct the layout origin without ending a drag or a fling.
   double? _aboveHeight;
 
   void _measured(double height) {
@@ -35,7 +35,6 @@ class _WindowGroupState extends State<_WindowGroup> {
     if (old != null &&
         position != null &&
         position.hasContentDimensions &&
-        !position.isScrollingNotifier.value &&
         (height - old).abs() > .5) {
       position.correctBy(height - old);
     }

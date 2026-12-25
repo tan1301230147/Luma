@@ -303,7 +303,6 @@ class _ThemeState extends State<ThemePage> {
                   ),
                   LumaSwitchRow(
                     title: const Text('浮动输入栏'),
-                    subtitle: Text('关闭后输入栏贴合屏幕底部', style: context.small),
                     value: l.floating,
                     onChanged: (v) => update(floating: v),
                   ),

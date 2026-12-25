@@ -29,12 +29,8 @@ void main() {
   testWidgets('人民币成本卡片和图表排除未换算的美元流水', (tester) async {
     final now = DateTime.now();
     await showStats(tester, [
-      request(now, {
-        'id': '1',
-        'cost': 0.0006329,
-        'cnyExchangeRate': 7.2,
-        'paymentMultiplier': 0.11,
-      }),
+      request(now, {'id': '1', 'cost': 0.0006329})
+        ..pricing = const UsagePricing(exchangeRate: 7.2, multiplier: 0.11),
       request(now, {'id': '2', 'cost': 0.058}),
     ]);
     expect(find.text('已换算成本'), findsOneWidget);

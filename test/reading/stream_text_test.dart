@@ -6,6 +6,76 @@ import '../support/viewports.dart';
 
 void main() {
   setUpMobileViewport();
+  testWidgets('段落变成标题或表格、恢复流式时已读文字保持不透明', (w) async {
+    Future<void> show(String source, {bool stream = true}) => w.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MarkdownView(
+              root: Node.tree(parseMessage((source, !stream))),
+              animate: stream,
+              streaming: stream,
+            ),
+          ),
+        ),
+      ),
+    );
+    void opaque(String text) {
+      final span = w
+          .widget<RichText>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is RichText && widget.text.toPlainText() == text,
+            ),
+          )
+          .text;
+      span.visitChildren((part) {
+        if (part is TextSpan && part.text != null) {
+          expect(part.style?.color?.a ?? 1, 1, reason: text);
+        }
+        return true;
+      });
+    }
+
+    await show('开头\n\n已有');
+    await w.pumpAndSettle();
+    await show('开头\n\n已有\n---');
+    opaque('已有');
+    await show('开头\n\n已有\n---\n\n项目|金额');
+    await w.pumpAndSettle();
+    const source = '开头\n\n已有\n---\n\n项目|金额\n---|---';
+    await show(source);
+    opaque('项目');
+    opaque('金额');
+    await show(source, stream: false);
+    await w.pumpAndSettle();
+    await show(source);
+    opaque('开头');
+    opaque('已有');
+    opaque('金额');
+    await w.pumpAndSettle();
+    const marked = '$source\n\n**行内重点**\n\n```rust\nfn main() {}\n';
+    await show(marked);
+    await w.pumpAndSettle();
+    await show('$marked```');
+    opaque('行内重点');
+    opaque('fn main() {}\n');
+    await show('$marked```', stream: false);
+    opaque('开头');
+    opaque('行内重点');
+    opaque('fn main() {}\n');
+    await w.pumpAndSettle();
+    final rows = List.generate(62, (i) => '|条目$i|').join('\n');
+    final table = '|标题|\n|---|\n$rows';
+    await show('|标题|\n|---|');
+    await w.pumpAndSettle();
+    await show(table);
+    await w.pumpAndSettle();
+    await show('$table\n|新增|');
+    await w.pump();
+    opaque('条目12');
+    await w.pumpAndSettle();
+  });
   testWidgets(
     'Streaming preserves prior glyphs, gradients new text and respects reduced motion',
     (t) async {

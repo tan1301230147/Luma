@@ -566,7 +566,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                           SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              '密钥和对话明文保存在本机。普通对话默认保留请求和响应记录 7 天，可在对话选项中关闭。发送时，供应商会收到问题、上下文和附件，可能产生费用。',
+                              '密钥和对话明文保存在本机。普通对话默认长期保留请求和响应记录，直至主动清除，可在对话选项中关闭。发送时，供应商会收到问题、上下文和附件，可能产生费用。',
                               style: TextStyle(
                                 color: context.ink,
                                 height: 1.55,

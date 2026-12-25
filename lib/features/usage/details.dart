@@ -46,7 +46,7 @@ class RequestPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final d = r.data;
     final speed = r.speed;
-    final rate = d['rates'] as List?;
+    final rate = r.rates;
     final window = r.window;
     final used = r.total;
     final fraction = window != null && window > 0 && used != null
@@ -201,10 +201,7 @@ class RequestPage extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 8),
-            Text(
-              "单价来源 · ${d['rateSource'] ?? (rate == null ? '未匹配' : '原单价')}",
-              style: context.small,
-            ),
+            Text("单价来源 · ${r.rateSource}", style: context.small),
             if (r.costNote.isNotEmpty) Text(r.costNote, style: context.small),
             const SizedBox(height: 20),
             section('性能', {
@@ -263,7 +260,7 @@ class _RequestPaymentState extends State<_RequestPayment> {
         ),
         if (expanded) ...[
           if (row.cnyExchangeRate != null)
-            Text('按请求时的汇率和折扣倍率计算', style: context.small),
+            Text('按当前汇率和折扣倍率计算', style: context.small),
           if (row.cost != null) Text(paymentFormula(row), style: context.small),
           CostLines(row.breakdown, request: row),
         ],

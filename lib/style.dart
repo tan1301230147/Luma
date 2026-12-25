@@ -49,6 +49,12 @@ extension Palette on BuildContext {
   Color get paper => Theme.of(this).scaffoldBackgroundColor;
   Color get line => Theme.of(this).dividerColor;
   TextStyle get small => TextStyle(fontSize: 13, color: secondary);
+  TextStyle get timestampStyle => TextStyle(
+    color: secondary,
+    fontSize: 12,
+    height: 1.3,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
   TextStyle get strong => TextStyle(fontWeight: FontWeight.w600, color: ink);
 }
 

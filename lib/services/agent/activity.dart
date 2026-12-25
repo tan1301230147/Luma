@@ -66,9 +66,10 @@ class ToolActivity {
     if (status == 'running') {
       _timers.putIfAbsent(id, () => Stopwatch()..start());
     }
+    // Citation frames can add sources after the timer has stopped.
     final elapsed = status == 'running'
         ? null
-        : _timers.remove(id)?.elapsedMilliseconds;
+        : _timers.remove(id)?.elapsedMilliseconds ?? old?['durationMs'];
     final item = _items[id] = {
       'durationMs': ?elapsed,
       'card': ?card,

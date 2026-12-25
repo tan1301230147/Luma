@@ -178,15 +178,15 @@ class _SkillImportState extends State<_SkillImportPage> {
       _heading(context, '从本机导入'),
       Group([
         LumaRow(
-          leading: Icon(Icons.folder_open_rounded, color: context.accent),
+          leading: const Icon(Icons.folder_open_rounded, size: 20),
           title: const Text('选择目录'),
           subtitle: const Text('包含 SKILL.md、参考资料和脚本'),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: busy ? null : () => _preview(_directory),
         ),
-        const Divider(height: 1, indent: 56),
+        const LumaRowDivider(leadingWidth: 20),
         LumaRow(
-          leading: Icon(Icons.upload_file_rounded, color: context.accent),
+          leading: const Icon(Icons.upload_file_outlined, size: 20),
           title: const Text('选择文件'),
           subtitle: const Text('SKILL.md 或 ZIP 压缩包'),
           trailing: const Icon(Icons.chevron_right_rounded),

@@ -14,7 +14,12 @@ import '../support/test_page.dart';
 import '../support/viewports.dart';
 
 Future<void> _expand(WidgetTester tester) async {
-  final button = find.text('展开计价与耗时明细');
+  await _toggle(tester, '用量明细');
+  await _toggle(tester, '计价算式');
+}
+
+Future<void> _toggle(WidgetTester tester, String title) async {
+  final button = find.text(title);
   await tester.ensureVisible(button);
   await tester.pumpAndSettle();
   await tester.tap(button);
@@ -79,17 +84,21 @@ Widget _reply(Ledger ledger, {String attempt = 'attempt'}) => TestPage(
 void main() {
   setUpMobileViewport();
   testWidgets('汇率为 1 时原始计价分项、合计和换算公式保持相同精度', (tester) async {
-    final row = RecordRow({
-      ..._request('1', tokens: 4167, cost: 0.0006342),
-      'in': 4161,
-      'out': 6,
-      'fresh': 417,
-      'cache': 3744,
-      'billed': false,
-      'rates': [1, 5, 0.05, 1.25],
-      'cnyExchangeRate': 1,
-      'paymentMultiplier': 0.11,
-    });
+    final row = RecordRow(
+      {
+        ..._request('1', tokens: 4167),
+        'in': 4161,
+        'out': 6,
+        'fresh': 417,
+        'cache': 3744,
+        'billed': false,
+      },
+      pricing: const UsagePricing(
+        manual: [1, 5, 0.05, 1.25],
+        exchangeRate: 1,
+        multiplier: 0.11,
+      ),
+    );
     await tester.pumpWidget(TestPage(home: RequestPage(row)));
     final expand = find.text('展开原始计价');
     await tester.ensureVisible(expand);
@@ -107,12 +116,14 @@ void main() {
   for (final size in Viewports.all) {
     testWidgets('请求详情收起原始金额并保留换算结果 $size', (tester) async {
       tester.useViewport(size);
-      final row = RecordRow({
-        ..._request('1', cost: 0.04),
-        'cnyExchangeRate': 7.2,
-        'paymentMultiplier': 0.11,
-        'rates': [1, 2, 0.5],
-      });
+      final row = RecordRow(
+        {..._request('1', cost: 0.04)},
+        pricing: const UsagePricing(
+          manual: [1, 2, 0.5],
+          exchangeRate: 7.2,
+          multiplier: 0.11,
+        ),
+      );
       await tester.pumpWidget(TestPage(home: RequestPage(row)));
       final expand = find.text('展开原始计价');
       await tester.ensureVisible(expand);
@@ -213,19 +224,23 @@ void main() {
         expect(positions[0].dx, lessThan(positions[1].dx));
         expect(positions[1].dx, lessThan(positions[2].dx));
         expect(find.text('实报 2 · 估算 0 · 未知 0'), findsNothing);
-        expect(
-          tester.getTopRight(find.text('200 Tokens')).dx,
-          closeTo(tester.getTopRight(find.text('100 Tokens')).dx, 1),
-        );
+        expect(find.text('输入'), findsNothing);
+        expect(find.text('输出'), findsNothing);
+        expect(find.text('计价算式'), findsNothing);
+        expect(find.text('用量明细').hitTestable(), findsOneWidget);
         expect(
           size.height - tester.getBottomLeft(find.text('请求明细')).dy,
           inInclusiveRange(0, 64),
         );
-        await _expand(tester);
+        await _toggle(tester, '用量明细');
+        expect(
+          tester.getTopRight(find.text('200 Tokens')).dx,
+          closeTo(tester.getTopRight(find.text('100 Tokens')).dx, 1),
+        );
         expect(top(), lessThan(collapsed));
         expect(find.text('实报 2 · 估算 0 · 未知 0'), findsOneWidget);
-        await tester.ensureVisible(find.text('收起计价与耗时明细'));
-        await tester.tap(find.text('收起计价与耗时明细'));
+        await tester.ensureVisible(find.text('用量明细'));
+        await tester.tap(find.text('用量明细'));
         await tester.pumpAndSettle();
         expect(top(), closeTo(collapsed, 1));
         expect(find.text('请求明细').hitTestable(), findsOneWidget);
@@ -246,6 +261,51 @@ void main() {
         TargetPlatform.windows,
       }),
     );
+  }
+
+  for (final scale in [1.3, 2.0]) {
+    testWidgets('大字号下精确金额和请求入口可见，收起明细重置计价算式 $scale', (tester) async {
+      tester.useAccessibility(scale: scale, disableAnimations: true);
+      final row = RecordRow(
+        {
+          ..._request('1', tokens: 16254),
+          'cache': 4096,
+          'in': 16004,
+          'out': 250,
+          'fresh': 11908,
+          'write': 0,
+        },
+        pricing: const UsagePricing(
+          manual: [1, 5, .05, 1.25],
+          exchangeRate: 1,
+          multiplier: .11,
+        ),
+      );
+      final ledger = Ledger(_Storage())..rows = [row];
+      await tester.pumpWidget(_reply(ledger));
+      await tester.tap(find.text('16.3k tokens'));
+      await tester.pumpAndSettle();
+      expect(find.text('预估支付'), findsNothing);
+      final amount = find.text('¥0.001469908').last;
+      expect(tester.getRect(amount).left, greaterThanOrEqualTo(20));
+      expect(
+        tester.getRect(amount).right,
+        lessThanOrEqualTo(Viewports.mobile.width - 20),
+      );
+      expect(find.text('请求明细').hitTestable(), findsOneWidget);
+      await _toggle(tester, '用量明细');
+      expect(find.text('缓存写入'), findsNothing);
+      await _toggle(tester, '计价算式');
+      expect(find.text('缓存写入'), findsOneWidget);
+      expect(find.textContaining('原始估算'), findsOneWidget);
+      await _toggle(tester, '用量明细');
+      expect(find.text('请求明细').hitTestable(), findsOneWidget);
+      await _toggle(tester, '用量明细');
+      expect(find.text('缓存命中'), findsOneWidget);
+      expect(find.text('缓存写入'), findsNothing);
+      expect(find.textContaining('÷'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets('回答面板展开列出单价算式和已含用量，分项不弹气泡', (tester) async {
@@ -285,7 +345,10 @@ void main() {
       ..raw(usage)
       ..raw(usage)
       ..raw({'total_tokens': 5696});
-    final row = RecordRow.restore(meter.finish('成功').data)!;
+    final row = RecordRow.restore(
+      meter.finish('成功').data,
+      pricing: UsagePricing.forGateway(meter.g),
+    )!;
     expect((row.total, row.measuredFresh, row.cache), (5696, 1146, 3840));
     expect(row.cost, closeTo(.009776, 1e-12));
     expect((row.toolInput, row.reasoningTokens), (4475, 23));
@@ -299,19 +362,31 @@ void main() {
     await tester.pumpWidget(_reply(ledger));
     await tester.tap(find.text(r'$0.00978'));
     await tester.pumpAndSettle();
-    expect(find.text('其中缓存命中 3,840 Tokens'), findsOneWidget);
-    expect(find.text('推理 23 Tokens · 其他输出 687 Tokens'), findsOneWidget);
+    expect(find.text('缓存命中'), findsNothing);
+    expect(find.textContaining('推理'), findsNothing);
     expect(find.textContaining('工具定义'), findsNothing);
+    await _toggle(tester, '用量明细');
     expect(find.text('710 Tokens'), findsOneWidget);
+    expect(find.text('3,840 Tokens'), findsOneWidget);
+    expect(
+      tester.getTopRight(find.text('23 Tokens')).dx,
+      closeTo(tester.getTopRight(find.text('710 Tokens')).dx, 1),
+    );
     expect(find.textContaining('÷'), findsNothing);
-    await _expand(tester);
+    await _toggle(tester, '计价算式');
     for (final label in [
       '本次回答用量',
       '5,696 Tokens',
       r'$0.009776',
-      '工具定义 4,475 Tokens · 其他输入 511 Tokens',
-      '新增输入分布 · 供应商指令 408 · 工具定义 635 · 其他 103',
-      '推理 23 Tokens · 其他输出 687 Tokens',
+      '输入用途',
+      '4,475 Tokens',
+      '511 Tokens',
+      '新增输入分布',
+      '408 Tokens',
+      '635 Tokens',
+      '103 Tokens',
+      '23 Tokens',
+      '687 Tokens',
       r'1,146 Tokens × $2 ÷ 1,000,000 Tokens',
       r'3,840 Tokens × $0.1 ÷ 1,000,000 Tokens',
       r'710 Tokens × $10 ÷ 1,000,000 Tokens',
@@ -362,8 +437,7 @@ void main() {
       'cache': 124,
       'write': 64,
       'fresh': 264,
-      'rates': [1.75, 14, .175, 2.5],
-    });
+    }, pricing: const UsagePricing(manual: [1.75, 14, .175, 2.5]));
     final ledger = Ledger(_Storage())..rows = [row];
     await tester.pumpWidget(_reply(ledger));
     await tester.tap(find.text('502 tokens'));
@@ -378,8 +452,7 @@ void main() {
       'cache': 60,
       'fresh': 30,
       'write': 10,
-      'rates': [8, 40, .4, 10],
-    });
+    }, pricing: const UsagePricing(manual: [8, 40, .4, 10]));
     final ledger = Ledger(_Storage())..rows = [row];
     await tester.pumpWidget(_reply(ledger));
     await tester.tap(find.text('150 tokens'));
@@ -404,19 +477,17 @@ void main() {
     }
     expect(find.text(r'估算合计  $0.000364 + $0.0020 = $0.002364'), findsOneWidget);
     expect(find.text(r'$0.1000'), findsNWidgets(2));
-    expect(find.text('总金额优先采用供应商实报，分项按单价估算。'), findsOneWidget);
+    expect(find.text('分项估算'), findsOneWidget);
   });
 
-  testWidgets('分项在多笔计费时保留原价和部分标记，不把总账金额当作分项', (tester) async {
+  testWidgets('分项在多笔计费时保留各自的现价和部分标记，不把总账金额当作分项', (tester) async {
     final ledger = Ledger(_Storage())
       ..rows = [
         for (final (id, rate) in [('1', 8), ('2', 9), ('3', null)])
-          RecordRow({
-            ..._request(id, cost: .1),
-            'cache': 0,
-            'fresh': 100,
-            if (rate != null) 'rates': [rate, 40, .4],
-          }),
+          RecordRow(
+            {..._request(id, cost: .1), 'cache': 0, 'fresh': 100},
+            pricing: UsagePricing(manual: rate == null ? null : [rate, 40, .4]),
+          ),
       ];
     await tester.pumpWidget(_reply(ledger));
     await tester.tap(find.text('450 tokens'));
@@ -436,9 +507,11 @@ void main() {
     expect(find.textContaining(r'第 1 次 · 供应商实报'), findsNothing);
   });
 
-  test('只有缓存写入量时也按当时费率单列，矛盾数据和缺失单价不计价', () {
-    RecordRow sample(List<num>? rates, {bool conflict = false}) =>
-        RecordRow({'write': 100, 'rates': rates, 'cacheConflict': conflict});
+  test('只有缓存写入量时也按当前费率单列，矛盾数据和缺失单价不计价', () {
+    RecordRow sample(List<num>? rates, {bool conflict = false}) => RecordRow({
+      'write': 100,
+      'cacheConflict': conflict,
+    }, pricing: UsagePricing(manual: rates));
     final single = sample([8, 40, .4, 10]);
     expect(single.inputAmounts.write, closeTo(.001, 1e-12));
     expect(single.inputAmounts.fresh, isNull);
@@ -512,13 +585,15 @@ void main() {
     expect(find.text('2 · 工具续调 · 成功'), findsOneWidget);
   });
 
-  testWidgets('原位续写保留两笔原费率，重复帧不叠加，切版本只看本版', (tester) async {
+  testWidgets('切换供应商续写分别按现价计费，重复帧不叠加，切版本只看本版', (tester) async {
+    Gateway service(double rate) => Gateway(
+      id: 's-$rate',
+      rates: {
+        defaultModel: [rate, 10, .1],
+      },
+    );
     Meter start(double rate, String attempt) => Meter(
-      Gateway(
-        rates: {
-          defaultModel: [rate, 10, .1],
-        },
-      ),
+      service(rate),
       false,
       sessionId: 'session',
       turnId: 'turn',
@@ -534,9 +609,9 @@ void main() {
       ..raw(usage);
     final resumed = start(4, 'attempt')..raw(usage);
     final next = start(2, 'next')..raw({'cost_usd': 0});
-    final ledger = Ledger(
-      _Storage(),
-    )..rows = [next.finish('失败'), original.finish('已停止'), resumed.finish('成功')];
+    final ledger = Ledger(_Storage())
+      ..rows = [next.finish('失败'), original.finish('已停止'), resumed.finish('成功')]
+      ..setBook(Book([service(2), service(4)]));
     await tester.pumpWidget(_reply(ledger));
     expect(find.text('19k tokens'), findsOneWidget);
     // The unrounded costs are .014110 and .024846.
@@ -629,10 +704,9 @@ void main() {
       final row = RecordRow({
         ..._request('1'),
         if (measured) 'fresh': 0,
-        'rates': [8, 40, .4],
-      });
-      expect(row.estimate(), isTrue);
-      final saved = RecordRow.restore(row.data)!;
+      }, pricing: const UsagePricing(manual: [8, 40, .4]));
+      expect(row.cost, isNotNull);
+      final saved = RecordRow.restore(row.data, pricing: row.pricing)!;
       final ledger = Ledger(_Storage())..rows = [saved];
       await tester.pumpWidget(_reply(ledger));
       await tester.tap(find.text('150 tokens'));
@@ -658,7 +732,7 @@ void main() {
         values.split('\t')[header.split('\t').indexOf('新增输入')],
         measured ? '0' : '',
       );
-      expect(saved.data['fresh'], measured ? 0 : 100);
+      expect(saved.data['fresh'], measured ? 0 : null);
       await tester.pumpWidget(const SizedBox.shrink());
     }
   });
@@ -679,6 +753,8 @@ void main() {
     await tester.tap(find.text(r'$0.0000（部分）'));
     await tester.pumpAndSettle();
     expect(find.text(r'$0.0000（部分）'), findsNWidgets(2));
+    expect(find.text('总用量（部分）'), findsOneWidget);
+    await _toggle(tester, '用量明细');
     expect(find.text('实报 1 · 估算 0 · 未知 1'), findsOneWidget);
     await tester.ensureVisible(find.text('请求明细'));
     await tester.pumpAndSettle();
@@ -701,10 +777,8 @@ void main() {
       final row = RecordRow({
         ..._request('1'),
         'cache': cache,
-        'rates': [8, 40, .4],
-        'rateSource': '内置 · CC Switch',
-      });
-      expect(row.estimate(), isTrue);
+      }, pricing: const UsagePricing(manual: [8, 40, .4]));
+      expect(row.cost, isNotNull);
       final ledger = Ledger(_Storage())..rows = [row];
       await tester.pumpWidget(_reply(ledger));
       await tester.tap(find.text(r'$0.0028'));
@@ -745,15 +819,14 @@ void main() {
           ..._request('1', cost: 0),
           'fresh': 30,
           'write': 10,
-          'rates': [8, 40, .4],
-        }),
+        }, pricing: const UsagePricing(manual: [8, 40, .4])),
       ];
     await tester.pumpWidget(_reply(ledger));
     await tester.tap(find.text(r'$0.0000'));
     await tester.pumpAndSettle();
     await _expand(tester);
     expect(find.text(r'$0.0000'), findsNWidgets(2));
-    expect(find.text('总金额优先采用供应商实报，分项按单价估算。'), findsOneWidget);
+    expect(find.text('分项估算'), findsOneWidget);
     expect(find.text(r'10 Tokens × $8 ÷ 1,000,000 Tokens'), findsOneWidget);
     expect(
       find.text(r'按新增输入反推 60 Tokens × $0.4 ÷ 1,000,000 Tokens'),
@@ -768,9 +841,8 @@ void main() {
         ..._request('1'),
         'cache': 60,
         'write': write,
-        'rates': [8, 40, .4, 10],
-      });
-      expect(row.estimate(), isTrue);
+      }, pricing: const UsagePricing(manual: [8, 40, .4, 10]));
+      expect(row.cost, isNotNull);
       final ledger = Ledger(_Storage())..rows = [row];
       await tester.pumpWidget(_reply(ledger));
       await tester.tap(find.text(r'$0.00234'));
@@ -872,9 +944,7 @@ void main() {
         ..._request('1'),
         'cache': 60,
         'write': write,
-        'rates': [8, 40, .4, 10],
-      });
-      row.estimate();
+      }, pricing: const UsagePricing(manual: [8, 40, .4, 10]));
       await tester.pumpWidget(TestPage(home: RequestPage(row)));
       await tester.scrollUntilVisible(
         find.text('总金额'),
@@ -895,11 +965,10 @@ void main() {
     final ledger = Ledger(_Storage());
     final row = RecordRow({
       ..._request('1'),
-      'rates': [8, 40, 0.4, 10],
       'cache': 60,
       'write': 10,
-    });
-    expect(row.estimate(), isTrue);
+    }, pricing: const UsagePricing(manual: [8, 40, 0.4, 10]));
+    expect(row.cost, isNotNull);
     ledger.rows.add(row);
     for (final screen in [Stats(ledger), RequestPage(row)]) {
       await tester.pumpWidget(TestPage(home: screen));
@@ -1006,10 +1075,11 @@ void main() {
         size == Viewports.mobile ? 32 : 16,
       );
       expect(find.text('最近一次请求'), findsNothing);
+      expect(find.text('250 Tokens'), findsNothing);
+      await _toggle(tester, '用量明细');
       expect(find.text('250 Tokens'), findsOneWidget);
-      await _expand(tester);
       expect(find.text('新增输入'), findsOneWidget);
-      final collapse = find.text('收起计价与耗时明细');
+      final collapse = find.text('用量明细');
       await tester.ensureVisible(collapse);
       await tester.pumpAndSettle();
       await tester.tap(collapse);

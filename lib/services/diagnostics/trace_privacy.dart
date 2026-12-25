@@ -112,6 +112,21 @@ class _Scrubber {
     if (value is String) return text(value);
     if (value is! Map) return value;
     final type = value['type']?.toString().toLowerCase() ?? '';
+    if (type == 'reasoning' &&
+        value['thought'] != true &&
+        value['summary'] is List) {
+      return {
+        'type': 'reasoning',
+        if (value['id'] is String) 'id': text(value['id']),
+        'summary': [
+          for (final part in value['summary'])
+            if (part is Map &&
+                part['type'] == 'summary_text' &&
+                part['text'] is String)
+              {'type': 'summary_text', 'text': text(part['text'])},
+        ],
+      };
+    }
     if (value['thought'] == true ||
         type == 'reasoning' ||
         type == 'thinking' ||

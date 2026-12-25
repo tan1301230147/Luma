@@ -6,7 +6,8 @@ import 'package:material_ui/material_ui.dart';
 class StreamText extends StatefulWidget {
   final TextSpan span;
   final TextStyle style;
-  const StreamText(this.span, {required this.style, super.key});
+  final Duration? addedAt;
+  const StreamText(this.span, {required this.style, this.addedAt, super.key});
 
   @override
   State<StreamText> createState() => _StreamTextState();
@@ -23,7 +24,13 @@ class _StreamTextState extends State<StreamText>
   @override
   void initState() {
     super.initState();
-    update();
+    if (widget.addedAt == now) {
+      update();
+    } else {
+      // A new element may just replace a paragraph with a heading or a
+      // table. Its first layout includes text that has already been read.
+      previous = widget.span.toPlainText(includeSemanticsLabels: false);
+    }
   }
 
   @override
@@ -37,9 +44,13 @@ class _StreamTextState extends State<StreamText>
     if (previous == next) return;
     // Closing a Markdown delimiter can restyle existing text. Do not replay it.
     final start = previous.length;
+    final append = next.startsWith(previous);
     previous = next;
-    if (next.length < start) batches.clear();
-    if (next.length <= start) return;
+    if (!append) {
+      batches.clear();
+      animation.stop();
+      return;
+    }
     batches.removeWhere((b) => now - b.time >= duration);
     batches.add((start: start, end: next.length, time: now));
     animation.forward(from: 0);

@@ -271,7 +271,7 @@ class _StatsState extends State<Stats> {
     if (!await confirm(
       context,
       '清空全部用量？',
-      '将删除所有时段的本机用量记录并重置已用预算，聊天历史不受影响。',
+      '将删除全部会话日志，包括消息、工具记录和用量。聊天正文会保留，已清除的用量无法重算。启用预算时，已有会话可能因无法核对费用而暂停请求。',
       '清空',
     )) {
       return;
@@ -408,7 +408,7 @@ class _StatsState extends State<Stats> {
                             const SingleChildScrollView(
                               padding: EdgeInsets.fromLTRB(24, 0, 24, 24),
                               child: Text(
-                                '统计包含连接测试、手动重试和工具回传。每次请求分别记录。\n\n真实消耗 Tokens 以供应商实报的总量为准。缺少总量时，只在输入和输出均已返回时相加，不按字数估算。\n\n缓存命中率使用有效请求的缓存命中量之和除以这些请求的输入量之和。缺失或冲突的缓存数据不参与计算。\n\n缺失值显示「—」，部分请求缺少用量或成本时标注「部分」。\n\n成本优先采用供应商实报，缺少费用的旧记录按原单价或补估时的参考单价估算。未报告缓存命中量时，按未命中估算。分项与总额可能因阶梯价、折扣或舍入有差异。',
+                                '统计包含连接测试、手动重试和工具回传。每次请求分别记录。\n\n真实消耗 Tokens 以供应商实报的总量为准。缺少总量时，只在输入和输出均已返回时相加，不按字数估算。\n\n缓存命中率使用有效请求的缓存命中量之和除以这些请求的输入量之和。缺失或冲突的缓存数据不参与计算。\n\n缺失值显示「—」，部分请求缺少用量或成本时标注「部分」。\n\n成本优先采用供应商实报，其余费用按当前模型单价估算。调整单价、汇率或折扣倍率会改变历史估算，实际扣款请以供应商账单为准。未报告缓存命中量时，按未命中估算。分项与总额可能因阶梯价、折扣或舍入有差异。',
                                 style: TextStyle(height: 1.65),
                               ),
                             ),
@@ -578,7 +578,7 @@ Widget _request(BuildContext context, RecordRow r) => Padding(
         },
       ),
       subtitle: Text(
-        '${r.time.toString().substring(5, 19)}  ·  ${r.state}  ·  ${digits(r.total)} Tokens${r.cost == null ? '\n${r.costNote}' : ''}${r.data['rateSource']?.toString().startsWith('历史补估') == true ? ' · 补估' : ''}',
+        '${r.time.toString().substring(5, 19)}  ·  ${r.state}  ·  ${digits(r.total)} Tokens${r.cost == null ? '\n${r.costNote}' : ''}',
         style: context.small,
       ),
       trailing: ActionIcon(

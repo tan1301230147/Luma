@@ -9,6 +9,62 @@ import '../support/viewports.dart';
 
 void main() {
   setUpMobileViewport();
+  testWidgets('追加长代码只更新末尾分组，闭合时切换为语法高亮', (w) async {
+    final source = '```rust\n${'fn first() {}\n' * 120}';
+    Future<void> show(String text, {bool done = false}) => w.pumpWidget(
+      TestPage(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MarkdownView(
+              streaming: !done,
+              root: Node.tree(parseMessage((text, done))),
+            ),
+          ),
+        ),
+      ),
+    );
+    final first = find.textContaining('fn first').first;
+    await show(source);
+    await w.pumpAndSettle();
+    final text = w.widget<Text>(first);
+    await show('${source}fn last() {}');
+    await w.pumpAndSettle();
+    expect(w.widget<Text>(first), same(text));
+    await show('${source}fn last() {}\n```', done: true);
+    await w.pumpAndSettle();
+    final highlighted = w.widget<Text>(first).textSpan! as TextSpan;
+    expect(highlighted.children, isNotEmpty);
+  });
+  testWidgets('超长单段按视口显示，追加时复用已排版的开头', (w) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final source = '开头${'中文单段正文👩🏽‍💻' * 600}中间${'后半段正文' * 1600}结尾';
+    Future<void> show(String text) => w.pumpWidget(
+      TestPage(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            controller: scroll,
+            child: MarkdownView(
+              streaming: true,
+              root: Node.tree(parseMessage((text, false))),
+            ),
+          ),
+        ),
+      ),
+    );
+    await show(source);
+    await w.pumpAndSettle();
+    final first = w.widget<Text>(find.textContaining('开头'));
+    expect(find.textContaining('中间'), findsNothing);
+    await show('$source续');
+    await w.pumpAndSettle();
+    expect(w.widget<Text>(find.textContaining('开头')), same(first));
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await w.pumpAndSettle();
+    expect(find.textContaining('结尾续'), findsOneWidget);
+    expect(find.textContaining('开头'), findsNothing);
+    expect(w.takeException(), isNull);
+  });
   testWidgets('窄屏多行长文跳转后标题保持在视口，行距重排不丢位置', (w) async {
     final paragraph = '${'这是用于重排的长段落。' * 6}\n\n';
     final source = '# 开篇\n\n${paragraph * 150}## 目标章节\n\n${paragraph * 80}';
@@ -48,7 +104,8 @@ void main() {
     );
     final text = List.generate(200, (i) => '内容$i').join('\n\n');
     final code = List.generate(100, (i) => 'line$i').join('\n');
-    final source = '$text\n\n```text\n$code\n```';
+    final paragraph = '无换行长段👩🏽‍💻' * 480;
+    final source = '$text\n\n$paragraph\n\n```text\n$code\n```';
     await w.pumpWidget(
       TestPage(
         home: Scaffold(
@@ -68,6 +125,7 @@ void main() {
     await w.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await w.pumpAndSettle();
     expect(copied, contains('内容199'));
+    expect(copied, contains(paragraph));
     expect(copied, contains(code));
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 

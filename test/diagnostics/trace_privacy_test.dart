@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/agent.dart';
 import 'package:luma_agent/data.dart';
@@ -38,7 +37,7 @@ void main() {
   );
 
   test(
-    'A one-character key does not change identities, times or ZIP lookup',
+    'A one-character key does not change identities, times or Rollout lookup',
     () async {
       final m = meter(base);
       final capture = store.forThread(thread)!.begin(m, 0)!;
@@ -67,11 +66,8 @@ void main() {
       final trace = traces.single;
       expect(trace['id'], m.id);
       expect(trace['sessionId'], thread.id);
-      expect(trace['request']['model'], 'v1.1');
-      expect(trace['request']['standalone'], '[已脱敏]');
-      expect(trace['request']['instructions'], contains('说明第 1 点。'));
-      expect(trace['response'], contains('第1点'));
-      expect(trace['response'], contains('共11项'));
+      expect(trace['assistant'], contains('第1点'));
+      expect(trace['assistant'], contains('共11项'));
       expect(DateTime.parse(trace['started']).isUtc, isTrue);
       expect(DateTime.parse(trace['ended']).isUtc, isTrue);
       final pack = await store.preview(
@@ -80,14 +76,8 @@ void main() {
         requestId: m.id,
         secrets: ['1'],
       );
-      final zip = ZipDecoder().decodeBytes(await pack.zip());
-      Json read(String path) =>
-          jsonDecode(utf8.decode(zip.findFile(path)!.content));
-      final index = read('index.json');
-      expect(index['sessionId'], thread.id);
-      expect(index['requests'].single['id'], m.id);
-      expect(read('requests/${m.id}/meta.json')['id'], m.id);
-      expect(read('conversation.json')['id'], thread.id);
+      expect(pack.files.values.single, contains(m.id));
+      expect(pack.files.values.single, contains(thread.id));
       expect(pack.files.values.join(), isNot(contains('Bearer 1')));
       expect(pack.files.values.join(), isNot(contains('sensitive-value')));
     },
@@ -119,15 +109,11 @@ void main() {
       capture.toolStarted(0, 'mcp');
       capture.toolCompleted(0, _prose);
       final trace = (await store.read(thread.id)).single;
-      expect(trace['request']['messages'], messages);
-      expect(trace['assembledInstructions'], _prose);
-      expect(trace['events'].single['data']['delta'], _prose);
       expect(trace['tools'].single['arguments']['query'], _prefix);
       expect(trace['tools'].single['result'], _prose);
       final pack = await store.preview(thread, [row]);
-      expect(pack.files['conversation.json'], contains('这行是问题的一部分'));
-      expect(pack.files['conversation.json'], contains('这行是普通正文'));
-      expect(pack.files['requests/${m.id}/prompts.json'], contains('这行是普通正文'));
+      expect(pack.files.values.single, contains('这行是问题的一部分'));
+      expect(pack.files.values.single, contains('这行是普通正文'));
     },
   );
 
@@ -196,10 +182,9 @@ void main() {
           final trace = (await store.read(thread.id)).single;
           expect(jsonEncode(trace), isNot(contains(_fileText)));
           if (question.isNotEmpty) {
-            expect(jsonEncode(trace['request']), contains('这行是问题的一部分'));
+            expect(trace['user'], contains('这行是问题的一部分'));
           }
-          expect(jsonEncode(trace['request']), contains('[附件正文已省略]'));
-          expect(jsonEncode(trace['request']), contains('这行是普通正文'));
+          expect(trace.containsKey('request'), isFalse);
           final archive = await store.preview(thread, []);
           expect(archive.files.values.join(), isNot(contains(_fileText)));
         }

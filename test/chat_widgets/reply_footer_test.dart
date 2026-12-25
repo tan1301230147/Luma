@@ -54,21 +54,25 @@ void main() {
       w.useViewport(size);
       ledger.rows = [
         row('1', output: 170)
-          ..data.addAll({
-            'cnyExchangeRate': 7.2,
-            'paymentMultiplier': 0.11,
-            'cost': 0.04004,
-            'rates': [1, 2, 0.5],
-          }),
+          ..pricing = const UsagePricing(
+            manual: [1, 2, 0.5],
+            exchangeRate: 7.2,
+            multiplier: 0.11,
+          )
+          ..data['cost'] = 0.04004,
       ];
       await w.pumpWidget(screen());
       await w.tap(find.text('¥0.03171168'));
       await w.pumpAndSettle();
-      expect(find.text('实际支付'), findsOneWidget);
+      expect(find.text('实报费用换算'), findsOneWidget);
       expect(find.textContaining(r'$'), findsNothing);
-      final expand = find.text('展开计价与耗时明细');
+      final expand = find.text('用量明细');
       await w.ensureVisible(expand);
       await w.tap(expand);
+      await w.pumpAndSettle();
+      expect(find.textContaining(r'原始扣费'), findsNothing);
+      await w.ensureVisible(find.text('计价算式'));
+      await w.tap(find.text('计价算式'));
       await w.pumpAndSettle();
       expect(
         find.textContaining(r'原始扣费 $0.04004 × 7.2 × 0.11 = ¥0.03171168'),
@@ -76,6 +80,47 @@ void main() {
       );
     });
   }
+
+  testWidgets('手机回复时间后显示耗时，人民币估算标签省略约等号', (w) async {
+    ledger.rows = [
+      row('1', output: 170, ms: 2700, speed: 714.3)
+        ..pricing = const UsagePricing(
+          manual: [.78, 2.66, 0],
+          exchangeRate: 1,
+          multiplier: 1,
+        )
+        ..data.addAll({'total': 588, 'in': 418, 'billed': false, 'cost': null}),
+    ];
+    await w.pumpWidget(screen());
+    final stamp = find
+        .text(
+          (turn.current.finishedAt ?? turn.current.time)
+              .toLocal()
+              .toString()
+              .substring(11, 16),
+        )
+        .last;
+    final duration = find.text('2.7 s');
+    expect(w.getCenter(duration).dy, closeTo(w.getCenter(stamp).dy, 1));
+    final dot = find.text(' · ');
+    expect(w.getTopLeft(dot).dx, closeTo(w.getTopRight(stamp).dx, 1));
+    expect(w.getTopLeft(duration).dx, closeTo(w.getTopRight(dot).dx, 1));
+    expect(w.widget<Text>(duration).style, w.widget<Text>(stamp).style);
+    expect(w.widget<Text>(duration).style!.fontSize, 12);
+    expect(find.widgetWithText(TextButton, '2.7 s'), findsNothing);
+    expect(
+      w.getSize(find.widgetWithText(InkWell, '2.7 s')).shortestSide,
+      greaterThanOrEqualTo(48),
+    );
+    expect(find.textContaining('≈'), findsNothing);
+    expect(find.text('¥0.00077824'), findsOneWidget);
+    expect(find.text('714.3 tok/s'), findsOneWidget);
+    expect(
+      w.getCenter(find.text('588 tokens')).dy,
+      greaterThan(w.getCenter(duration).dy),
+    );
+    expect(w.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('桌面回答操作水平与纵向紧凑，金额和速度打开同一用量面板', (w) async {
     w.useViewport(Viewports.desktop);
@@ -92,8 +137,8 @@ void main() {
     );
     final speed = find.text('170.0 tok/s');
     expect(
-      w.getCenter(find.text('1.2 s')).dx,
-      greaterThan(w.getCenter(money).dx),
+      w.getCenter(find.text('1.2 s')).dy,
+      closeTo(w.getCenter(more).dy, 1),
     );
     expect(w.getCenter(speed).dy, closeTo(w.getCenter(money).dy, 1));
     await w.tap(money);
@@ -106,22 +151,25 @@ void main() {
     await w.tap(speed);
     await w.pumpAndSettle();
     expect(find.text('请求明细'), findsOneWidget);
+    expect(find.text('452 Tokens'), findsNothing);
+    expect(find.text('170 Tokens'), findsNothing);
+    expect(find.text('新增输入'), findsNothing);
+    await w.tap(find.text('用量明细'));
+    await w.pumpAndSettle();
     expect(find.text('452 Tokens'), findsOneWidget);
     expect(find.text('170 Tokens'), findsOneWidget);
-    expect(find.text('新增输入'), findsNothing);
-    await w.tap(find.text('展开计价与耗时明细'));
-    await w.pumpAndSettle();
     expect(find.text('缓存命中'), findsOneWidget);
     expect(find.text('新增输入'), findsOneWidget);
-    expect(find.text('首字后用时 1.0 s'), findsOneWidget);
-    await w.ensureVisible(find.text('收起计价与耗时明细'));
-    await w.tap(find.text('收起计价与耗时明细'));
+    expect(find.text('首字后用时'), findsOneWidget);
+    expect(find.text('1.0 s'), findsOneWidget);
+    await w.ensureVisible(find.text('用量明细'));
+    await w.tap(find.text('用量明细'));
     await w.pumpAndSettle();
     expect(find.text('新增输入'), findsNothing);
-    expect(find.text('170 Tokens'), findsOneWidget);
+    expect(find.text('170 Tokens'), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets('回答栏按示例依次显示用量、金额、用时与速度，各标签独立打开同一明细', (w) async {
+  testWidgets('回答栏按示例在操作栏显示用时，下方依次显示用量、金额与速度，各标签独立打开同一明细', (w) async {
     w.useViewport(Viewports.desktop);
     ledger.rows = [
       RecordRow({
@@ -132,18 +180,23 @@ void main() {
       }),
     ];
     await w.pumpWidget(screen());
-    final labels = ['23.1k tokens', r'$0.3884', '176.6 s', '42.9 tok/s'];
+    final labels = ['23.1k tokens', r'$0.3884', '42.9 tok/s'];
     final points = labels.map((text) => w.getCenter(find.text(text))).toList();
     for (var i = 1; i < points.length; i++) {
       expect(points[i].dx, greaterThan(points[i - 1].dx));
       expect(points[i].dy, closeTo(points.first.dy, 1));
     }
-    for (final label in labels) {
-      final button = find.widgetWithText(TextButton, label);
+    expect(w.getCenter(find.text('176.6 s')).dy, lessThan(points.first.dy));
+    for (final label in ['176.6 s', ...labels]) {
+      final isDuration = label == '176.6 s';
+      final button = find.widgetWithText(
+        isDuration ? InkWell : TextButton,
+        label,
+      );
       expect(button, findsOneWidget);
       expect(
         w.getSize(button).width,
-        closeTo(w.getSize(find.text(label)).width + 16, 1),
+        closeTo(w.getSize(find.text(label)).width + (isDuration ? 0 : 16), 1),
       );
       await w.tap(button);
       await w.pumpAndSettle();
@@ -205,22 +258,22 @@ void main() {
     expect(find.text('50.0 tok/s'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets('桌面窗口内的窄聊天栏按实际宽度分两行', (w) async {
+  testWidgets('桌面窄聊天栏用时随操作栏，速度按剩余空间换行', (w) async {
     ledger.rows = [row('1', output: 170, first: 200, ms: 1200)];
     w.useViewport(Viewports.desktop);
     await w.pumpWidget(Center(child: SizedBox(width: 310, child: screen())));
     expect(
       w.getCenter(find.text('622 tokens')).dy,
-      lessThan(w.getCenter(find.text('1.2 s')).dy),
+      greaterThan(w.getCenter(find.text('1.2 s')).dy),
     );
     expect(
       w.getCenter(find.text('170.0 tok/s')).dy,
-      w.getCenter(find.text('1.2 s')).dy,
+      greaterThan(w.getCenter(find.text('622 tokens')).dy),
     );
     expect(w.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets('触屏端保留标签热区，空间不足时成对换行', (w) async {
+  testWidgets('触屏端保留标签热区，大字号时速度可独立换行', (w) async {
     w.useAccessibility(scale: 1.3);
     ledger.rows = [row('1', output: 170, first: 200, ms: 1200, speed: 170)];
     await w.pumpWidget(screen());
@@ -235,12 +288,12 @@ void main() {
     expect(find.text('1.2 s'), findsOneWidget);
     expect(find.text('170.0 tok/s'), findsOneWidget);
     expect(
-      w.getCenter(find.text('1.2 s')).dy,
       w.getCenter(find.text('170.0 tok/s')).dy,
+      greaterThan(w.getCenter(find.text('622 tokens')).dy),
     );
     expect(
       w.getCenter(find.text('622 tokens')).dy,
-      lessThan(w.getCenter(find.text('1.2 s')).dy),
+      greaterThan(w.getCenter(find.text('1.2 s')).dy),
     );
     expect(w.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));

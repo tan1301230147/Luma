@@ -588,6 +588,19 @@ class Thread {
       ..assistantId = assistantId
       ..lineHeight = lineHeight
       ..tags = List.of(tags);
+    // Legacy answers have no request links. Keep their origin on the copy
+    // so the branch can distinguish context from its own missing charges.
+    for (final turn in child.turns) {
+      for (final version in turn.versions) {
+        if (version.usage.isEmpty) {
+          version.usage.add({'sessionId': id, 'inherited': true});
+        } else {
+          for (final link in version.usage) {
+            link['sessionId'] ??= id;
+          }
+        }
+      }
+    }
     if (!includeAnswer) {
       child.draft = source.question;
       child.draftAttachments = List<ConversationData>.from(

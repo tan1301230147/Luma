@@ -107,7 +107,12 @@ void main() {
           stdout.writeln(
             '$name ${r.state} in=${r.input} cached=${r.cache} fresh=${r.measuredFresh} tools=${r.toolInput} parts=${r.freshParts} cards=$cards',
           );
-          expect((await vault.read('row-${r.id}'))['in'], r.input);
+          expect(
+            (await vault.loadRows()).singleWhere(
+              (entry) => entry['id'] == r.id,
+            )['in'],
+            r.input,
+          );
           expect(r.state, '成功');
         }
         expect(answer.isNotEmpty, true);

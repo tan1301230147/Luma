@@ -154,19 +154,23 @@ class _ConfigPageState extends State<ConfigPage> {
           LumaRow(
             leading: Icon(
               picker ? Icons.file_upload_outlined : Icons.refresh_rounded,
+              size: 20,
             ),
             title: Text(picker ? '导入配置' : '重新加载'),
             onTap: busy ? null : () => load(),
           ),
-          if (picker)
+          if (picker) ...[
+            const LumaRowDivider(leadingWidth: 20),
             LumaRow(
-              leading: const Icon(Icons.file_download_outlined),
+              leading: const Icon(Icons.file_download_outlined, size: 20),
               title: const Text('导出配置'),
               subtitle: Text('仅导出供应商与模型设置', style: context.small),
               onTap: busy ? null : export,
             ),
+          ],
+          const LumaRowDivider(leadingWidth: 20),
           LumaRow(
-            leading: const Icon(Icons.restore_rounded),
+            leading: const Icon(Icons.restore_rounded, size: 20),
             title: const Text('恢复上次配置'),
             subtitle: Text('恢复编辑或载入前的设置，不影响对话', style: context.small),
             onTap: busy ? null : () => load(restore: true),

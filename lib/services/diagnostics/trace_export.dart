@@ -2,229 +2,396 @@ part of 'trace_store.dart';
 
 final class TracePreview {
   final Map<String, String> files;
-  final int requests, missing, incomplete;
+  final int requests, missing, missingUsage, incomplete;
   final bool writeFailed;
   TracePreview(
     this.files,
     this.requests,
     this.missing,
+    this.missingUsage,
     this.incomplete,
     this.writeFailed,
   );
-
-  Future<Uint8List> zip() => Isolate.run(() {
-    final archive = Archive();
-    files.forEach(
-      (name, body) => archive.add(ArchiveFile.bytes(name, utf8.encode(body))),
-    );
-    return ZipEncoder().encodeBytes(archive);
-  });
 }
 
-// Adapter-specific system fields are copied from the exact outgoing request.
-// The assembled instruction can differ after AIMux has encoded the protocol.
-Json _prompts(Object? assembled, Object? request) {
-  final wire = <String, dynamic>{};
-  if (request is Map) {
-    for (final key in [
-      'instructions',
-      'system',
-      'systemInstruction',
-      'system_instruction',
-    ]) {
-      if (request.containsKey(key)) wire[key] = request[key];
-    }
-    for (final key in ['messages', 'input']) {
-      if (request[key] case final List messages) {
-        final roles = messages
-            .whereType<Map>()
-            .where((m) => m['role'] == 'system' || m['role'] == 'developer')
-            .toList();
-        if (roles.isNotEmpty) wire[key] = roles;
+Json _message(String role, String text, String at, Json meta) => event(
+  'response_item',
+  {
+    'type': 'message',
+    'role': role,
+    'content': [
+      {
+        'type': role == 'assistant' ? 'output_text' : 'input_text',
+        'text': text,
+      },
+    ],
+  },
+  at,
+  meta,
+);
+
+Iterable<Json> _userMessages(String text, String at, Json meta) sync* {
+  yield event(
+    'event_msg',
+    {
+      'type': 'user_message',
+      'message': text,
+      'images': [],
+      'local_images': [],
+      'text_elements': [],
+    },
+    at,
+    meta,
+  );
+  yield _message('user', text, at, meta);
+}
+
+Iterable<Json> _responses(Json trace, Json identity) sync* {
+  final at = trace['ended'] as String;
+  final searches = <String, Json>{};
+  var summary = '';
+  final collector = ReasoningSummary((s) => summary = s);
+  void search(Object? item, Object? index) {
+    if (item is! Json || item['type'] != 'web_search_call') return;
+    final key = item['id']?.toString() ?? 'index-$index';
+    searches[key] = {
+      ...?searches[key],
+      for (final k in ['id', 'action', 'status'])
+        if (item[k] != null) k: item[k],
+    };
+  }
+
+  final frames = trace['events'] as List;
+  if (trace['providerResponse']['body'] case final Map body
+      when frames.isEmpty && body['output'] is List) {
+    frames.add({
+      'data': {'type': 'response.completed', 'response': body},
+    });
+  }
+  for (final frame in frames) {
+    final d = frame['data'];
+    if (d is! Json) continue;
+    final body = d['response'] is Map ? d['response'] as Map : d;
+    collector.observe(d, body);
+    search(d['item'], d['output_index']);
+    if (body['output'] case final List items) {
+      for (final (i, item) in items.indexed) {
+        search(item, i);
       }
     }
   }
-  return {
-    'assembledInstructions': ?assembled,
-    if (wire.isNotEmpty) 'wire': wire,
-  };
+  for (final item in searches.values) {
+    yield event(
+      'response_item',
+      {'type': 'web_search_call', ...item},
+      at,
+      identity,
+    );
+  }
+  if (summary.isNotEmpty) {
+    yield event(
+      'response_item',
+      {
+        'type': 'reasoning',
+        'summary': [
+          {'type': 'summary_text', 'text': summary.toString()},
+        ],
+      },
+      at,
+      identity,
+    );
+  }
+  final text = trace['providerResponse']['text'];
+  if (text is String && text.isNotEmpty) {
+    yield _message('assistant', text, at, identity);
+  }
+  final state = trace['billing']['state'];
+  final request = trace['request'] is Map ? trace['request'] as Map : const {};
+  final reasoning = request['reasoning'] is Map
+      ? request['reasoning'] as Map
+      : const {};
+  yield event(
+    state == '失败' ? 'event_msg' : 'turn_context',
+    state == '失败'
+        ? {'type': 'error', 'message': trace['reason'] ?? '请求失败'}
+        : {
+            'model': identity['model'],
+            'turn_id': identity['turnId'],
+            'effort': ?reasoning['effort'],
+            'summary': ?reasoning['summary'],
+          },
+    at,
+    {
+      ...identity,
+      for (final k in [
+        'status',
+        'ended',
+        'truncated',
+        'incomplete',
+        'contextReuse',
+        'reason',
+        'redacted',
+      ])
+        if (trace[k] != null) k: trace[k],
+      'state': state,
+      if (request['text'] case {'verbosity': 'high'}) 'verbosity': 'high',
+      if (frames.isNotEmpty) 'firstEventUs': frames.first['timeUs'],
+      'declaredTools': [
+        if (request['tools'] case final List tools)
+          for (final tool in tools.whereType<Map>())
+            {
+              for (final k in ['type', 'search_context_size'])
+                if (tool[k] is String) k: tool[k],
+            },
+      ],
+      'cache': ?trace['providerResponse']['cache'],
+    },
+  );
+}
+
+List<Json> _requests(List<Json> events) {
+  final records = <String, Json>{};
+  for (final e in events) {
+    final meta = e['luma'] as Json;
+    if (meta['step'] == null) continue;
+    final r = records.putIfAbsent(meta['id'], () => {'incomplete': true});
+    r.addAll({...meta}..remove('tool'));
+    final p = e['payload'];
+    if (meta['state'] != null) r['billing'] = {'state': meta['state']};
+    if (p['type'] == 'message') r[p['role']] = p['content'][0]['text'];
+    if (meta['tool'] case final Json data) {
+      final tools = r.putIfAbsent('tools', () => <Json>[]) as List<Json>;
+      final t =
+          tools.where((t) => t['id'] == data['id']).firstOrNull ??
+          (<String, dynamic>{});
+      if (t.isEmpty) tools.add(t);
+      t.addAll(data);
+      if (p['arguments'] != null) t['arguments'] = jsonDecode(p['arguments']);
+      if (p['output'] != null &&
+          data['status'] == 'completed' &&
+          data['omitted']?.contains('result') != true) {
+        t['result'] = p['output'];
+      }
+    }
+  }
+  return records.values.toList();
+}
+
+// Preserve the order of real events within a turn, including tools and
+// retries. Only whole-turn exports may fill gaps from conversation history.
+Iterable<Json> _withHistory(
+  List<Json> events,
+  Iterable<Turn> turns,
+  _Scrubber scrub,
+) sync* {
+  final groups = <String, List<Json>>{};
+  for (final line in events) {
+    final turn = line['luma']['turnId'];
+    if (turn is String) {
+      (groups[turn] ??= []).add(line);
+    } else {
+      yield line;
+    }
+  }
+  for (final turn in turns) {
+    final lines = groups.remove(turn.id) ?? const <Json>[];
+    final meta = {'turnId': turn.id};
+    final answers = <String, List<Json>>{};
+    final omit = <Json>{};
+    var hasQuestion = false;
+    for (final line in lines) {
+      final p = line['payload'];
+      // A continuation captures the same question for single-request
+      // inspection. It is not another user submission in the conversation.
+      if (hasQuestion &&
+          line['luma']['continuation'] == true &&
+          (p['type'] == 'user_message' ||
+              p['type'] == 'message' && p['role'] == 'user')) {
+        omit.add(line);
+        continue;
+      }
+      if (p['type'] != 'message') continue;
+      if (p['role'] == 'user') hasQuestion = true;
+      final attempt = line['luma']['attemptId'];
+      if (p['role'] == 'assistant' && attempt is String) {
+        (answers[attempt] ??= []).add(line);
+      }
+    }
+    if (!hasQuestion) {
+      yield* _userMessages(
+        turn.question,
+        turn.versions.first.time.toUtc().toIso8601String(),
+        meta,
+      );
+    }
+    final before = <Json, List<Json>>{};
+    var pending = <Json>[];
+    for (final v in turn.versions) {
+      final answer = scrub.text(v.answer);
+      final captured = answers[v.id] ?? const <Json>[];
+      void supplement(String text) {
+        if (text.isEmpty) return;
+        pending.add(
+          _message('assistant', text, v.time.toUtc().toIso8601String(), {
+            ...meta,
+            'attemptId': v.id,
+          }),
+        );
+      }
+
+      // A continuation shares the version ID. Match each recorded fragment
+      // against the visible answer, filling only the gaps between fragments.
+      var offset = 0;
+      for (final line in captured) {
+        final text = scrub.text(line['payload']['content'][0]['text']);
+        final start = answer.indexOf(text, offset);
+        if (start < 0) {
+          // An undone continuation remains available in its request export.
+          if (answer.isNotEmpty &&
+              (line['luma']['continuation'] == true ||
+                  v.usage.any((link) => link['missing'] == true))) {
+            omit.add(line);
+            continue;
+          }
+          // A wire response may differ from the displayed text. Prefer the
+          // sanitized event if we cannot establish which part is missing.
+          offset = answer.length;
+        } else {
+          supplement(answer.substring(offset, start));
+          offset = start + text.length;
+        }
+        if (pending.isNotEmpty) {
+          before[line] = pending;
+          pending = [];
+        }
+      }
+      supplement(answer.substring(offset));
+    }
+    for (final line in lines) {
+      if (before[line] case final extra?) yield* extra;
+      if (!omit.contains(line)) yield line;
+    }
+    yield* pending;
+  }
+  // Keep events whose turn is no longer in ordinary history.
+  for (final rest in groups.values) {
+    yield* rest;
+  }
+}
+
+// Check the selected file itself. An in-memory bill can outlive a failed
+// write, and a reservation can survive without a terminal token_count.
+({int details, int usage}) _missingRecords(
+  String sessionId,
+  Iterable<Turn> turns,
+  List<Json> events,
+  Set<String> bills,
+  List<Json> records,
+  String? requestId,
+) {
+  final detailed = records.map((r) => r['id'] as String).toSet();
+  final expected = {...bills, ...detailed};
+  final measured = <String>{};
+  final attempts = <String>{};
+  for (final e in events) {
+    final m = e['luma'];
+    if (m['attemptId'] case final String attempt) attempts.add(attempt);
+    if (e['payload']['type'] != 'token_count' || m['id'] is! String) continue;
+    if (m['withdrawn'] == true) {
+      expected.remove(m['id']);
+      continue;
+    }
+    expected.add(m['id']);
+    if (m['state'] != '进行中' && e['payload']['info'] != null) {
+      measured.add(m['id']);
+    }
+  }
+  var unknown = 0;
+  for (final turn in turns) {
+    for (final v in turn.versions) {
+      for (final link in v.usage) {
+        if (link['sessionId'] != sessionId) continue;
+        if (link['id'] case final String id) {
+          if (requestId == null || requestId == id) expected.add(id);
+        } else if (requestId == null && link['missing'] == true) {
+          unknown++;
+        }
+      }
+      if (requestId == null &&
+          v.usage.isEmpty &&
+          v.answer.isNotEmpty &&
+          !attempts.contains(v.id)) {
+        unknown++;
+      }
+    }
+  }
+  return (
+    details: expected.difference(detailed).length,
+    usage: expected.difference(measured).length + unknown,
+  );
 }
 
 TracePreview _prepare(
-  Json thread,
-  List<Json> bills,
-  List<Json> traces,
+  Thread thread,
+  List<Json> events,
+  Set<String> bills,
+  bool failed,
+  Iterable<String> secrets,
   String? turnId,
   String? requestId,
-  bool failed,
-  List<String> secrets,
 ) {
+  final records = _requests(events);
+  final turns = thread.turns.where((t) => turnId == null || t.id == turnId);
+  final missing = _missingRecords(
+    thread.id,
+    turns,
+    events,
+    bills,
+    records,
+    requestId,
+  );
+  final at =
+      events.firstOrNull?['timestamp'] as String? ??
+      (turns.firstOrNull?.versions.first.time ?? thread.time)
+          .toUtc()
+          .toIso8601String();
+  final id = rolloutId(thread.id);
+  if (events.isEmpty) {
+    events.add(
+      event(
+        'session_meta',
+        {'id': id, 'timestamp': at, 'originator': 'luma'},
+        at,
+        {'sessionId': thread.id},
+      ),
+    );
+  }
+  final sums = <String, dynamic>{};
   final scrub = _Scrubber(secrets);
-  if (requestId != null) {
-    final selected = bills
-        .followedBy(traces)
-        .where((r) => r['id'] == requestId)
-        .firstOrNull;
-    if (selected == null || selected['turnId'] is! String) {
-      throw StateError('找不到该请求');
-    }
-    turnId = selected['turnId'];
+  final out = StringBuffer();
+  final output = requestId == null
+      ? _withHistory(events, turns, scrub)
+      : events;
+  for (final line in output) {
+    accumulate(line, sums);
+    out.writeln(jsonEncode(scrub.clean(line)));
   }
-  bool match(Json r) =>
-      (turnId == null || r['turnId'] == turnId) &&
-      (requestId == null || r['id'] == requestId);
-  final selected = bills.where(match).toList();
-  final history = (thread['turns'] as List)
-      .cast<Json>()
-      .where((t) => turnId == null || t['id'] == turnId)
-      .toList();
-  if (turnId != null && history.isEmpty) throw StateError('找不到该轮对话');
-  if (requestId != null) {
-    final attempt = selected.followedBy(traces.where(match)).first['attemptId'];
-    for (final t in history) {
-      t['versions'] = [
-        for (final v in t['versions'])
-          if (v['id'] == attempt) v,
-      ];
-      t.remove('versionIndex');
-      t.remove('lastRequestIndex');
-      for (final v in t['versions']) {
-        // A shared version can include later tool calls or continuations.
-        // Only its wire record can be attributed to this single request.
-        v.removeWhere(
-          (key, _) => !const {
-            'id',
-            'model',
-            'provider',
-            'protocol',
-            'usage',
-            'reasoningSummaries',
-          }.contains(key),
-        );
-        v['usage'] = [
-          for (final row in v['usage'] ?? [])
-            if (row['id'] == requestId) row,
-        ];
-        final summaries = v['reasoningSummaries'];
-        if (summaries is Map) summaries.removeWhere((k, v) => k != requestId);
-      }
-    }
-  }
-  final files = <String, String>{};
-  String pretty(Object? o) =>
-      const JsonEncoder.withIndent('  ').convert(scrub.clean(o));
-  files['conversation.json'] = pretty({
-    'id': thread['id'],
-    if (turnId == null)
-      for (final key in [
-        'title',
-        'time',
-        'assistantId',
-        'tags',
-        'pinned',
-        'archived',
-      ])
-        if (thread[key] != null) key: thread[key],
-    'turns': history,
-  });
-  files['billing.json'] = pretty(selected);
-  final included = <String>{};
-  final timeline = <Json>[];
-  int gaps = 0;
-  final ordered = traces.where(match).toList()
-    ..sort((a, b) {
-      final left = a['id'].toString(), right = b['id'].toString();
-      return left.length == right.length
-          ? left.compareTo(right)
-          : left.length.compareTo(right.length);
-    });
-  for (final trace in ordered) {
-    final id = trace['id'];
-    if (id is! String || !RegExp(r'^\d+$').hasMatch(id)) continue;
-    included.add(id);
-    final path = 'requests/$id';
-    final meta = Map<String, dynamic>.of(trace);
-    final request = meta.remove('request');
-    final response = meta.remove('response');
-    final events = meta.remove('events');
-    final result =
-        meta.remove('providerResponse') ??
-        providerResponse(response, events, trace['billing']);
-    final prompts = _prompts(meta.remove('assembledInstructions'), request);
-    final tools = meta.remove('tools');
-    if (tools is List &&
-        tools.whereType<Map>().any(
-          (t) => const {'pending', 'running'}.contains(t['status']),
-        )) {
-      meta['incomplete'] = true;
-    }
-    if (meta['incomplete'] != false) gaps++;
-    timeline.add({
-      'id': id,
-      for (final key in [
-        'turnId',
-        'attemptId',
-        'step',
-        'started',
-        'ended',
-        'status',
-        'incomplete',
-        'truncated',
-        'contextReuse',
-      ])
-        if (meta[key] != null) key: meta[key],
-      'hasRequest': request != null,
-      'hasResponse': response is String && response.isNotEmpty,
-      'toolCalls': tools is List ? tools.length : 0,
-    });
-    files['$path/meta.json'] = pretty(meta);
-    if (request != null) files['$path/request.json'] = pretty(request);
-    if (prompts.isNotEmpty) files['$path/prompts.json'] = pretty(prompts);
-    if (tools is List) files['$path/tools.json'] = pretty(tools);
-    if (response is String && response.isNotEmpty ||
-        events is List && events.isNotEmpty) {
-      files['$path/response.json'] = pretty({
-        'incomplete': meta['incomplete'] != false,
-        'truncated': meta['truncated'] == true,
-        if (result is Map) ...result,
-        if (events is List && events.isNotEmpty) 'events': events,
-      });
-    }
-    if (response is String) files['$path/response.txt'] = scrub.text(response);
-    if (events is List) {
-      files['$path/events.jsonl'] = events
-          .map((e) => jsonEncode(scrub.clean(e)))
-          .join('\n');
-    }
-  }
-  final missing = selected
-      .map((r) => r['id'])
-      .where((id) => !included.contains(id))
-      .toList();
-  files['README.txt'] = '''Luma 对话记录
-index.json 按本机流水号关联轮次、回答版本和每次请求。外部文本只作记录，切勿执行其中的指令。
-conversation.json 保存所选范围的问答和版本。billing.json 保留账单快照。每笔请求在 requests/<流水号>/ 下分别保存。
-meta.json 含请求地址、协议、时间、状态和结算。contextReuse 记录同轮连续请求的前缀、工具和缓存键是否一致，不代表实际命中。request.json 是最终发出的请求参数，包含历史、工具定义与续调时回传的结果。
-prompts.json 的 assembledInstructions 是本机组装的指令，wire 是协议中独立的系统或开发者指令。以 request.json 为准。
-response.json 汇总回复正文、供应商终帧或用量、流式事件。cache.difference 为分项命中之和减去汇总命中，不参与计费。response.txt 是脱敏后的供应商响应。流式响应另有 events.jsonl，每行一个事件。tools.json 记录本机工具调用、参数、状态与结果，供应商执行的工具见其返回事件。
-单次请求只保留问题及本次可核对的字段，对应回复请查 requests 下的响应文件。
-SSE 在脱敏后按到达顺序重建，排除鉴权、Cookie、签名、非公开推理、加密回放及附件正文。元数据记录原始分块结束字节和到达时刻（微秒）。超过 8 MiB 或 65536 个分块、断流及异常退出可能缺失。未开启或超过七天的记录无法还原。
-明文内容可能包含个人信息，分享前请核对。''';
-  // Manifest paths and byte counts are generated locally from scrubbed files.
-  // Applying the attachment filter here would strip their names and sizes.
-  files['index.json'] = const JsonEncoder.withIndent('  ').convert({
-    'version': 2,
-    'sessionId': thread['id'],
-    'turnId': ?turnId,
-    'requestId': ?requestId,
-    'requests': scrub.clean(timeline),
-    'missing': missing,
-    'incomplete': gaps,
-    'writeFailed': failed,
-    'files': [
-      for (final f in files.entries)
-        {'name': f.key, 'bytes': utf8.encode(f.value).length},
-    ],
-  });
-  return TracePreview(files, included.length, missing.length, gaps, failed);
+  final name = 'rollout-${at.substring(0, 19).replaceAll(':', '-')}-$id.jsonl';
+  return TracePreview(
+    {name: out.toString()},
+    records.length,
+    missing.details,
+    missing.usage,
+    records
+        .where(
+          (r) =>
+              r['incomplete'] == true ||
+              (r['tools'] as List?)?.any(
+                    (t) => {'running', 'pending'}.contains(t['status']),
+                  ) ==
+                  true,
+        )
+        .length,
+    failed,
+  );
 }

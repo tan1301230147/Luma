@@ -8,7 +8,7 @@ import '../../style.dart';
 class AboutLuma extends StatelessWidget {
   const AboutLuma({super.key});
 
-  static const version = '0.4.0';
+  static const version = '0.5.0';
 
   @override
   Widget build(BuildContext context) => ReadingPage('关于 Luma', [
@@ -32,13 +32,16 @@ class AboutLuma extends StatelessWidget {
     ),
     const SizedBox(height: 20),
     Group([
-      for (final link in ProjectLink.values)
+      for (final link in ProjectLink.values) ...[
+        if (link != ProjectLink.values.first)
+          const LumaRowDivider(leadingWidth: 20),
         LumaRow(
-          leading: Icon(link.icon),
+          leading: Icon(link.icon, size: 20),
           title: Text(link.label),
           trailing: const Icon(Icons.open_in_new_rounded, size: 18),
           onTap: () => openProject(context, link),
         ),
+      ],
     ]),
     const SizedBox(height: 20),
     for (final item in [

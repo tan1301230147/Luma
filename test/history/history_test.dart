@@ -246,7 +246,7 @@ void main() {
     });
   }
 
-  test('对话归档包含所有问答和工具记录，不输出附件源路径、正文及草稿', () async {
+  test('整段 Rollout 导出保留历史版本，排除未记录的工具详情、附件和草稿', () async {
     final thread = Thread('https://private.invalid')
       ..draft = 'private draft'
       ..turns.add(
@@ -272,11 +272,14 @@ void main() {
     final root = await Directory.systemTemp.createTemp('history-export-');
     addTearDown(() => root.delete(recursive: true));
     final pack = await TraceStore(FileVault(root)).preview(thread, []);
-    final text = pack.files['conversation.json']!;
+    final text = pack.files.values.single;
+    expect(text, contains('说明内容'));
     expect(text, contains('当前答案'));
     expect(text, contains('private version'));
-    expect(text, contains('private tool call'));
-    expect(text, contains('说明.pdf'));
+    expect(text, isNot(contains('private tool call')));
+    expect(text, isNot(contains('private note')));
+    expect(text, isNot(contains('private error')));
+    expect(text, isNot(contains('private id')));
     expect(text, isNot(contains('private/')));
     expect(text, isNot(contains('private draft')));
     expect(text, isNot(contains('private bytes')));

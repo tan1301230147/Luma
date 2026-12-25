@@ -72,11 +72,20 @@ class AssistantTile extends StatelessWidget {
       selected: selected,
 
       leading: Icon(
-        selected ? Icons.check_circle_rounded : Icons.face_rounded,
+        selected
+            ? Icons.check_circle_outline_rounded
+            : Icons.person_outline_rounded,
+        size: 20,
+        color: selected ? context.accent : context.secondary,
         semanticLabel: selected ? (trailing == null ? '当前助手' : '默认助手') : null,
       ),
       title: Text(profile.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        summary,
+        style: context.small,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
       trailing: trailing,
       onTap: onTap,
     );

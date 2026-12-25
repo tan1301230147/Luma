@@ -190,7 +190,7 @@ class _SummaryPanel extends StatelessWidget {
             ? row.costNote
             : row.billed
             ? '供应商实报'
-            : '估算 · ${row.data['rateSource'] ?? '原单价'}';
+            : '估算 · ${row.rateSource}';
         return LumaRow(
           contentPadding: EdgeInsets.zero,
           title: Text('${row.model} · ${row.state}', style: context.strong),

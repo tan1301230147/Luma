@@ -34,14 +34,10 @@ extension _Drawer on _ChatPageState {
     final c = chat;
     await c.ledger.load();
     if (!mounted) return;
-    final saved = c.ledger.fillMissing(c.book);
-    unawaited(
-      Navigator.push(
-        context,
-        prism.CardPageRoute(builder: (_) => Stats(c.ledger)),
-      ),
+    await Navigator.push(
+      context,
+      prism.CardPageRoute(builder: (_) => Stats(c.ledger)),
     );
-    if (await saved > 0 && mounted) toast(context, '部分补估费用未能保存');
   }
 
   Widget menu({bool permanent = false}) {

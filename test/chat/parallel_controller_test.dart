@@ -347,7 +347,8 @@ void main() {
       expect(a.api.stopped, isTrue);
       expect((await c.store.load()).single.draft, '保留');
       expect(await vault.conversationIds(), [retained.id]);
-      expect(c.ledger.forSession(removed.id).single.state, '已停止');
+      expect(c.ledger.forSession(removed.id), isEmpty);
+      expect(await vault.loadRows(), isEmpty);
     },
   );
 

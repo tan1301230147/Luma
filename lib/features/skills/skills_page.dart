@@ -31,7 +31,7 @@ class SkillsPage extends StatelessWidget {
     builder: (context, _) {
       final items = store.items;
       final active = items.where((s) => s.enabled).length;
-      return ReadingPage('技能', [
+      return ReadingPage('Skills', [
         if (!store.loaded)
           Group([
             LumaRow(
@@ -50,28 +50,12 @@ class SkillsPage extends StatelessWidget {
         else ...[
           if (items.isEmpty) ...[
             const SizedBox(height: 24),
-            Center(
-              child: CircleAvatar(
-                radius: 32,
-                backgroundColor: context.mist,
-                child: Icon(
-                  Icons.extension_rounded,
-                  color: context.accent,
-                  size: 32,
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
+            Icon(Icons.extension_outlined, color: context.secondary, size: 32),
+            const SizedBox(height: 12),
             Text(
-              '为助手添加技能',
+              '导入前可预览 SKILL.md、参考资料和 Python 脚本。',
               textAlign: TextAlign.center,
-              style: context.strong.copyWith(fontSize: 20),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '用 SKILL.md 描述常用任务的步骤。\n导入前可预览指令、参考资料和 Python 脚本。',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: context.secondary, height: 1.6),
+              style: context.small.copyWith(height: 1.6),
             ),
             const SizedBox(height: 24),
           ],
@@ -84,23 +68,20 @@ class SkillsPage extends StatelessWidget {
             _heading(context, '已启用 $active / ${items.length}'),
             Group([
               for (final s in items) ...[
-                if (s != items.first) const Divider(height: 1, indent: 16),
+                if (s != items.first) const LumaRowDivider(),
                 LumaRow(
                   title: Text(
                     s.name,
-                    style: context.strong,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: Text(
-                    '${s.enabled
+                    s.enabled
                         ? s.automatic
                               ? '自动匹配'
                               : '手动调用'
-                        : '已停用'} · ${s.description}',
+                        : '已停用',
                     style: context.small,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                   ),
                   trailing: Semantics(
                     label: '启用 ${s.name}',
@@ -122,7 +103,7 @@ class SkillsPage extends StatelessWidget {
             ]),
             const SizedBox(height: 16),
             Text(
-              '在助手设置中选择可用技能。对话时输入 @技能名 可手动调用。开启自动匹配后，也可根据提问选择技能。',
+              '在助手设置中授权后，可输入 @技能名 调用或开启自动匹配。',
               style: context.small.copyWith(height: 1.5),
             ),
           ],

@@ -244,6 +244,17 @@ class _ModelEditorState extends State<ModelEditor>
     ],
   ];
 
+  Widget fixedOption(String label, String value) => Column(
+    children: [
+      Divider(height: 1, color: context.line),
+      LumaRow(
+        contentPadding: EdgeInsets.zero,
+        title: Text(label),
+        trailing: Text(value, style: context.small.copyWith(fontSize: 14)),
+      ),
+    ],
+  );
+
   Widget basics(Gateway model) {
     final budget = proposed.budget(profile);
     final error = budget.error;
@@ -326,6 +337,11 @@ class _ModelEditorState extends State<ModelEditor>
           ),
           Text('1K = $tokensPerK Tokens，输出长度必须小于上下文长度。', style: context.small),
           if (profile.supported.isNotEmpty) ...reasoning(),
+          if (profile.supportsVerbosity || profile.supportsSummary)
+            const SizedBox(height: 16),
+          if (profile.supportsVerbosity) fixedOption('输出详细程度', '高'),
+          if (profile.supportsSummary && initial != 'none')
+            fixedOption('推理摘要', '详细'),
         ],
       ),
     );

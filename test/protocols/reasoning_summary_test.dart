@@ -201,7 +201,8 @@ void main() {
         expect(published, ['核', '核对']);
         expect(body.join(), '测试回复');
       }
-      expect(requests.single['reasoning']['summary'], 'auto');
+      expect(requests.single['reasoning']['summary'], 'detailed');
+      expect(requests.single['text']['verbosity'], 'high');
     }, skip: Platform.environment['LUMA_TEST_AIMUX'] != '1');
   }
 }

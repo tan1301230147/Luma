@@ -39,12 +39,12 @@ enum CostPart {
   }
 
   // Aggregate only identical rates. The amounts themselves come from the
-  // original request snapshots, including fallback and explicit zero rates.
+  // current price calculations, including fallback and explicit zero rates.
   Iterable<String> formulas(List<RecordRow> rows) sync* {
     if (this == allInput || this == total) return;
     final groups = <(num, bool), (int, double)>{};
     for (final row in rows) {
-      final rates = row.data['rates'] as List?;
+      final rates = row.rates;
       if (rates == null) continue;
       final value = amount(row);
       final measured = tokens(row);
@@ -60,7 +60,7 @@ enum CostPart {
         write when rates.length == 4 => 3,
         _ => 0,
       };
-      final key = (rates[index] as num, measured == null);
+      final key = (rates[index], measured == null);
       final (previous, cost) = groups[key] ?? (0, 0.0);
       groups[key] = (previous + count, cost + value);
     }

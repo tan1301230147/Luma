@@ -149,6 +149,17 @@ void main() {
     final vault = Memory();
     await w.editGateway(vault, const Gateway(url: 'https://first.invalid/v1'));
     await w.tapAndSettle(find.byTooltip('编辑模型 $defaultModel'));
+    for (final (label, value) in [('输出详细程度', '高'), ('推理摘要', '详细')]) {
+      final row = find.widgetWithText(LumaRow, label);
+      await w.ensureVisible(row);
+      await w.pumpAndSettle();
+      expect(w.widget<LumaRow>(row).onTap, isNull);
+      final trailing = find.descendant(of: row, matching: find.text(value));
+      expect(
+        w.getCenter(trailing).dx,
+        greaterThan(w.getCenter(find.text(label)).dx),
+      );
+    }
     await w.tapAndSettle(find.text('1M'));
     await w.tapAndSettle(find.text('128K'));
     await w.tapAndSettle(find.text('保存'));

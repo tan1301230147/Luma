@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/agent.dart';
 import 'package:luma_agent/data.dart';
@@ -104,16 +103,75 @@ void main() {
     callMcp: call,
   );
 
+  List<Json> rollout(TracePreview preview) {
+    final file = preview.files.entries.single;
+    expect(
+      file.key,
+      matches(
+        RegExp(
+          r'^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-[a-f0-9-]{36}\.jsonl$',
+        ),
+      ),
+    );
+    expect(file.value, isNot(contains('private-')));
+    expect(file.value, isNot(contains(_gateway.key)));
+    expect(file.value, isNot(contains('[DONE]')));
+    final lines = const LineSplitter()
+        .convert(file.value)
+        .map((line) => jsonDecode(line) as Json)
+        .toList();
+    expect(lines.first['type'], 'session_meta');
+    for (final line in lines) {
+      expect(line['payload'], isA<Json>());
+      expect(DateTime.parse(line['timestamp']).isUtc, isTrue);
+      expect(line['luma'], isNot(contains('request')));
+      expect(line['luma'], isNot(contains('events')));
+    }
+    return lines;
+  }
+
   Future<List<Json>> exported(String requestId) async {
     final pack = await store.preview(thread, [], requestId: requestId);
-    final zip = ZipDecoder().decodeBytes(await pack.zip());
-    final file = zip.findFile('requests/$requestId/tools.json');
-    expect(file, isNotNull);
-    return (jsonDecode(utf8.decode(file!.content)) as List).cast<Json>();
+    final lines = rollout(pack);
+    final tools = <String, Json>{};
+    final outputs = <String>{};
+    for (final line in lines) {
+      final meta = line['luma'];
+      if (meta['id'] != null) expect(meta['id'], requestId);
+      final payload = line['payload'];
+      if (payload['type'] != 'function_call' &&
+          payload['type'] != 'function_call_output') {
+        continue;
+      }
+      expect(line['type'], 'response_item');
+      expect(meta['id'], requestId);
+      final tool = meta['tool'] as Json;
+      expect(tool, isNot(contains('arguments')));
+      expect(tool, isNot(contains('result')));
+      final id = payload['call_id'] as String;
+      expect(tool['id'], id);
+      if (payload['type'] == 'function_call') {
+        expect(tools, isNot(contains(id)));
+        expect(payload['name'], tool['name']);
+        tools[id] = {...tool, 'arguments': jsonDecode(payload['arguments'])};
+      } else {
+        expect(outputs.add(id), isTrue);
+        final call = tools[id]!;
+        expect(tool['name'], call['name']);
+        expect(payload['output'], isA<String>());
+        call.addAll(tool);
+        if (tool['status'] == 'completed' &&
+            !(tool['omitted'] ?? []).contains('result')) {
+          call['result'] = payload['output'];
+        }
+      }
+    }
+    expect(outputs, unorderedEquals(tools.keys));
+    return tools.values.toList();
   }
 
   test(
-    'AIMux Responses ZIP links the tool to the actual continuation',
+    'AIMux Responses rollout links the tool to the actual continuation',
     () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
@@ -157,28 +215,48 @@ void main() {
       expect(requests, hasLength(2));
       expect(requests.last['input'].last['output'], output);
       final pack = await store.preview(thread, []);
-      final zip = ZipDecoder().decodeBytes(await pack.zip());
-      Json read(String path) =>
-          jsonDecode(utf8.decode(zip.findFile(path)!.content));
-      final records = read('index.json')['requests'] as List;
+      final lines = rollout(pack);
+      final records = await store.read(thread.id);
+      expect(pack.requests, 2);
       expect(records.map((r) => r['step']), [0, 1]);
-      expect(records.map((r) => r['toolCalls']), [1, 0]);
+      expect(records.first['tools'], hasLength(1));
+      expect(records.last['tools'] ?? [], isEmpty);
       final first = records.first['id'], next = records.last['id'];
-      final calls = zip.findFile('requests/$first/tools.json')!;
-      final tool = jsonDecode(utf8.decode(calls.content)).single;
+      final calls = lines.where((l) => l['payload']['type'] == 'function_call');
+      final outputs = lines.where(
+        (l) => l['payload']['type'] == 'function_call_output',
+      );
+      expect(calls.single['luma']['id'], first);
+      expect(outputs.single['luma']['id'], first);
+      expect(
+        lines.where((l) => l['payload']['type'] == 'task_started'),
+        hasLength(1),
+      );
+      expect(lines.last['payload']['type'], 'task_complete');
+      final nextStart = lines.firstWhere(
+        (l) => l['luma']['id'] == next && l['type'] == 'turn_context',
+      );
+      expect(
+        lines.indexOf(calls.single),
+        lessThan(lines.indexOf(outputs.single)),
+      );
+      expect(lines.indexOf(outputs.single), lessThan(lines.indexOf(nextStart)));
+      final tool = (await exported(first)).single;
+      expect(tool, records.first['tools'].single);
       expect(tool['requestId'], first);
       expect(tool['id'], 'call_one');
       expect(tool['name'], _name);
       expect(tool['arguments'], {'query': '北京'});
       expect(tool['status'], 'completed');
       expect(jsonDecode(tool['result']), {'weather': '晴'});
-      final continuation = read('requests/$next/request.json')['input'].last;
+      final continuation = requests.last['input'].last;
       expect(continuation['type'], 'function_call_output');
       expect(continuation['call_id'], tool['id']);
-      expect(continuation['output'], tool['result']);
-      final files = zip.map((entry) => utf8.decode(entry.content)).join();
-      expect(files, isNot(contains('private-')));
-      expect(files, isNot(contains(gateway.key)));
+      expect(
+        jsonDecode(continuation['output'])['weather'],
+        jsonDecode(tool['result'])['weather'],
+      );
+      expect(await exported(next), isEmpty);
       expect(
         jsonEncode(await store.read(thread.id)),
         isNot(contains('private-')),
@@ -261,8 +339,8 @@ void main() {
     final trace = (await store.read(thread.id)).single;
     expect(trace['id'], api.ids.single);
     expect(trace['billing']['state'], '成功');
-    expect(trace['request']['model'], 'demo');
-    expect(trace['events'].single['data'], '[DONE]');
+    expect(trace, isNot(contains('request')));
+    expect(trace, isNot(contains('events')));
     expect(trace['tools'], hasLength(3));
     final tools = (trace['tools'] as List).cast<Json>();
     expect(tools.map((t) => t['id']), ['a', 'b', 'c']);
@@ -280,22 +358,26 @@ void main() {
     expect(DateTime.parse(tools[1]['ended']).isUtc, isTrue);
     expect(jsonEncode(trace), isNot(contains('private-')));
     expect(jsonEncode(trace), isNot(contains(_gateway.key)));
+    expect(await exported(api.ids.single), tools);
   });
 
-  test('A failed tool reports only the safe error, including in ZIP', () async {
-    api.calls.add(ToolCall('a', _name, {}));
-    await expectLater(
-      run((_, _) async => throw StateError('private-transport-error')),
-      throwsA(isA<Problem>()),
-    );
-    final trace = (await store.read(thread.id)).single;
-    final tool = trace['tools'].single;
-    expect(tool['status'], 'failed');
-    expect(tool['error'], contains('MCP 工具调用失败'));
-    expect(tool['code'], 'mcp');
-    expect(jsonEncode(trace), isNot(contains('private-')));
-    expect(await exported(api.ids.single), [tool]);
-  });
+  test(
+    'A failed tool reports only the safe error, including in JSONL',
+    () async {
+      api.calls.add(ToolCall('a', _name, {}));
+      await expectLater(
+        run((_, _) async => throw StateError('private-transport-error')),
+        throwsA(isA<Problem>()),
+      );
+      final trace = (await store.read(thread.id)).single;
+      final tool = trace['tools'].single;
+      expect(tool['status'], 'failed');
+      expect(tool['error'], contains('MCP 工具调用失败'));
+      expect(tool['code'], 'mcp');
+      expect(jsonEncode(trace), isNot(contains('private-')));
+      expect(await exported(api.ids.single), [tool]);
+    },
+  );
 
   test(
     'Stop during approval saves cancellation and ignores late output',
@@ -382,11 +464,25 @@ void main() {
       expect(tool['status'], 'completed');
       expect(tool['omitted'], ['result']);
       expect(tool.containsKey('result'), isFalse);
+      final preview = await store.preview(thread, [], requestId: api.ids.first);
+      expect(preview.incomplete, 1);
+      expect(preview.files.values.single, isNot(contains('中' * 64)));
       expect(await exported(api.ids.first), [tool]);
     },
   );
 
-  for (final action in ['clear', 'expire', 'remove']) {
+  test('A completed tool survives a year and a fresh store', () async {
+    api.calls.add(ToolCall('a', _name, {}));
+    await run((_, _) async => '长期保留');
+    await store.flush();
+    now = now.add(const Duration(days: 365));
+    store = TraceStore(FileVault(dir), now: () => now);
+    final traces = await store.read(thread.id);
+    expect(traces, hasLength(2));
+    expect((await exported(api.ids.first)).single['result'], '长期保留');
+  });
+
+  for (final action in ['clear', 'remove']) {
     test('A late tool cannot recreate a trace after $action', () async {
       api.calls.add(ToolCall('a', _name, {}));
       await run((_, _) async {
@@ -394,12 +490,12 @@ void main() {
         switch (action) {
           case 'clear':
             await store.clear(thread.id);
-          case 'expire':
-            now = now.add(TraceStore.retention);
-            await store.prune();
           case 'remove':
-            final dirTraces = Directory('${dir.path}/diagnostics');
-            final onlyTrace = await dirTraces.list().single;
+            final dirTraces = Directory('${dir.path}/sessions');
+            final onlyTrace = await dirTraces
+                .list(recursive: true, followLinks: false)
+                .where((f) => f is File && f.path.endsWith('.jsonl'))
+                .single;
             await onlyTrace.delete();
         }
         return '执行完成';

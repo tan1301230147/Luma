@@ -27,7 +27,7 @@ class TestVault extends Memory {
 void main() {
   setUpMobileViewport();
   test(
-    'Backfill estimates once and preserve original cost and missing usage',
+    'Current prices update estimates without storing them or changing reported costs',
     () async {
       final vault = TestVault();
       final ledger = Ledger(vault);
@@ -49,31 +49,28 @@ void main() {
       final row = RecordRow({...sample});
       final billed = RecordRow({...sample, 'billed': true, 'cost': .25});
       final missing = RecordRow({...sample, 'out': null, 'state': '失败'});
-      final saved = RecordRow({
+      final manual = RecordRow({
         ...sample,
         'cache': 0,
-        'rates': [1, 2, 3, 4],
-      });
-      ledger.rows = [row, billed, missing, saved];
-      await ledger.fillMissing(Book.read(null));
+      }, pricing: const UsagePricing(manual: [1, 2, 3, 4]));
+      ledger.rows = [row, billed, missing, manual];
       expect(row.cost, closeTo(.007032, 1e-10));
-      expect(row.data['rateSource'], contains('历史补估'));
+      expect(row.rateSource, prices.origin);
       expect(row.cache, isNull);
       expect(billed.cost, .25);
       expect(missing.cost, isNull);
-      expect(saved.cost, closeTo(.000408, 1e-10));
+      expect(manual.cost, closeTo(.000408, 1e-10));
       prices.values = {
         defaultModel: [80, 400, 4, 100],
       };
-      await ledger.fillMissing(Book.read(null));
-      expect(vault.writes.length, 2);
-      ledger.rows.add(RecordRow({...sample}));
-      final pending = ledger.fillMissing(Book.read(null));
-      expect(ledger.rows.last.cost, closeTo(.07032, 1e-10));
-      await ledger.clear();
-      expect(await pending, 0);
+      expect(row.cost, closeTo(.07032, 1e-10));
+      expect(manual.cost, closeTo(.000408, 1e-10));
+      expect(billed.cost, .25);
+      expect(missing.cost, isNull);
+      expect(row.data, sample);
       expect(vault.writes, isEmpty);
-      expect(row.cost, closeTo(.007032, 1e-10));
+      await ledger.clear();
+      expect(ledger.rows, isEmpty);
     },
   );
 

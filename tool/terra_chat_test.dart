@@ -105,15 +105,18 @@ void main() {
       if (records.isEmpty) fail('未保存诊断，请核对当前会话设置。');
       final trace = records.single;
       expect(trace['incomplete'], false);
-      expect(trace['request']['model'] == model, true);
+      expect(trace['model'] == model, true);
       if (thread.turns.single.status == AnswerStatus.success) {
         expect(
-          trace['billing']['returned'] == model,
+          (await vault.loadRows()).singleWhere(
+                (r) => r['id'] == trace['id'],
+              )['returned'] ==
+              model,
           true,
           reason: '供应商未返回指定的 Terra 模型',
         );
       }
-      final specs = (trace['request']['tools'] as List?) ?? [];
+      final specs = (trace['declaredTools'] as List?) ?? [];
       if (web) {
         expect(specs.single['type'], 'web_search');
         expect(specs.single['search_context_size'], 'low');

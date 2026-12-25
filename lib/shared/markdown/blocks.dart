@@ -10,6 +10,7 @@ class _Block extends StatefulWidget {
   final bool windowed;
   final double lineHeight;
   final bool fullscreen, animate;
+  final Duration? addedAt;
   final ValueChanged<String>? onQuote;
   const _Block(
     this.node, {
@@ -19,6 +20,7 @@ class _Block extends StatefulWidget {
     required this.lineHeight,
     this.fullscreen = false,
     this.animate = false,
+    this.addedAt,
     this.onQuote,
   });
 
@@ -30,6 +32,16 @@ class _BlockState extends State<_Block> {
   bool _wrap = false;
   bool _source = false;
   String? _diagramError;
+  // Only complete, unhighlighted groups survive a streaming append. The
+  // final group can still grow, even when it ends on a newline.
+  final _sourceGroups = <_WindowGroup>[];
+  int _sourceOffset = 0;
+  double? _sourceHeight;
+
+  void _resetGroups() {
+    _sourceGroups.clear();
+    _sourceOffset = 0;
+  }
 
   @override
   void didUpdateWidget(_Block old) {
@@ -37,6 +49,14 @@ class _BlockState extends State<_Block> {
     if (old.node != widget.node) {
       _source = false;
       _diagramError = null;
+      if (_sourceGroups.isNotEmpty &&
+          (widget.node.kind != 'block' ||
+              (widget.node.value[3] as List).isNotEmpty ||
+              !(widget.node.value[2] as String).startsWith(
+                old.node.value[2] as String,
+              ))) {
+        _resetGroups();
+      }
     }
   }
 
@@ -149,6 +169,7 @@ class _BlockState extends State<_Block> {
         ? _code(node.value as List, animate: widget.animate && !preview)
         : MarkdownView(
             root: node,
+            streaming: widget.streaming,
             animate: widget.animate,
             lineHeight: widget.lineHeight,
             onQuote: widget.onQuote,
@@ -274,14 +295,18 @@ class _BlockState extends State<_Block> {
       ],
     );
     return animate && !MediaQuery.disableAnimationsOf(context)
-        ? StreamText(span, style: style)
+        ? StreamText(span, style: style, addedAt: widget.addedAt)
         : Text.rich(span, style: style);
   }
 
   Widget _longCode(String source, List tokens, TextStyle style) {
     final lineHeight = MediaQuery.textScalerOf(context).scale(14) * 1.5;
-    final groups = <Widget>[];
-    var start = 0, token = 0, tokenStart = 0;
+    if (_sourceHeight != lineHeight) {
+      _resetGroups();
+      _sourceHeight = lineHeight;
+    }
+    final groups = <Widget>[..._sourceGroups];
+    var start = _sourceOffset, token = 0, tokenStart = 0;
     while (start < source.length) {
       final from = start;
       var count = 0;
@@ -292,6 +317,18 @@ class _BlockState extends State<_Block> {
       // Retain the newline in the selectable span. Remove only the extra
       // trailing line of layout between consecutive groups.
       final end = start;
+      if (tokens.isEmpty && end < source.length) {
+        final group = _plainCodeGroup(
+          source.substring(from, end),
+          style,
+          count,
+          lineHeight,
+        );
+        _sourceGroups.add(group);
+        _sourceOffset = end;
+        groups.add(group);
+        continue;
+      }
       final firstToken = token, firstOffset = tokenStart;
       while (token < tokens.length && tokenStart < start) {
         final next = tokenStart + (tokens[token][1] as String).length;
@@ -332,6 +369,19 @@ class _BlockState extends State<_Block> {
       children: groups,
     );
   }
+
+  _WindowGroup _plainCodeGroup(
+    String text,
+    TextStyle style,
+    int lines,
+    double height,
+  ) => _WindowGroup(
+    estimate: lines * height,
+    builder: (_) => _TrimLastLine(
+      height: height,
+      child: _sourceText(text, const [], style, false),
+    ),
+  );
 }
 
 class _TrimLastLine extends SingleChildRenderObjectWidget {
@@ -368,6 +418,7 @@ extension on _SectionState {
       streaming: widget.streaming,
       windowed: widget.windowCards,
       animate: widget.animate,
+      addedAt: widget.addedAt,
       lineHeight: widget.lineHeight,
       onQuote: widget.onQuote,
     );
@@ -409,30 +460,29 @@ extension on _SectionState {
         widths[i] = FixedColumnWidth((length * size + 28).clamp(88.0, 240.0));
       }
     }
-    Widget slice(Iterable<Node> group) => Table(
+    final cells = [
+      for (final row in rows)
+        [
+          for (final cell in row.children)
+            _nested(cell, headerCell: row.kind == 'head'),
+        ],
+    ];
+    Widget slice(int start, int end) => Table(
       columnWidths: widths,
       defaultColumnWidth: const IntrinsicColumnWidth(),
       border: TableBorder.all(color: context.line),
       children: [
-        for (final row in group)
+        for (var i = start; i < end; i++)
           TableRow(
             decoration: BoxDecoration(
-              color: row.kind == 'head' ? context.mist : context.card,
+              color: rows[i].kind == 'head' ? context.mist : context.card,
             ),
             children: [
-              for (final cell in row.children)
+              for (final cell in cells[i])
                 Container(
                   constraints: const BoxConstraints(maxWidth: 240),
                   padding: const EdgeInsets.all(12),
-                  child: _text(
-                    _inline(cell) as TextSpan,
-                    style: TextStyle(
-                      height: widget.lineHeight,
-                      fontWeight: row.kind == 'head'
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                    ),
-                  ),
+                  child: cell,
                 ),
             ],
           ),
@@ -442,7 +492,7 @@ extension on _SectionState {
       final end = math.min(rows.length, start + 12);
       return _WindowGroup(
         estimate: (end - start) * (24 + size * widget.lineHeight),
-        builder: (_) => slice(rows.getRange(start, end)),
+        builder: (_) => slice(start, end),
       );
     }
 
@@ -454,7 +504,7 @@ extension on _SectionState {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [for (var i = 0; i < rows.length; i += 12) window(i)],
             )
-          : slice(rows),
+          : slice(0, rows.length),
     );
   }
 }

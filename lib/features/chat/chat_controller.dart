@@ -72,7 +72,13 @@ class ChatController extends Notifier<ChatState> {
   late final AssistantStore assistants;
   late final SkillStore skills;
   final all = <Thread>[];
-  Book book = Book.read(null);
+  Book _book = Book.read(null);
+  Book get book => _book;
+  set book(Book value) {
+    _book = value;
+    ledger.setBook(value);
+  }
+
   Thread? current;
   String? effort;
   bool? search;
@@ -231,11 +237,6 @@ class ChatController extends Notifier<ChatState> {
       await Prices.instance.load(vault.read);
       if (!alive) return;
       unawaited(ledger.load());
-      unawaited(
-        TraceStore.from(vault)?.prune().catchError((Object _) {
-          if (alive) refresh('本机调试记录清理失败，请检查设备存储');
-        }),
-      );
       try {
         if (!_configDamaged) {
           book = await assistants.loadWithBook(book);
@@ -634,7 +635,9 @@ class ChatController extends Notifier<ChatState> {
     }
     for (final thread in removed) {
       try {
-        await TraceStore.from(vault)?.clear(thread.id);
+        await ledger.clearSession(thread.id, () async {
+          await TraceStore.from(vault)?.clear(thread.id);
+        });
       } catch (_) {
         refresh('对话已删除，调试记录未清理完，请检查设备存储');
       }
@@ -781,6 +784,7 @@ class ChatController extends Notifier<ChatState> {
             more && (original!.current != previous || !original.canContinue))) {
       return;
     }
+    ledger.trackHistory(t);
     final agent = ref.read(createAgentProvider)(ledger);
     agent.trace = TraceStore.from(vault)?.forThread(t);
     final run = _ChatRun(t, agent);

@@ -55,16 +55,17 @@ class _ProvidersState extends State<Providers> {
         const SizedBox(height: 16),
       ],
       Group([
-        for (final (i, g) in book.items.indexed)
+        for (final (i, g) in book.items.indexed) ...[
+          if (i > 0) const LumaRowDivider(leadingWidth: 24),
           LumaRow(
             leading: Brand(g.provider),
-            title: Text(g.name, style: context.strong),
+            title: Text(g.name),
             subtitle: Text(
               '${Uri.parse(g.url).host} · ${g.ids.length} 个模型',
               style: context.small,
             ),
             trailing: book.items.length == 1
-                ? const Icon(Icons.chevron_right_rounded)
+                ? const ActionIcon(ActionGlyph.next, size: 18)
                 : IconButton(
                     tooltip: '删除供应商',
                     style: IconButton.styleFrom(
@@ -76,6 +77,7 @@ class _ProvidersState extends State<Providers> {
                   ),
             onTap: busy ? null : () => update(() => widget.open(i)),
           ),
+        ],
       ]),
       const SizedBox(height: 16),
       prism.FilledButton.icon(

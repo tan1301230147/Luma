@@ -3,10 +3,12 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../action_glyph.dart';
 import '../../config_page.dart';
 import '../../data.dart';
 import '../../meter.dart';
 import '../../pricing.dart';
+import '../../services/mcp/mcp_service.dart';
 import '../../services/skills/skill_store.dart';
 import '../../style.dart';
 import '../../theme_page.dart';
@@ -54,6 +56,7 @@ class _PreferencesState extends State<Preferences> {
     final useFilePicker = Platform.isAndroid || Platform.isIOS;
     final assistants = widget.assistants;
     final skills = widget.skills;
+    final mcp = McpService.instance;
     final ledger = widget.ledger;
     Future<void> open(Widget screen) => Navigator.push<void>(
       context,
@@ -63,18 +66,20 @@ class _PreferencesState extends State<Preferences> {
     Widget entry(
       IconData icon,
       String label,
-      String info,
-      Future<void> Function() action,
-    ) => LumaRow(
-      leading: Icon(icon, color: context.accent, size: 23),
-      title: Text(label, style: context.strong),
-      subtitle: Text(
-        info,
-        style: context.small,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      Future<void> Function() action, {
+      String? info,
+    }) => LumaRow(
+      leading: Icon(icon, color: context.secondary, size: 20),
+      title: Text(label),
+      subtitle: info == null
+          ? null
+          : Text(
+              info,
+              style: context.small,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+      trailing: const ActionIcon(ActionGlyph.next, size: 18),
       onTap: () async {
         await action();
         if (mounted) setState(() {});
@@ -87,7 +92,6 @@ class _PreferencesState extends State<Preferences> {
         style: context.strong.copyWith(color: context.accent, fontSize: 14),
       ),
     );
-    Widget div() => Divider(height: 1, indent: 56, color: context.line);
     return Scaffold(
       body: SafeArea(
         child: Align(
@@ -122,16 +126,15 @@ class _PreferencesState extends State<Preferences> {
                 heading('通用设置'),
                 Group([
                   entry(
-                    Icons.contrast_rounded,
+                    Icons.palette_outlined,
                     '主题外观',
-                    modes[Appearance.of(context).mode]!,
                     () => open(const ThemePage()),
+                    info: modes[Appearance.of(context).mode],
                   ),
-                  div(),
+                  const LumaRowDivider(leadingWidth: 20),
                   entry(
-                    Icons.face_rounded,
+                    Icons.person_outline_rounded,
                     '助手',
-                    '${assistants?.active.name ?? 'Luma'} · 提示词、模型与权限',
                     () => open(
                       AssistantPage(
                         widget.read,
@@ -139,36 +142,37 @@ class _PreferencesState extends State<Preferences> {
                         skills: skills,
                       ),
                     ),
+                    info: assistants?.active.name ?? 'Luma',
                   ),
                 ]),
                 heading('模型与服务'),
                 Group([
                   entry(
-                    Icons.dns_rounded,
+                    Icons.dns_outlined,
                     '供应商',
-                    b.active.ready
-                        ? '连接与协议 · ${b.items.fold<int>(0, (a, g) => a + g.ids.length)} 个模型'
-                        : '先填写 API Key，再测试连接',
                     () => open(
                       Providers(widget.read, widget.configure, widget.commit),
                     ),
+                    info: b.active.ready
+                        ? '${b.items.length} 家 · ${b.items.fold<int>(0, (a, g) => a + g.ids.length)} 个模型'
+                        : '未完成配置',
                   ),
-                  div(),
+                  const LumaRowDivider(leadingWidth: 20),
                   entry(
-                    Icons.sell_rounded,
+                    Icons.sell_outlined,
                     '模型价格',
-                    '${Prices.instance.values.length} 条参考价 · CC Switch',
                     () => open(
                       PricingPage(widget.read, widget.commit, widget.vault),
                     ),
+                    info: '${Prices.instance.values.length} 条参考价',
                   ),
                   if (ledger != null) ...[
-                    div(),
+                    const LumaRowDivider(leadingWidth: 20),
                     entry(
                       Icons.account_balance_wallet_outlined,
                       '费用预算',
-                      ledger.budget.enabled ? '已启用预算保护' : '设置单轮与会话上限',
                       () => showBudgetSettings(context, ledger),
+                      info: ledger.budget.enabled ? '已启用' : '未启用',
                     ),
                   ],
                 ]),
@@ -176,18 +180,26 @@ class _PreferencesState extends State<Preferences> {
                 Group([
                   if (skills != null) ...[
                     entry(
-                      Icons.extension_rounded,
-                      '技能',
-                      'Skills · 已启用 ${skills.items.where((s) => s.enabled).length} 个',
+                      Icons.extension_outlined,
+                      'Skills',
                       () => open(SkillsPage(store: skills)),
+                      info: !skills.loaded
+                          ? '未载入'
+                          : skills.items.isEmpty
+                          ? null
+                          : '已启用 ${skills.items.where((s) => s.enabled).length} / ${skills.items.length}',
                     ),
-                    div(),
+                    const LumaRowDivider(leadingWidth: 20),
                   ],
                   entry(
-                    Icons.hub_rounded,
-                    'MCP 服务器',
-                    '连接外部工具与管理权限',
+                    Icons.hub_outlined,
+                    'MCP',
                     () => open(const McpPage()),
+                    info: mcp.loadFailed
+                        ? '配置读取失败'
+                        : mcp.servers.isEmpty
+                        ? null
+                        : '已启用 ${mcp.servers.where((s) => s.enabled).length} / ${mcp.servers.length}',
                   ),
                 ]),
                 heading('配置与应用'),
@@ -195,7 +207,6 @@ class _PreferencesState extends State<Preferences> {
                   entry(
                     Icons.description_outlined,
                     '配置文件',
-                    useFilePicker ? '编辑 JSON、导入与导出' : '编辑 JSON、查看路径与重载',
                     () => open(
                       ConfigPage(
                         widget.read,
@@ -205,12 +216,12 @@ class _PreferencesState extends State<Preferences> {
                       ),
                     ),
                   ),
-                  div(),
+                  const LumaRowDivider(leadingWidth: 20),
                   entry(
-                    Icons.info_rounded,
+                    Icons.info_outline_rounded,
                     '关于 Luma',
-                    '版本 ${AboutLuma.version}',
                     () => open(const AboutLuma()),
+                    info: '版本 ${AboutLuma.version}',
                   ),
                 ]),
               ],

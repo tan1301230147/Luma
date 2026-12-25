@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'data.dart';
+import 'infrastructure/storage/rollout.dart';
 import 'infrastructure/storage/native_storage.dart';
 
 // Only the local Windows build uses dist/<versioned folder>/Luma.exe.
@@ -114,41 +115,15 @@ class FileVault extends Vault {
     await storage(root, StorageOp.deleteConversation, id);
   });
 
-  int _damagedRowCount = 0;
+  late final log = RolloutLog(root);
   @override
-  int get damagedRowCount => _damagedRowCount;
-
+  int get damagedRowCount => log.damaged;
   @override
-  Future<List> loadRows() async {
-    final ids = await _ids(StorageOp.rows);
-    final rows = <Json>[];
-    _damagedRowCount = 0;
-    for (final id in ids) {
-      try {
-        final row = await read('row-$id');
-        if (row is! Json || row['id'] != id) {
-          throw const FormatException();
-        }
-        rows.add(row);
-      } on FormatException {
-        _damagedRowCount++;
-      } on FileSystemException {
-        _damagedRowCount++;
-      }
-    }
-    return rows;
-  }
-
+  Future<List> loadRows() => log.rows();
   @override
-  Future<void> putRow(Json row) => save('row-${row['id']}', row);
+  Future<void> putRow(Json row) => log.put({...row});
   @override
-  Future<void> deletePendingRow(String id) => _enqueue(() async {
-    await storage(root, StorageOp.deletePendingRow, id);
-  });
-
+  Future<void> deletePendingRow(String id) => log.discard(id);
   @override
-  Future<void> clearRows() => _enqueue(() async {
-    await storage(root, StorageOp.clearRows);
-    _damagedRowCount = 0;
-  });
+  Future<void> clearRows() => log.clear();
 }

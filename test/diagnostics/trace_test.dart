@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
 import 'package:luma_agent/file_vault.dart';
@@ -72,7 +71,7 @@ void main() {
     expect(jsonEncode(traces), isNot(contains('response-key-')));
     final pack = await store.preview(a, []);
     expect(jsonEncode(pack.files), isNot(contains('response-key-')));
-    expect(pack.files['index.json'], contains('sameInputPrefix'));
+    expect(pack.files.values.single, contains('sameInputPrefix'));
   });
   test('保存每次请求的可读响应，分开保留缓存汇总与归因', () async {
     final m = meter(a);
@@ -89,29 +88,11 @@ void main() {
     final row = m.finish('成功');
     trace.finish(row.data);
     final saved = (await store.read(a.id)).single;
-    expect(saved['providerResponse'], isA<Map>());
-    final result = saved['providerResponse'];
-    expect(result['text'], 'ok');
-    expect(result['cache']['difference'], 237);
-    expect(result['cache']['reported'], 3731);
-    expect(result['body']['usage']['input_tokens'], 4146);
+    expect(saved['assistant'], 'ok');
+    expect(saved['cache']['difference'], 237);
+    expect(saved['cache']['reported'], 3731);
     final pack = await store.preview(a, [row]);
-    final exported = jsonDecode(pack.files['requests/${m.id}/response.json']!);
-    expect(exported.remove('events'), saved['events']);
-    expect(exported.remove('incomplete'), false);
-    expect(exported.remove('truncated'), false);
-    expect(exported, result);
-    final file = dir
-        .listSync(recursive: true)
-        .whereType<File>()
-        .singleWhere((f) => f.path.endsWith('-${m.id}.json'));
-    saved.remove('providerResponse');
-    await file.writeAsString(jsonEncode(saved));
-    final legacy = await store.preview(a, [row]);
-    expect(
-      legacy.files['requests/${m.id}/response.json'],
-      pack.files['requests/${m.id}/response.json'],
-    );
+    expect(pack.files.values.single, contains('response_item'));
   });
   test(
     'Disabling capture prevents a later tool continuation of the same answer',
@@ -137,17 +118,17 @@ void main() {
     a.turns.single.tools.add({'label': 'later-tool'});
     a.turns.single.current.images.add({'name': 'later-image'});
     final single = await store.preview(a, [row], requestId: m.id);
-    expect(single.files['conversation.json'], isNot(contains('later-')));
+    expect(single.files.values.single, isNot(contains('later-')));
     final turn = await store.preview(a, [row], turnId: a.turns.single.id);
-    expect(turn.files['conversation.json'], contains('later-content'));
+    expect(turn.files.values.single, contains('later-content'));
   });
-  test('An old trace temp is cleaned but similar names are retained', () async {
+  test('An old trace temp is ignored but similar names are retained', () async {
     final folder = await Directory('${dir.path}/diagnostics').create();
     final stem = '${folder.path}/trace-${a.id}-1000000000000-123.json.42';
     final stale = await File('$stem.0123456789abcdef.tmp').create();
     final similar = await File('$stem.copy.tmp').create();
-    await store.prune();
-    expect(await stale.exists(), isFalse);
+    await store.read(a.id);
+    expect(await stale.exists(), isTrue);
     expect(await similar.exists(), isTrue);
   });
   test('Split text deltas cannot reconstruct the credential', () async {
@@ -164,50 +145,43 @@ void main() {
     }
     x.end();
     x.finish(m.finish('成功').data);
-    final events = (await store.read(a.id)).single['events'] as List;
-    expect(events.map((e) => e['data']['delta']).join(), '第一段 [已脱敏] 尾段');
+    expect((await store.read(a.id)).single['assistant'], '第一段 [已脱敏] 尾段');
   });
 
-  test(
-    'Text attachments are metadata only and the index matches every ZIP entry',
-    () async {
-      a.debugLogging = true;
-      for (final responses in [false, true]) {
-        final m = meter(a);
-        final trace = store.forThread(a)!.begin(m, 0)!;
-        final part = attachmentPart(
-          name: '合成.txt',
-          mimeType: 'text/plain',
-          bytes: utf8.encode('sensitive-file-content'),
-          responses: responses,
-        );
-        trace.sent(
-          utf8.encode(
-            jsonEncode({
-              'messages': [
-                {
-                  'role': 'user',
-                  'content': [part],
-                },
-              ],
-            }),
-          ),
-        );
-        trace.receive(utf8.encode('data: [DONE]\n\n'));
-        trace.end();
-        trace.finish(m.finish('成功').data);
-      }
-      final captures = await store.read(a.id);
-      expect(captures, hasLength(2));
-      expect(jsonEncode(captures), isNot(contains('sensitive-file-content')));
-      final pack = await store.preview(a, []);
-      final manifest = jsonDecode(pack.files['index.json']!);
-      for (final entry in manifest['files']) {
-        expect(pack.files.containsKey(entry['name']), isTrue);
-        expect(utf8.encode(pack.files[entry['name']]!).length, entry['bytes']);
-      }
-    },
-  );
+  test('Text attachments are metadata only in Rollout', () async {
+    a.debugLogging = true;
+    for (final responses in [false, true]) {
+      final m = meter(a);
+      final trace = store.forThread(a)!.begin(m, 0)!;
+      final part = attachmentPart(
+        name: '合成.txt',
+        mimeType: 'text/plain',
+        bytes: utf8.encode('sensitive-file-content'),
+        responses: responses,
+      );
+      trace.sent(
+        utf8.encode(
+          jsonEncode({
+            'messages': [
+              {
+                'role': 'user',
+                'content': [part],
+              },
+            ],
+          }),
+        ),
+      );
+      trace.receive(utf8.encode('data: [DONE]\n\n'));
+      trace.end();
+      trace.finish(m.finish('成功').data);
+    }
+    final captures = await store.read(a.id);
+    expect(captures, hasLength(2));
+    expect(jsonEncode(captures), isNot(contains('sensitive-file-content')));
+    final pack = await store.preview(a, []);
+    expect(pack.files.keys.single, endsWith('.jsonl'));
+    expect(pack.files.values.single, isNot(contains('sensitive-file-content')));
+  });
 
   test(
     'Private wire content cannot survive partial frames or redaction keys',
@@ -252,14 +226,12 @@ void main() {
       final records = await store.read(a.id);
       expect(jsonEncode(records), isNot(contains('no-')));
       final preview = await store.preview(a, []);
-      expect(
-        preview.files['requests/${m.id}/events.jsonl'],
-        contains('[DONE]'),
-      );
+      expect(preview.files.values.single, isNot(contains('no-')));
+      expect(preview.files.values.single, contains('turn_context'));
     },
   );
   test(
-    'Regular conversations record automatically, explicit opt out survives reload and expiry is unchanged',
+    'Regular conversations record automatically, explicit opt out survives reload and logs persist until cleared',
     () async {
       expect(store.forThread(a), isNotNull);
       final old = a.toJson()..remove('debugLogging');
@@ -282,56 +254,49 @@ void main() {
       expect(await store.read(a.id), hasLength(1));
       expect(await store.read(b.id), isEmpty);
       now = now.add(const Duration(days: 7));
-      await store.prune();
-      expect(await store.read(a.id), isEmpty);
+      expect(await TraceStore(vault, now: () => now).read(a.id), hasLength(1));
       expect(a.turns.single.answer, '已完成');
     },
   );
-  test(
-    'The archive includes the assembled instructions and the wire prompt for each protocol',
-    () async {
-      a.debugLogging = true;
-      for (final (field, value) in <(String, Object)>[
-        ('instructions', '最终指令'),
-        (
-          'system',
-          [
-            {'type': 'text', 'text': '最终指令'},
+  test('Rollout excludes wire prompts for each protocol', () async {
+    a.debugLogging = true;
+    for (final (field, value) in <(String, Object)>[
+      ('instructions', '最终指令'),
+      (
+        'system',
+        [
+          {'type': 'text', 'text': '最终指令'},
+        ],
+      ),
+      (
+        'messages',
+        [
+          {'role': 'developer', 'content': '最终指令'},
+          {'role': 'user', 'content': '模拟问题'},
+        ],
+      ),
+      (
+        'systemInstruction',
+        {
+          'parts': [
+            {'text': '最终指令'},
           ],
-        ),
-        (
-          'messages',
-          [
-            {'role': 'developer', 'content': '最终指令'},
-            {'role': 'user', 'content': '模拟问题'},
-          ],
-        ),
-        (
-          'systemInstruction',
-          {
-            'parts': [
-              {'text': '最终指令'},
-            ],
-          },
-        ),
-      ]) {
-        final m = meter(a);
-        final x = store.forThread(a)!.begin(m, 0)!;
-        x.sent(utf8.encode(jsonEncode({field: value, 'model': g.model})));
-        x.receive(utf8.encode('data: [DONE]\n\n'));
-        x.end();
-        final row = m.finish('成功');
-        x.finish(row.data);
-        final pack = await store.preview(a, [row], requestId: m.id);
-        final path = 'requests/${m.id}';
-        expect(pack.files['$path/prompts.json'], contains(g.instructions));
-        expect(pack.files['$path/prompts.json'], contains('最终指令'));
-        expect(pack.files['$path/prompts.json'], isNot(contains('模拟问题')));
-        expect(pack.files['$path/request.json'], contains('最终指令'));
-        expect(pack.files['index.json'], contains(m.id));
-      }
-    },
-  );
+        },
+      ),
+    ]) {
+      final m = meter(a);
+      final x = store.forThread(a)!.begin(m, 0)!;
+      x.sent(utf8.encode(jsonEncode({field: value, 'model': g.model})));
+      x.receive(utf8.encode('data: [DONE]\n\n'));
+      x.end();
+      final row = m.finish('成功');
+      x.finish(row.data);
+      final pack = await store.preview(a, [row], requestId: m.id);
+      expect(pack.files.values.single, isNot(contains('模拟问题')));
+      expect(pack.files.values.single, isNot(contains('最终指令')));
+      expect(pack.files.values.single, contains(m.id));
+    }
+  });
   test(
     'Clearing cancels late writes without touching another session or billing',
     () async {
@@ -390,20 +355,17 @@ void main() {
       final trace = (await store.read(a.id)).single;
       expect(trace['incomplete'], isFalse);
       final files = await Directory(
-        '${dir.path}/diagnostics',
-      ).list().where((f) => f is File).toList();
+        '${dir.path}/sessions',
+      ).list(recursive: true).where((f) => f is File).toList();
       expect(
         await (files.single as File).readAsString(),
         isNot(contains('forbidden-')),
       );
       final pack = await store.preview(a, [row], requestId: m.id);
-      final archive = ZipDecoder().decodeBytes(await pack.zip());
-      final all = archive.map((f) => utf8.decode(f.content)).join('\n');
+      final all = pack.files.values.single;
       expect(all, contains('中文'));
-      expect(all, contains('total_tokens'));
-      expect(all, contains('合成提示'));
-      expect(all, contains('local_time'));
-      expect(all, contains('photo.png'));
+      expect(all, contains('response_item'));
+      expect(all, isNot(contains('合成提示')));
       for (final word in [
         'forbidden-',
         'private-',
@@ -412,8 +374,55 @@ void main() {
       ]) {
         expect(all, isNot(contains(word)));
       }
-      expect(archive.findFile('requests/${m.id}/events.jsonl'), isNotNull);
-      expect(archive.findFile('index.json'), isNotNull);
+      expect(pack.files.keys.single, endsWith('.jsonl'));
     },
   );
+  test('清除全部用量后，即使新请求已建档，旧采集也不能写回', () async {
+    final first = store.forThread(a)!;
+    final m = meter(a);
+    final x = first.begin(m, 0)!;
+    await store.flush();
+    await vault.clearRows();
+    final next = meter(a);
+    store.forThread(a)!.begin(next, 0);
+    x.finish(m.finish('成功').data);
+    expect((await store.read(a.id)).map((r) => r['id']), [next.id]);
+    expect(first.begin(meter(a), 1), isNull);
+  });
+  test('公开推理摘要及终帧搜索可导出，排除私密字段', () async {
+    final m = meter(a);
+    final x = store.forThread(a)!.begin(m, 0)!;
+    x.sent(utf8.encode('{}'));
+    final response = {
+      'type': 'response.completed',
+      'response': {
+        'output': [
+          {
+            'type': 'reasoning',
+            'id': 'r1',
+            'summary': [
+              {'type': 'summary_text', 'text': '公开摘要'},
+            ],
+            'encrypted_content': 'secret-raw',
+          },
+          {
+            'type': 'web_search_call',
+            'id': 'w1',
+            'action': {'type': 'search', 'query': '关键词'},
+          },
+        ],
+      },
+    };
+    x.receive(utf8.encode('data: ${jsonEncode(response)}\n\n'));
+    x.end();
+    x.finish(m.finish('成功').data);
+    final data = (await store.preview(
+      a,
+      [],
+      requestId: m.id,
+    )).files.values.single;
+    expect(data, contains('公开摘要'));
+    expect(data, contains('关键词'));
+    expect(data, isNot(contains('secret-raw')));
+  });
 }

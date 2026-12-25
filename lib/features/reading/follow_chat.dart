@@ -1,7 +1,15 @@
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart'
-    show ScrollDirection, BoxHitTestEntry, BoxHitTestResult, RenderParagraph;
+    show
+        ScrollDirection,
+        BoxHitTestEntry,
+        BoxHitTestResult,
+        RenderParagraph,
+        RenderProxyBox,
+        RenderSliverList,
+        SliverGeometry,
+        SliverMultiBoxAdaptorParentData;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/conversation/conversation.dart';
@@ -79,11 +87,10 @@ class FollowChatState extends State<FollowChat> {
   final _showJump = ValueNotifier(false);
   final _items = <String, GlobalKey>{};
   bool _following = true, _dragging = false, _queued = false;
-  bool _moving = false, _towardEnd = false;
+  bool _moving = false, _towardEnd = false, _rebounding = false;
   bool _saveAfterLayout = false;
   ReadingAnchor? _target;
-  ({RenderParagraph paragraph, TextPosition caret, double top, double width})?
-  _readingLine;
+  ({RenderParagraph paragraph, TextPosition caret, double top})? _readingLine;
   int _start = 0;
   int _turnCount = 0;
   Key _listKey = UniqueKey();
@@ -197,7 +204,7 @@ class FollowChatState extends State<FollowChat> {
       } else if (anchor != null) {
         _align(anchor);
       } else if (_readingLine != null) {
-        _restoreLineAfterResize();
+        _restoreLine();
       }
       _showJump.value = !_following && p.extentAfter > 1;
     });
@@ -263,7 +270,8 @@ class FollowChatState extends State<FollowChat> {
     }
   }
 
-  // Pixel offsets within a turn drift when a side pane rewraps the text.
+  // Tool updates above the reading line and changes to the column width
+  // both move text even when the pixel offset within a turn is unchanged.
   // Capture one visible character after scrolling settles. Do not hit-test on
   // stream updates or keep a stale selection after switching conversations.
   void _rememberLine() {
@@ -283,18 +291,13 @@ class FollowChatState extends State<FollowChat> {
         final point = paragraph.getOffsetForCaret(caret, Rect.zero);
         final top = paragraph.localToGlobal(point, ancestor: view).dy;
         if (!top.isFinite) continue;
-        _readingLine = (
-          paragraph: paragraph,
-          caret: caret,
-          top: top,
-          width: size.width,
-        );
+        _readingLine = (paragraph: paragraph, caret: caret, top: top);
         return;
       }
     }
   }
 
-  void _restoreLineAfterResize() {
+  void _restoreLine() {
     final line = _readingLine!;
     final view = context.findRenderObject() as RenderBox;
     final text = line.paragraph;
@@ -302,15 +305,15 @@ class FollowChatState extends State<FollowChat> {
       _readingLine = null;
       return;
     }
-    if (view.size.width == line.width) return;
-    _readingLine = null;
     if (line.caret.offset >
         text.text.toPlainText(includeSemanticsLabels: false).length) {
+      _readingLine = null;
       return;
     }
     final point = text.getOffsetForCaret(line.caret, Rect.zero);
     final top = text.localToGlobal(point, ancestor: view).dy;
-    if (!top.isFinite) return;
+    if (!top.isFinite || (top - line.top).abs() < .5) return;
+    _readingLine = null;
     _move(scroll.offset + top - line.top);
     _saveAfterLayout = true;
     _schedule();
@@ -343,11 +346,13 @@ class FollowChatState extends State<FollowChat> {
       _saveAfterLayout = false;
       // Layout-induced overscroll starts a ballistic correction without a
       // gesture. Preserve the requested turn until the viewport settles.
-      if (n.dragDetails != null || !n.metrics.outOfRange) _target = null;
+      _rebounding = n.dragDetails == null && n.metrics.outOfRange;
+      if (!_rebounding) _target = null;
     }
     if (n is ScrollUpdateNotification) {
       if (n.dragDetails != null) {
         _dragging = true;
+        _rebounding = false;
         _target = null;
       }
       final delta = n.scrollDelta ?? 0;
@@ -358,10 +363,14 @@ class FollowChatState extends State<FollowChat> {
               scroll.position.userScrollDirection == ScrollDirection.reverse)) {
         _towardEnd = true;
       }
-      if (delta < 0 && n.metrics.extentAfter > 0) _following = false;
+      // The next chunk can increase the extent before a rebound stops.
+      if (delta < 0 && n.metrics.extentAfter > 0 && !_rebounding) {
+        _following = false;
+      }
       if (!_following) _showJump.value = n.metrics.extentAfter > 1;
     }
     if (n is ScrollEndNotification) {
+      _rebounding = false;
       _dragging = false;
       // The last update can precede layout, especially on a quick flick.
       // Measure the visible turn after the new offset has been painted.
@@ -377,8 +386,9 @@ class FollowChatState extends State<FollowChat> {
   Widget _turnList(Thread thread) {
     Widget turn(BuildContext context, int index) {
       final id = thread.turns[index].id;
-      return SizeChangedLayoutNotifier(
+      return _TurnLayout(
         key: _items.putIfAbsent(id, GlobalKey.new),
+        reverse: index < _start,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: _minimumTurnHeight),
           child: widget.itemBuilder!(context, index),
@@ -400,11 +410,11 @@ class FollowChatState extends State<FollowChat> {
         scrollCacheExtent: const ScrollCacheExtent.viewport(1),
         slivers: [
           if (_start > 0)
-            SliverList.builder(
+            _TurnList(
               itemCount: _start,
               itemBuilder: (c, i) => turn(c, _start - 1 - i),
             ),
-          SliverList.builder(
+          _TurnList(
             key: _center,
             itemCount: thread.turns.length - _start,
             itemBuilder: (c, i) => turn(c, _start + i),
@@ -487,6 +497,91 @@ class FollowChatState extends State<FollowChat> {
   );
 }
 
+class _TurnList extends SliverList {
+  _TurnList({super.key, required super.itemCount, required super.itemBuilder})
+    : super.builder();
+
+  @override
+  RenderSliverList createRenderObject(BuildContext context) =>
+      _TurnSliver(childManager: context as SliverMultiBoxAdaptorElement);
+}
+
+class _TurnSliver extends RenderSliverList {
+  _TurnSliver({required super.childManager});
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final first = firstChild;
+    if (first == null ||
+        indexOf(first) != 0 ||
+        geometry!.scrollOffsetCorrection != null) {
+      return;
+    }
+    // A rebuilt, shorter first turn can leave a gap before index zero.
+    // Close only that gap before the next drag reaches it. Waiting until the
+    // list runs out of earlier items would reset the entire scroll offset.
+    final data = first.parentData! as SliverMultiBoxAdaptorParentData;
+    final gap = data.layoutOffset ?? 0;
+    if (gap > .5) {
+      data.layoutOffset = 0;
+      geometry = SliverGeometry(scrollOffsetCorrection: -gap);
+    }
+  }
+}
+
+class _TurnLayout extends SingleChildRenderObjectWidget {
+  const _TurnLayout({super.key, required this.reverse, required super.child});
+  final bool reverse;
+
+  @override
+  _TurnBox createRenderObject(BuildContext context) =>
+      _TurnBox(Scrollable.of(context).position, reverse, () {
+        const SizeChangedLayoutNotification().dispatch(context);
+      });
+
+  @override
+  void updateRenderObject(BuildContext context, _TurnBox renderObject) {
+    renderObject.position = Scrollable.of(context).position;
+    renderObject.reverse = reverse;
+  }
+}
+
+class _TurnBox extends RenderProxyBox {
+  _TurnBox(this.position, this.reverse, this.changed);
+  ScrollPosition position;
+  bool reverse;
+  final VoidCallback changed;
+
+  @override
+  void performLayout() {
+    final old = hasSize ? size : null;
+    final before = position.pixels;
+    super.performLayout();
+    if (old == null || old == size) return;
+    changed();
+    if (!position.hasContentDimensions || old.height == size.height) return;
+    // Find the previous sliver offset across Flutter's repaint and semantics
+    // wrappers. A newly mounted item has no previous offset to preserve.
+    RenderObject? item = this;
+    while (item != null &&
+        item.parentData is! SliverMultiBoxAdaptorParentData) {
+      item = item.parent;
+    }
+    final start =
+        (item?.parentData as SliverMultiBoxAdaptorParentData?)?.layoutOffset;
+    if (start == null) return;
+    // If an entire preceding turn was reparsed, use the net change, including
+    // any corrections already applied by placeholders within that turn.
+    final change = size.height - old.height;
+    final nested = position.pixels - before;
+    final correction = reverse
+        ? (-start <= before ? -nested : -change)
+        : (start + old.height <= before ? change - nested : 0.0);
+    if (correction.abs() > .5) position.correctBy(correction);
+  }
+}
+
 class _TurnScrollController extends ScrollController {
   final bool Function() startAtEnd;
   _TurnScrollController(this.startAtEnd) : super(keepScrollOffset: false);
@@ -514,9 +609,22 @@ class _TurnPosition extends ScrollPositionWithSingleContext {
        super(keepScrollOffset: false);
 
   int _correctionsLeft;
+  bool _relayout = false;
+
+  @override
+  void correctBy(double correction) {
+    super.correctBy(correction);
+    _relayout = true;
+  }
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    // Markdown placeholders may have changed the offset while laying out
+    // this frame. Recompute the sliver positions before painting.
+    if (_relayout) {
+      _relayout = false;
+      return false;
+    }
     // Resolve lazy height estimates before painting offset zero. Bound the
     // retries below the viewport's layout limit. The usual post-frame check
     // handles any further changes, including delayed Markdown layout.

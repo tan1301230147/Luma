@@ -18,13 +18,13 @@ void main() {
     await w.pumpWidget(
       TestPage(home: Scaffold(body: Exchange(turn, false, null))),
     );
-    expect(find.text('思考摘要'), findsOneWidget);
+    expect(find.text('推理摘要'), findsOneWidget);
     expect(find.text('先核实条件'), findsNothing);
-    await w.tap(find.text('思考摘要'));
+    await w.tap(find.text('推理摘要'));
     await w.pump();
     expect(find.text('先核实条件'), findsOneWidget);
     expect(turn.answer, '正文');
-    await w.tap(find.text('思考摘要'));
+    await w.tap(find.text('推理摘要'));
     await w.pump();
     expect(find.text('先核实条件'), findsNothing);
   });
@@ -45,13 +45,13 @@ void main() {
       ),
     );
     await frame();
-    expect(find.text('思考摘要'), findsNothing);
+    expect(find.text('推理摘要'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     turn.current.reasoningSummaries['1'] = '公开';
     await frame();
     expect(find.text('公开'), findsOneWidget);
     expect(
-      w.getSize(find.widgetWithText(TextButton, '思考摘要')).height,
+      w.getSize(find.widgetWithText(TextButton, '推理摘要')).height,
       greaterThanOrEqualTo(48),
     );
     turn.current.reasoningSummaries['1'] = '公开摘要';
@@ -61,7 +61,7 @@ void main() {
     turn.finish();
     await frame();
     expect(find.text('公开摘要'), findsOneWidget);
-    await w.tap(find.text('思考摘要'));
+    await w.tap(find.text('推理摘要'));
     await w.pump();
     expect(find.text('公开摘要'), findsNothing);
     turn.regenerate('新模型', endpoint: '');

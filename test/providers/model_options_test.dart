@@ -183,9 +183,10 @@ void main() {
     const g = Gateway();
     final body = <String, dynamic>{};
     g.applyOptions(body, test: false);
-    expect(body['reasoning'], {'effort': 'medium', 'summary': 'auto'});
+    expect(body['reasoning'], {'effort': 'medium', 'summary': 'detailed'});
     g.applyOptions(body, test: true);
     expect(body['reasoning'], {'effort': 'medium'});
+    expect(body['text'], isNull);
   });
   test(
     'Astra searches only declared functions and keeps web search independent',
@@ -281,7 +282,7 @@ void main() {
         final base = Gateway(model: model, models: [model]);
         final body = <String, dynamic>{};
         base.applyOptions(body, test: false);
-        expect(body['reasoning']['summary'], 'auto');
+        expect(body['reasoning']['summary'], 'detailed');
       }
       for (final g in [
         const Gateway(responses: false),

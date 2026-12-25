@@ -1021,7 +1021,7 @@ void main() {
       expect(c.all, isEmpty);
       expect(await c.store.load(), isEmpty);
       expect(chat.storage.values['history'], isEmpty);
-      expect(chat.ledger.rows, hasLength(1));
+      expect(chat.ledger.rows, isEmpty);
     },
   );
 }

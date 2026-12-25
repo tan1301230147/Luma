@@ -21,7 +21,7 @@ class McpPage extends StatelessWidget {
 
     return ListenableBuilder(
       listenable: service,
-      builder: (context, _) => ReadingPage('MCP 服务器', [
+      builder: (context, _) => ReadingPage('MCP', [
         if (service.loadFailed) ...[
           const Text('无法读取 MCP 配置。请检查 mcp.json 格式后重试，原文件已保留。'),
           TextButton(
@@ -34,18 +34,8 @@ class McpPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 32, 16, 24),
               child: Column(
                 children: [
-                  CircleAvatar(
-                    radius: 30,
-                    backgroundColor: context.mist,
-                    child: Icon(
-                      Icons.hub_outlined,
-                      size: 32,
-                      color: context.accent,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text('连接外部工具', style: context.strong.copyWith(fontSize: 18)),
-                  const SizedBox(height: 8),
+                  Icon(Icons.hub_outlined, size: 32, color: context.secondary),
+                  const SizedBox(height: 12),
                   Text(
                     '添加可信的 Streamable HTTP 服务器，测试连接后在助手中选择工具。每次调用都需要你确认。',
                     style: context.small.copyWith(height: 1.6),
@@ -56,7 +46,8 @@ class McpPage extends StatelessWidget {
             ),
           if (service.servers.isNotEmpty) ...[
             Group([
-              for (final server in service.servers)
+              for (final server in service.servers) ...[
+                if (server != service.servers.first) const LumaRowDivider(),
                 LumaRow(
                   title: Text(
                     server.name,
@@ -66,12 +57,13 @@ class McpPage extends StatelessWidget {
                   subtitle: Text(
                     [
                       Uri.parse(server.url).authority,
-                      server.enabled ? '已启用' : '已停用',
+                      if (!server.enabled) '已停用',
                       if (server.tools.isNotEmpty)
                         '${server.tools.where((t) => !t.blocked).length} 个工具可选'
                       else
                         '未获取工具',
                     ].join(' · '),
+                    style: context.small,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -96,6 +88,7 @@ class McpPage extends StatelessWidget {
                     ),
                   ),
                 ),
+              ],
             ]),
             const SizedBox(height: 12),
             Text(
