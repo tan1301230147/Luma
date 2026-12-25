@@ -1,9 +1,11 @@
 #requires -Version 7.4
-# ./scripts/push.ps1 推送已有提交。./scripts/push.ps1 '更新说明' 先提交暂存区。-All 包含全部改动。
+# ./scripts/push.ps1 自动同步本机私有文档，再推送公开提交。-WhatIf 预览两边。
+# 提供说明时先提交公开暂存区，-All 包含公开仓库全部未忽略改动。
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Position = 0)][ValidateNotNullOrWhiteSpace()][string]$Message,
-    [switch]$All
+    [switch]$All,
+    [switch]$SkipDocs
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,13 +32,38 @@ if ($Message) {
     $scope = if ($All) { '全部未忽略的改动' } else { '仅已暂存的改动' }
     $action = "提交$scope（$Message）并$action"
 }
-if (!$PSCmdlet.ShouldProcess("$repo master", $action)) { return }
+$docs = Join-Path $repoRoot 'docs'
+$syncDocs = !$SkipDocs -and (Test-Path -LiteralPath $docs)
+if ((git @git ls-files -- docs) -or !(git @git check-ignore -- docs/)) {
+    throw '公开仓库必须忽略 docs/，且不能跟踪其中的文件。'
+}
+if ($syncDocs) {
+    $docsPush = Join-Path $docs 'scripts/push.ps1'
+    if (!(Test-Path -LiteralPath "$docs/.git") -or !(Test-Path -LiteralPath $docsPush -PathType Leaf)) {
+        throw 'docs 缺少独立仓库或推送脚本。请检查私有文档目录，明确只发公开仓库时用 -SkipDocs。'
+    }
+    $docsArgs = @{}
+    if (git -C $docs status --porcelain) {
+        $docsArgs.All = $true
+        $docsArgs.Message = if ($Message) { $Message } else { git @git log -1 --format=%s }
+    }
+    $action = "同步私有文档（含全部未忽略改动），$action"
+} elseif (!$SkipDocs) {
+    Write-Host '未检出私有文档，仅推送公开仓库。'
+}
+if (!$PSCmdlet.ShouldProcess("$repo master", $action)) {
+    if ($WhatIfPreference -and $syncDocs) { & $docsPush @docsArgs -WhatIf }
+    return
+}
 
 if ($Message) {
     if ($All) { git @git add -A }
     git @git diff --cached --check
     git @git commit -m $Message
 }
+
+# 复用私有仓库自己的分支和推送地址校验。失败时保留本地提交，阻止公开发布。
+if ($syncDocs) { & $docsPush @docsArgs -Confirm:$false }
 
 # 仅本次 HTTPS 推送沿用系统代理，保留显式设置。
 if ($url.StartsWith('https:') -and !$env:HTTPS_PROXY -and !$env:ALL_PROXY -and
