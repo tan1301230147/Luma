@@ -383,7 +383,7 @@ void main() {
     await tester.pumpWidget(_reply(ledger));
     await tester.tap(find.text(r'$0.3000'));
     await tester.pumpAndSettle();
-    expect(find.text(r'$0.001700（部分）'), findsOneWidget);
+    expect(find.text(r'$0.001700'), findsOneWidget);
     expect(
       find.text(r'100 Tokens × $8 ÷ 1,000,000 Tokens = $0.000800'),
       findsOneWidget,
@@ -437,7 +437,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(r'$0.0141'));
     await tester.pumpAndSettle();
-    expect(find.text('实报 3 · 计价 0 · 未知 0'), findsOneWidget);
+    expect(find.text('实报 3 · 计价 0 · 未知 0'), findsNothing);
     expect(
       find.textContaining(r'$0.0030 + $0.0040 + $0.0071 = $0.0141'),
       findsOneWidget,
@@ -539,9 +539,9 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tester.pumpWidget(_reply(ledger, attempt: 'next'));
-    expect(find.text('— tokens'), findsOneWidget);
+    expect(find.text('— tokens'), findsNothing);
     expect(find.text(r'$0.0000'), findsOneWidget);
-    await tester.tap(find.text('— tokens'));
+    await tester.tap(find.text(r'$0.0000'));
     await tester.pumpAndSettle();
     expect(find.text('请求明细'), findsNothing);
   });
@@ -586,26 +586,24 @@ void main() {
       await tester.pumpWidget(_reply(ledger));
       await tester.tap(find.text('150 tokens'));
       await tester.pumpAndSettle();
-      final expected = measured ? '0 Tokens' : '—';
-      expect(
-        find.descendant(
-          of: find
-              .ancestor(of: find.text('新增输入'), matching: find.byType(Wrap))
-              .first,
-          matching: find.text(expected),
-        ),
-        findsOneWidget,
-      );
-      await _requests(tester);
-      await tester.tap(find.text('1 · sample · 成功'));
-      await tester.pumpAndSettle();
-      final line = find
-          .ancestor(of: find.text('新增输入'), matching: find.byType(Row))
-          .first;
-      expect(
-        find.descendant(of: line, matching: find.text(expected)),
-        findsOneWidget,
-      );
+      for (final type in [Wrap, Row]) {
+        if (type == Row) {
+          await _requests(tester);
+          await tester.tap(find.text('1 · sample · 成功'));
+          await tester.pumpAndSettle();
+        }
+        if (measured) {
+          final line = find
+              .ancestor(of: find.text('新增输入'), matching: find.byType(type))
+              .first;
+          expect(
+            find.descendant(of: line, matching: find.text('0 Tokens')),
+            findsOneWidget,
+          );
+        } else {
+          expect(find.text('新增输入'), findsNothing);
+        }
+      }
       final [header, values] = usageTable([saved]).split('\r\n');
       expect(
         values.split('\t')[header.split('\t').indexOf('新增输入')],
@@ -628,26 +626,23 @@ void main() {
         RecordRow(_request('1', cost: 0)),
       ];
     await tester.pumpWidget(_reply(ledger));
-    expect(find.text('150 tokens（部分）'), findsOneWidget);
-    await tester.tap(find.text(r'$0.0000（部分）'));
+    expect(find.text('150 tokens'), findsOneWidget);
+    await tester.tap(find.text(r'$0.0000'));
     await tester.pumpAndSettle();
-    expect(find.text(r'$0.0000（部分）'), findsNWidgets(3));
+    expect(find.text(r'$0.0000'), findsNWidgets(3));
 
-    expect(find.text('实报 1 · 计价 0 · 未知 1'), findsOneWidget);
+    expect(find.text('实报 1 · 计价 0 · 未知 1'), findsNothing);
     await _requests(tester);
-    expect(find.text('— Tokens'), findsOneWidget);
+    expect(find.text('— Tokens'), findsNothing);
     final failed = _requestButton(2);
     expect(
       find.descendant(of: failed, matching: find.text('2 · sample · 失败')),
       findsOneWidget,
     );
-    expect(
-      find.descendant(of: failed, matching: find.text('—')),
-      findsOneWidget,
-    );
+    expect(find.descendant(of: failed, matching: find.text('—')), findsNothing);
   });
 
-  testWidgets('未知命中仅显示横线，实报零次仍列完整算式', (tester) async {
+  testWidgets('未知命中隐藏分项，实报零次仍列完整算式', (tester) async {
     for (final cache in [null, 0]) {
       final row = RecordRow({
         ..._request('1'),
@@ -658,15 +653,17 @@ void main() {
       await tester.pumpWidget(_reply(ledger));
       await tester.tap(find.text(r'$0.0028'));
       await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find
-              .ancestor(of: find.text('缓存命中'), matching: find.byType(Wrap))
-              .first,
-          matching: find.text(cache == null ? '—' : r'$0.000000'),
-        ),
-        findsOneWidget,
-      );
+      if (cache == null) {
+        expect(find.text('缓存命中'), findsNothing);
+      } else {
+        final line = find
+            .ancestor(of: find.text('缓存命中'), matching: find.byType(Wrap))
+            .first;
+        expect(
+          find.descendant(of: line, matching: find.text(r'$0.000000')),
+          findsOneWidget,
+        );
+      }
       expect(
         find.text(r'0 Tokens × $0.4 ÷ 1,000,000 Tokens'),
         cache == null ? findsNothing : findsOneWidget,
@@ -829,7 +826,10 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(find.text('缓存写入金额'), findsOneWidget);
+      expect(
+        find.text('缓存写入金额'),
+        write == null ? findsNothing : findsOneWidget,
+      );
       expect(
         find.text(r'0 Tokens × $10 ÷ 1,000,000 Tokens'),
         write == null ? findsNothing : findsOneWidget,
@@ -955,7 +955,7 @@ void main() {
       expect(find.text('最近一次请求'), findsNothing);
 
       expect(find.text('250 Tokens'), findsOneWidget);
-      expect(find.text('新增输入'), findsOneWidget);
+      expect(find.text('新增输入'), findsNothing);
       expect(find.text('请求明细'), findsNothing);
       await _requests(tester);
       final unpriced = find.text('1 · sample · 成功');
@@ -974,7 +974,7 @@ void main() {
       await tester.tap(find.text('会话 350 Tokens'));
       await tester.pumpAndSettle();
       expect(find.text('上下文 150 / 1,000 · 15.0%'), findsOneWidget);
-      expect(find.textContaining('实报 1 · 计价 0 · 未知 1'), findsOneWidget);
+      expect(find.textContaining('实报 1 · 计价 0 · 未知 1'), findsNothing);
       await tester.scrollUntilVisible(
         find.textContaining('150 Tokens ·'),
         100,

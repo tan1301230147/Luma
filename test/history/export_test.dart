@@ -54,6 +54,10 @@ class _Log extends RolloutLog {
   Future<List<Json>> read(String session) async => [];
 
   @override
+  Future<RolloutPages> pages(String session) async =>
+      RolloutPages(null, [], (_) async => []);
+
+  @override
   Future<void> clear([String? session]) async {
     if (fail) throw const FileSystemException();
     cleared = session;
@@ -76,6 +80,253 @@ class _Vault extends FileVault {
 
 void main() {
   setUpMobileViewport();
+  testWidgets('打开日志只加载可见轮次，搜索仍可到达末轮', (w) async {
+    final vault = _Vault();
+    final thread = Thread('https://example.invalid');
+    final turns = [
+      for (var i = 0; i < 45; i++) Turn('问题$i', 'demo')..answer = '尾部回答$i',
+    ];
+    final reads = <String>[];
+    final pages = TurnPages([for (final t in turns) t.id], (id) {
+      reads.add(id);
+      return turns.firstWhere((t) => t.id == id);
+    });
+    thread.deferTurns(pages, {});
+    final ledger = Ledger(vault);
+    addTearDown(ledger.dispose);
+    await w.pumpWidget(
+      TestPage(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => TextButton(
+              onPressed: () => showTracePage(ctx, thread, ledger),
+              child: const Text('看日志'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await w.tap(find.text('看日志'));
+    await w.pumpAndSettle();
+    expect(find.text('保存 JSONL 文件'), findsOneWidget);
+    expect(pages.loaded.length, lessThan(15));
+    expect(reads, contains(turns.first.id));
+    expect(reads.length, lessThan(15));
+    expect(reads, isNot(contains(turns.last.id)));
+    await w.enterText(find.byType(EditableText).first, '尾部回答44');
+    await w.pumpAndSettle();
+    expect(find.textContaining('尾部回答44', findRichText: true), findsWidgets);
+    expect(pages.loaded.length, lessThan(15));
+    expect(reads, contains(turns.last.id));
+    await w.enterText(find.byType(EditableText).first, '问题');
+    await w.pumpAndSettle();
+    expect(find.text('1 / 90'), findsOneWidget);
+    await w.tap(find.byTooltip('上一个事件'));
+    await w.pumpAndSettle();
+    expect(find.text('90 / 90'), findsOneWidget);
+    expect(find.textContaining('问题44', findRichText: true), findsWidgets);
+    await w.enterText(find.byType(EditableText).first, '');
+    await w.pumpAndSettle();
+    expect(find.text('1  session_meta'), findsOneWidget);
+  });
+
+  for (final size in Viewports.all) {
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('日志搜索与返回在 $size 字号 $scale 下可用', (w) async {
+        w.useViewport(size);
+        w.useAccessibility(scale: scale);
+        final vault = _Vault();
+        final thread = Thread('https://example.invalid')
+          ..turns.addAll([
+            Turn('开头', 'demo')..answer = '回答',
+            Turn('末尾', 'demo')..answer = '内容',
+          ]);
+        final ledger = Ledger(vault);
+        addTearDown(ledger.dispose);
+        await w.pumpWidget(
+          TestPage(
+            dark: scale != 1.0,
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) => TextButton(
+                  onPressed: () => showTracePage(ctx, thread, ledger),
+                  child: const Text('看日志'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await w.tap(find.text('看日志'));
+        await w.pumpAndSettle();
+        expect(find.text('保存 JSONL 文件').hitTestable(), findsOneWidget);
+        expect(find.byTooltip('返回').hitTestable(), findsOneWidget);
+        final field = find.byType(EditableText).first;
+        await w.enterText(field, '末尾');
+        await w.pumpAndSettle();
+        expect(find.text('1 / 2'), findsOneWidget);
+        expect(find.byTooltip('下一个事件').hitTestable(), findsOneWidget);
+        await w.tap(find.byTooltip('下一个事件'));
+        await w.pumpAndSettle();
+        expect(find.text('2 / 2'), findsOneWidget);
+        expect(find.byTooltip('复制事件').hitTestable(), findsOneWidget);
+        await w.tap(find.byTooltip('返回'));
+        await w.pumpAndSettle();
+        expect(find.text('看日志').hitTestable(), findsOneWidget);
+      });
+    }
+  }
+
+  testWidgets('真实日志损坏行保留原始位置且不泄漏残片', (w) async {
+    final root = Directory.systemTemp.createTempSync('luma-source-lines-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final vault = FileVault(root);
+    final thread = Thread('https://example.invalid');
+    final ledger = Ledger(vault);
+    addTearDown(ledger.dispose);
+    late File file;
+    await w.runAsync(() async {
+      final line = event(
+        'event_msg',
+        {'type': 'note', 'text': '后续可读'},
+        '2026-12-28T03:00:00Z',
+        {'sessionId': thread.id},
+      );
+      await vault.log.append(thread.id, [line]);
+      file = root.listSync(recursive: true).whereType<File>().single;
+      await file.writeAsString(
+        '\nsecret-fragment\n${jsonEncode(line)}\n',
+        mode: FileMode.append,
+      );
+    });
+    final before = file.readAsBytesSync();
+    await w.pumpWidget(
+      TestPage(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => TextButton(
+              onPressed: () => showTracePage(ctx, thread, ledger),
+              child: const Text('看日志'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await w.tap(find.text('看日志'));
+    for (
+      var i = 0;
+      i < 100 && find.text('保存 JSONL 文件').evaluate().isEmpty;
+      i++
+    ) {
+      await w.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await w.pump(const Duration(milliseconds: 30));
+    }
+    await w.pumpAndSettle();
+    expect(find.text('保存 JSONL 文件'), findsOneWidget);
+    expect(find.textContaining('第 4 行'), findsOneWidget);
+    expect(
+      find.textContaining('secret-fragment', findRichText: true),
+      findsNothing,
+    );
+    await w.enterText(find.byType(EditableText).first, '后续可读');
+    await w.pumpAndSettle();
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(file.readAsBytesSync(), before);
+  });
+
+  test('分页读取仅取当前轮，保持跨轮累计、脱敏、顺序并拒绝已改写的内容', () async {
+    final root = await Directory.systemTemp.createTemp('luma-page-');
+    addTearDown(() => root.delete(recursive: true));
+    final vault = FileVault(root);
+    final store = TraceStore(vault);
+    final thread = Thread('https://example.invalid');
+    final at = '2026-12-28T03:00:00Z';
+    final events = <Json>[];
+    for (var i = 1; i <= 3; i++) {
+      final turn = Turn('用户$i', 'demo')..answer = '私密值 回答$i';
+      thread.turns.add(turn);
+      events.add(
+        event(
+          'event_msg',
+          {
+            'type': 'token_count',
+            'info': {
+              'last_token_usage': {'input_tokens': i},
+            },
+          },
+          at,
+          {
+            'sessionId': thread.id,
+            'turnId': turn.id,
+            'id': '$i',
+            'state': '成功',
+          },
+        ),
+      );
+    }
+    await vault.log.append(thread.id, events.reversed.toList());
+    const secrets = ['私密值'];
+    final reference = await store.preview(thread, [], secrets: secrets);
+    final pages = await store.openPages(thread, [], secrets: secrets);
+    final first = (await pages.page(0)).files.values.single;
+    expect(first, contains('回答1'));
+    expect(first, isNot(contains('回答2')));
+    expect(first, isNot(contains('私密值')));
+    final snapshot = await pages.collect();
+    expect(snapshot.files, reference.files);
+    expect(snapshot.missing, reference.missing);
+    expect(snapshot.missingUsage, reference.missingUsage);
+    expect(
+      snapshot.files.values.single,
+      contains('"total_token_usage":{"input_tokens":6}'),
+    );
+    final file = root.listSync(recursive: true).whereType<File>().single;
+    final text = await file.readAsString();
+    await file.writeAsString(
+      text.replaceFirst('"input_tokens":3', '"input_tokens":9'),
+    );
+    await expectLater(pages.collect(), throwsFormatException);
+    await expectLater(
+      store.openPages(Thread('', temporary: true), []),
+      throwsStateError,
+    );
+  });
+
+  test('长日志复用用量扫描，跳过截断 UTF-8，文件追加后刷新定位', () async {
+    final root = await Directory.systemTemp.createTemp('luma-index-');
+    addTearDown(() => root.delete(recursive: true));
+    final vault = FileVault(root);
+    final thread = Thread('https://example.invalid');
+    final a = Turn('第一轮', 'demo'), b = Turn('第二轮', 'demo');
+    thread.turns.addAll([a, b]);
+    Json note(Turn t, String value) => event(
+      'event_msg',
+      {'type': 'note', 'text': value},
+      '2026-12-28T03:00:00Z',
+      {'sessionId': thread.id, 'turnId': t.id},
+    );
+    await vault.log.append(thread.id, [note(a, '开头'), note(b, '尾' * 90000)]);
+    final file = root.listSync(recursive: true).whereType<File>().single;
+    await file.writeAsBytes([0xe4, 0xb8, 10], mode: FileMode.append);
+    await vault.log.append(thread.id, [note(b, '末尾')]);
+    await vault.loadRows();
+    expect(vault.damagedRowCount, 1);
+    final store = TraceStore(vault);
+    final pages = await store.openPages(thread, []);
+    expect(pages.damage, ['文件 1 第 4 行']);
+    final first = await pages.page(0);
+    expect(first.files.values.single.length, lessThan(2000));
+    expect((await pages.page(1)).files.values.single, contains('末尾'));
+    await vault.log.append(thread.id, [note(b, '追加事件')]);
+    expect(
+      (await pages.collect()).files.values.single,
+      isNot(contains('追加事件')),
+    );
+    final current = await store.openPages(thread, []);
+    expect((await current.collect()).files.values.single, contains('追加事件'));
+  });
+
   test('保存 Rollout JSONL 沿用预览文件名、版本和真实工具调用，取消不写入', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final picker = _MemoryPicker();
@@ -122,6 +373,8 @@ void main() {
     trace.toolStarted(0, 'lookup');
     trace.toolCompleted(0, '检索结果');
     final preview = await store.preview(thread, [row]);
+    final pages = await store.openPages(thread, [row]);
+    expect((await pages.collect()).files, preview.files);
     final file = preview.files.entries.single;
     picker.cancel = true;
     expect(await saveTraceJsonl(preview), isFalse);
@@ -175,15 +428,13 @@ void main() {
     }
   });
 
-  test('单笔请求导出不会从普通历史补入关闭记录时的问答', () async {
+  test('单笔请求导出不会从普通历史补入旧记录缺失的问答', () async {
     final root = await Directory.systemTemp.createTemp('luma-scope-');
     addTearDown(() => root.delete(recursive: true));
     final vault = FileVault(root);
     final store = TraceStore(vault);
     final turn = Turn('未记录的问题', 'demo')..answer = '未记录的回答';
-    final thread = Thread('https://example.invalid')
-      ..debugLogging = false
-      ..turns.add(turn);
+    final thread = Thread('https://example.invalid')..turns.add(turn);
     final row = Meter(
       const Gateway(),
       false,
@@ -191,7 +442,7 @@ void main() {
       turnId: turn.id,
       attemptId: turn.current.id,
     ).finish('成功');
-    expect(store.forThread(thread), isNull);
+    expect(store.forThread(thread), isNotNull);
     await vault.putRow(row.data);
     final preview = await store.preview(thread, [row], requestId: row.id);
     expect(preview.requests, 0);
@@ -202,7 +453,7 @@ void main() {
     expect(body, isNot(contains(turn.answer)));
   });
 
-  testWidgets('清除日志前提示用量影响，取消保留记录，确认只移除当前会话用量', (w) async {
+  testWidgets('全屏查看会话 JSON，搜索超长内容尾部，导出不修改原账', (w) async {
     final vault = _Vault();
     final thread = Thread('https://example.invalid')
       ..turns.add(Turn('保留问题', 'demo')..answer = '保留回答');
@@ -218,12 +469,7 @@ void main() {
         home: Builder(
           builder: (context) => Scaffold(
             body: TextButton(
-              onPressed: () => showTracePage(
-                context,
-                thread,
-                ledger,
-                save: (_) async => true,
-              ),
+              onPressed: () => showTracePage(context, thread, ledger),
               child: const Text('打开记录'),
             ),
           ),
@@ -238,24 +484,54 @@ void main() {
     await tap('打开记录');
     expect(find.text('保存 JSONL 文件'), findsOneWidget);
     expect(find.textContaining('rollout-'), findsOneWidget);
-    await tap('清除调试记录');
-    expect(find.textContaining('无法重新计算'), findsOneWidget);
-    await tap('取消');
+    expect(find.text('清除调试记录'), findsNothing);
+    expect(find.text('导出会话'), findsOneWidget);
+    expect(find.byType(EditableText), findsWidgets);
     expect(vault.log.cleared, isNull);
     expect(ledger.forSession(thread.id), hasLength(1));
-    vault.log.fail = true;
-    await tap('清除调试记录');
-    await tap('清除');
-    expect(find.textContaining('清除失败'), findsOneWidget);
-    expect(ledger.forSession(thread.id), hasLength(1));
-    vault.log.fail = false;
-    await tap('清除调试记录');
-    await tap('清除');
-    expect(vault.log.cleared, thread.id);
-    expect(ledger.forSession(thread.id), isEmpty);
     expect(ledger.forSession('other'), hasLength(1));
     expect(thread.turns.single.answer, '保留回答');
-    expect(find.textContaining('缺少用量记录'), findsOneWidget);
+  });
+
+  testWidgets('超过一万二千字符仍能搜索最后一条并查看缩进 JSON', (w) async {
+    final body = [
+      jsonEncode({'type': 'response_item', 'text': '字' * 13000}),
+      jsonEncode({'type': 'event_msg', 'value': '尾部记录'}),
+    ].join('\n');
+    await w.pumpWidget(TestPage(home: Scaffold(body: RolloutViewer(body))));
+    await w.enterText(find.byType(EditableText).first, '尾部记录');
+    await w.pumpAndSettle();
+    expect(
+      find.textContaining('  "value": "尾部记录"', findRichText: true),
+      findsWidgets,
+    );
+    expect(find.textContaining('12,000'), findsNothing);
+    expect(find.byTooltip('复制事件').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('日志查看支持折叠、损坏行及跨事件前后查找', (w) async {
+    final body = [
+      '{"type":"first","label":"match"}',
+      'invalid',
+      '{"type":"last","label":"match"}',
+    ].join('\n');
+    await w.pumpWidget(TestPage(home: Scaffold(body: RolloutViewer(body))));
+    expect(find.textContaining('无法解析'), findsOneWidget);
+    await w.tap(find.text('1  first'));
+    await w.pumpAndSettle();
+    expect(
+      find.textContaining('"type": "first"', findRichText: true),
+      findsNothing,
+    );
+    await w.enterText(find.byType(EditableText).first, 'match');
+    await w.pumpAndSettle();
+    expect(find.text('1 / 2'), findsOneWidget);
+    await w.tap(find.byTooltip('下一个事件'));
+    await w.pumpAndSettle();
+    expect(find.text('3  last'), findsOneWidget);
+    await w.tap(find.byTooltip('上一个事件'));
+    await w.pumpAndSettle();
+    expect(find.text('1  first'), findsOneWidget);
   });
 
   test('多会话 ZIP 只含预览中的普通与归档日志，脱敏全部供应商并隔离临时会话', () async {
@@ -396,7 +672,9 @@ void main() {
       expect(find.text('保存 ZIP 文件').hitTestable(), findsOneWidget);
       await w.tap(find.text('匹配一'));
       await w.pumpAndSettle();
-      expect(find.textContaining('匹配二'), findsOneWidget);
+      await w.enterText(find.byType(EditableText).first, '匹配二');
+      await w.pumpAndSettle();
+      expect(find.byTooltip('复制事件'), findsOneWidget);
       await w.tap(find.text('匹配一'));
       await w.pumpAndSettle();
       expect(find.textContaining('匹配二'), findsNothing);
@@ -424,7 +702,7 @@ void main() {
     await tester.tap(find.byTooltip('对话操作'));
     await tester.pumpAndSettle();
     expect(find.text('导出 Markdown'), findsNothing);
-    await tester.tap(find.text('导出对话记录'));
+    await tester.tap(find.text('导出会话'));
     await tester.pumpAndSettle();
     expect(selected, same(thread));
   });

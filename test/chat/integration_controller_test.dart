@@ -869,11 +869,11 @@ void main() {
   );
 
   test(
-    'Local summary respects input cap and ignores failed replies and other drafts',
+    'Chat omits old excerpts and isolates failed replies and other drafts',
     () async {
       final c = chat.controller;
       final limited = _a.withOptions(
-        // Keep the tool schema fixed so the 540-token input cap exercises summary truncation.
+        // Keep the tool schema fixed so the 540-token input cap exercises context truncation.
         const ModelOptions(
           contextWindow: 840,
           outputBudget: 300,
@@ -881,8 +881,7 @@ void main() {
         ),
       );
       await c.applyBook(Book([limited, _b]));
-      await c.toggleSummary();
-      expect(chat.state.compress, isTrue);
+
       c.updateDraft('另一条草稿');
       c.newChat();
       chat.answer = '早先的回答' * 100;
@@ -896,8 +895,8 @@ void main() {
       final messages = chat.requests.last.input;
       final payload = jsonEncode(messages);
       expect(chat.tools.last, contains('local_time'));
-      expect(payload, contains('早先的问题'));
-      expect(payload, contains('早先的回答'));
+      expect(payload, isNot(contains('早先的问题')));
+      expect(payload, isNot(contains('早先的回答')));
       expect(payload, isNot(contains('失败片段')));
       expect(payload, isNot(contains('失败问题')));
       expect(payload, isNot(contains('另一条草稿')));
@@ -905,8 +904,8 @@ void main() {
       final stored = (await c.store.load()).singleWhere(
         (v) => v.id == chat.thread.id,
       );
-      expect(stored.turns.last.current.compacted, contains('早先的问题'));
-      expect(stored.turns.last.current.compacted, isNot(contains('失败片段')));
+      expect(stored.turns.last.current.compacted, isNull);
+      expect(stored.turns.first.answer, '早先的回答' * 100);
       expect(
         estimateMessageTokens(messages) +
             estimateTokens(chat.requests.last.gateway.instructions) +

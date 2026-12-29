@@ -192,70 +192,97 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
         first.query != null ||
         first.error != null;
     final show = expanded && canExpand;
-    final web = steps.every((step) => step.web);
-    final title = grouped
-        ? '${web ? "联网活动" : "工具调用"} · ${steps.length} 项'
-        : first.title;
-    final statuses = steps.map(_status).toSet();
     final total = <Uri>{for (final step in steps) ...step.sources.keys}.length;
-    final status = statuses.length == 1
-        ? statuses.single
-        : ['进行中', '失败', '已中断'].where(statuses.contains).join(' · ');
-    final preview = !grouped && web && !show
-        ? first.query ?? first.sources.keys.firstOrNull?.host
-        : null;
-
+    final statuses = steps.map(_status).toSet();
+    final summary = ['进行中', '失败', '已中断'].where(statuses.contains).join(' · ');
+    final compact = grouped && !show && steps.length > 4;
+    final visible = compact
+        ? [steps.first, ...steps.skip(steps.length - 2)]
+        : steps;
     return Material(
       color: Colors.transparent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            expanded: canExpand ? expanded : null,
-            button: canExpand,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: canExpand
-                  ? () => setState(() => expanded = !expanded)
-                  : null,
+          if (grouped)
+            InkWell(
+              onTap: () => setState(() => expanded = !expanded),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: _ActivityLine(
-                  title: title,
-                  status: status,
-                  preview: preview,
-                  duration: grouped ? null : first.duration,
-                  sourceCount: grouped && show ? 0 : total,
-                  expanded: canExpand ? show : null,
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Row(
+                  children: [
+                    Icon(
+                      show ? LumaIcons.down : LumaIcons.next,
+                      color: context.secondary,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        [
+                          '${steps.length} 项操作',
+                          if (total > 0 && !show) '$total 个来源',
+                          if (compact && summary.isNotEmpty) summary,
+                        ].join(' · '),
+                        style: context.small,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ),
-          if (show)
-            Container(
-              margin: const EdgeInsetsDirectional.only(start: 8, bottom: 4),
-              padding: const EdgeInsetsDirectional.only(start: 12),
-              decoration: BoxDecoration(
-                border: BorderDirectional(
-                  start: BorderSide(color: context.line, width: 2),
-                ),
+          for (final (index, step) in visible.indexed) ...[
+            if (compact && index == 1)
+              TextButton(
+                onPressed: () => setState(() => expanded = true),
+                child: Text('展开其余 ${steps.length - 3} 项'),
               ),
+            Container(
+              margin: EdgeInsetsDirectional.only(start: grouped ? 7 : 0),
+              padding: EdgeInsetsDirectional.only(start: grouped ? 12 : 0),
+              decoration: grouped
+                  ? BoxDecoration(
+                      border: BorderDirectional(
+                        start: BorderSide(color: context.line, width: 2),
+                      ),
+                    )
+                  : null,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final step in steps) ...[
-                    if (grouped)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
+                  Semantics(
+                    expanded: canExpand ? show : null,
+                    button: canExpand,
+                    child: InkWell(
+                      onTap: canExpand
+                          ? () => setState(() => expanded = !expanded)
+                          : null,
+                      borderRadius: BorderRadius.circular(10),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
                         child: _ActivityLine(
                           title: step.title,
                           status: _status(step),
+                          preview: !show && step.web
+                              ? step.query ??
+                                    step.sources.keys.firstOrNull?.host
+                              : null,
+                          technical: step.needsApproval,
                           duration: step.duration,
-                          sourceCount: step.sources.length,
+                          sourceCount: grouped && !show
+                              ? 0
+                              : step.sources.length,
+                          expanded: !grouped && canExpand ? show : null,
                         ),
                       ),
+                    ),
+                  ),
+                  if (show) ...[
                     if (step.query case final query?)
-                      Text(query, style: context.small),
+                      Text(
+                        query,
+                        style: context.small.copyWith(fontFamily: 'monospace'),
+                      ),
                     if (step.error case final error?)
                       Text(
                         error,
@@ -290,6 +317,7 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
                 ],
               ),
             ),
+          ],
         ],
       ),
     );
@@ -298,11 +326,13 @@ class _ToolActivityCardState extends State<ToolActivityCard> {
 
 class _ActivityLine extends StatelessWidget {
   final String title, status;
+  final bool technical;
   final String? duration, preview;
   final int sourceCount;
   final bool? expanded;
   const _ActivityLine({
     required this.title,
+    required this.technical,
     required this.status,
     required this.sourceCount,
     this.duration,
@@ -330,7 +360,11 @@ class _ActivityLine extends StatelessWidget {
     return Row(
       spacing: 6,
       children: [
-        Icon(icon, size: 16, color: color),
+        Icon(
+          technical && status == '已完成' ? LumaIcons.code : icon,
+          size: 16,
+          color: color,
+        ),
         Expanded(
           child: Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -339,25 +373,30 @@ class _ActivityLine extends StatelessWidget {
               Text(
                 title,
                 style: context.small.copyWith(
+                  fontFamily: technical ? 'monospace' : null,
                   fontSize: 14,
                   color: context.ink,
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              Text(
-                [
-                  status,
-                  ?duration,
-                  if (sourceCount > 0) '$sourceCount 个来源',
-                ].join(' · '),
-                style: context.small.copyWith(color: color),
-              ),
               if (preview != null)
                 Text(
                   preview!.replaceAll(RegExp(r'[\n\t\r]'), ' '),
-                  style: context.small,
-                  maxLines: 1,
+                  style: context.small.copyWith(
+                    fontFamily: 'monospace',
+                    color: context.ink,
+                  ),
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
+                ),
+              if (status != '已完成' || duration != null || sourceCount > 0)
+                Text(
+                  [
+                    if (status != '已完成') status,
+                    ?duration,
+                    if (sourceCount > 0) '$sourceCount 个来源',
+                  ].join(' · '),
+                  style: context.small.copyWith(color: color),
                 ),
             ],
           ),

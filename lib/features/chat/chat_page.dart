@@ -12,6 +12,7 @@ import '../../models.dart';
 import '../../popover.dart';
 import '../../preferences.dart';
 import '../../settings.dart';
+import '../providers/provider_edits.dart';
 import '../../stats.dart';
 import '../../services/diagnostics/trace_store.dart';
 import '../../style.dart';
@@ -128,6 +129,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) chat.speech.checkFiles();
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
       chat.flush();
@@ -177,6 +179,20 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final i = position ?? book.index;
     final draft = i == book.items.length ? Gateway.fresh() : book.items[i];
     final first = position == null && !draft.ready;
+    final ProviderEdits edits;
+    final Gateway initial;
+    try {
+      edits = await ProviderEdits.open(
+        chat.vault,
+        draft,
+        adding: i == book.items.length,
+      );
+      initial = edits.initial;
+    } catch (_) {
+      if (mounted) toast(context, '无法读取未完成的供应商配置');
+      return;
+    }
+    if (!mounted) return;
     Future<bool> save(Gateway v) async {
       if (!mounted) return false;
       if (chat.damagedConfig &&
@@ -199,14 +215,19 @@ class _ChatPageState extends ConsumerState<ChatPage>
       return mounted && identical(book, next);
     }
 
-    final v = await Navigator.push<Gateway>(
+    await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            Settings(draft, chat.ledger, onStart: first ? save : null),
+        builder: (_) => Settings(
+          initial,
+          chat.ledger,
+          edits: edits,
+          first: first,
+          onSave: save,
+          confirmReplacement: chat.damagedConfig,
+        ),
       ),
     );
-    if (v != null) await save(v);
   }
 
   Future<void> choose() async {
@@ -215,8 +236,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final view = _view;
     final v = await snapPanel<(int, String)>(
       context,
-      (controller) =>
-          Chooser(book, scrollController: controller, onFavorite: c.favorite),
+      (controller) => Chooser(
+        book,
+        scrollController: controller,
+        onOrder: c.saveModelOrder,
+      ),
     );
     if (v == null || !mounted || view != _view) return;
     final (i, op) = v;
@@ -383,19 +407,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
         !c.busy && last ? () => send(retry: true) : null,
         key: ValueKey(turn.id),
         busy: c.busy,
+        speech: c.speech,
         connection: last ? c.connectionOf(t) : null,
         runStatus: last && c.busy ? c.statusOf(t) : null,
         ledger: c.ledger,
         thread: t,
-        onTrace: t.temporary || TraceStore.from(c.vault) == null
-            ? null
-            : (id) => showTracePage(
-                context,
-                t,
-                c.ledger,
-                requestId: id,
-                secrets: [for (final g in c.book.items) g.key],
-              ),
         onChanged: () => c.save(t),
         onContinue: last ? () => send(retry: true, more: true) : null,
         onBranch: () => c.fork(i),
@@ -409,11 +425,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
         anchor,
         thread,
         chat.ledger,
-        save: chat.save,
         secrets: [for (final g in chat.book.items) g.key],
       );
 
-  Future<void> options(BuildContext anchor, Thread t, bool compress) async {
+  Future<void> options(BuildContext anchor, Thread t) async {
     final hasUsage = chat.ledger.forSession(t.id).isNotEmpty;
     final op = await popover<Object>(
       anchor,
@@ -438,20 +453,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 icon: const Icon(LumaIcons.folder),
                 menu: threadActionMenu(t, export: true),
               ),
-            if (!t.temporary && TraceStore.from(chat.vault) != null)
-              MenuRow(
-                '本机调试记录',
-                () => select('trace'),
-                icon: const Icon(LumaIcons.diagnostics),
-                checked: t.debugLogging,
-              ),
-            Divider(height: 12, indent: 12, endIndent: 12, color: c.line),
-            MenuRow(
-              '保留早期摘录',
-              () => select('summary'),
-              icon: const Icon(LumaIcons.summary),
-              checked: compress,
-            ),
           ]);
         },
       ),
@@ -460,8 +461,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     );
     if (!mounted || t != chat.current) return;
     switch (op) {
-      case 'trace':
-        await exportRecords(context, t);
       case 'search':
         findInChat(t);
       case 'usage':
@@ -474,8 +473,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
           save: chat.save,
           onExport: exportRecords,
         );
-      case 'summary':
-        chat.toggleSummary();
     }
   }
 
@@ -539,15 +536,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Widget _messages(ChatState state) {
     final t = state.thread;
     if (t == null || t.turns.isEmpty) {
-      return Welcome(
-        (s) {
-          input.text = s;
-          chat.updateDraft(s);
-          focus.requestFocus();
-        },
-        g.ready,
-        setup,
-      );
+      return Welcome(g.ready, setup);
     }
     return FollowChat.turns(
       key: followKey,
@@ -740,10 +729,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
     required bool returnToList,
   }) {
     final active = state.busy, t = state.thread;
+    final hasMessages = t != null && t.turns.isNotEmpty;
     final hasOptions =
         t != null &&
-        (t.turns.isNotEmpty ||
-            !t.temporary && TraceStore.from(chat.vault) != null);
+        (hasMessages || !t.temporary && TraceStore.from(chat.vault) != null);
     final assistant = chat.assistant;
     prism.ButtonStyle toolbarStyle({bool primary = false}) =>
         prism.ButtonStyle.from(
@@ -784,7 +773,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
           ),
           // Mirror the optional action so the text itself
           // stays on the chat column's center line.
-          if (hasOptions) const SizedBox(width: 48),
+          if (hasMessages) const SizedBox(width: 48),
+          ListenableBuilder(
+            listenable: chat.speech,
+            builder: (_, child) =>
+                SizedBox(width: chat.speech.configured ? 48 : 0),
+          ),
           Expanded(
             child: Center(
               child: LumaGlass(
@@ -809,21 +803,44 @@ class _ChatPageState extends ConsumerState<ChatPage>
               ),
             ),
           ),
+          ListenableBuilder(
+            listenable: chat.speech,
+            builder: (_, child) {
+              final speech = chat.speech;
+              if (!speech.configured) return const SizedBox.shrink();
+              final enabled = speech.automatic;
+              return prism.IconButton(
+                tooltip: enabled ? '关闭自动朗读' : '开启自动朗读',
+                style: toolbarStyle(primary: enabled),
+                icon: Icon(
+                  enabled ? LumaIcons.speech : LumaIcons.muted,
+                  size: 21,
+                ),
+                onPressed: () {
+                  final current = active ? t?.turns.lastOrNull?.current : null;
+                  speech.toggle(current: current, text: current?.answer ?? '');
+                  toast(context, speech.automatic ? '已开启自动朗读' : '已关闭自动朗读');
+                },
+              );
+            },
+          ),
           if (hasOptions)
             Builder(
               builder: (anchor) => prism.IconButton(
                 tooltip: '对话选项',
                 style: toolbarStyle(),
                 icon: const Icon(LumaIcons.more, size: 21),
-                onPressed: () => options(anchor, t, state.compress),
+                onPressed: () => options(anchor, t),
               ),
             ),
-          prism.IconButton(
-            tooltip: '新对话',
-            style: toolbarStyle(primary: true),
-            onPressed: newChat,
-            icon: const Icon(LumaIcons.compose, size: 22),
-          ),
+          if (hasMessages)
+            prism.IconButton(
+              tooltip: '新对话',
+              style: toolbarStyle(primary: true),
+              onPressed: newChat,
+              icon: const Icon(LumaIcons.compose, size: 22),
+            ),
+          if (!hasOptions) const SizedBox(width: 48),
         ],
       ),
     );

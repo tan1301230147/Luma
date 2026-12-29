@@ -8,7 +8,12 @@ val supportedAbis = setOf("arm64-v8a", "armeabi-v7a")
 val targetAbi = System.getenv("LUMA_ABI") ?: "arm64-v8a"
 require(targetAbi in supportedAbis)
 android {
-    packaging { jniLibs { excludes += (supportedAbis - targetAbi + setOf("x86", "x86_64")).map { "lib/$it/**" } } }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += (supportedAbis - targetAbi + setOf("x86", "x86_64")).map { "lib/$it/**" }
+        }
+    }
     namespace = "dev.luma.luma_agent"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = "28.2.13676358"

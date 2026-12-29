@@ -111,6 +111,11 @@ class _Session {
     await w.pumpAndSettle();
   }
 
+  Future<void> back() async {
+    await w.binding.handlePopRoute();
+    await w.pumpAndSettle();
+  }
+
   Future<void> custom() async {
     await tap(find.text(_setup));
     await tap(find.text('OpenAI'));
@@ -125,6 +130,29 @@ class _Session {
 
 void main() {
   setUpMobileViewport();
+  testWidgets('未填完的供应商重启后可继续填写，不会替换有效配置', (w) async {
+    final s = _Session(w);
+    await s.start();
+    await s.custom();
+    await s.type(_address, 'https://');
+    await s.type(_credential, _key);
+    await w.binding.handlePopRoute();
+    await w.pumpAndSettle();
+    expect(find.text(_setup), findsOneWidget);
+    expect(s.vault.values['gateway'], isNull);
+    await w.pumpWidget(const SizedBox.shrink());
+    await s.start();
+    await s.tap(find.text(_setup));
+    expect(w.widget<LumaField>(_address).controller.text, 'https://');
+    expect(w.widget<LumaField>(_credential).controller.text, _key);
+    await s.type(_address, _url);
+    await s.type(_credential, 'updated');
+    await s.type(_model, 'demo');
+    await w.binding.handlePopRoute();
+    await w.pumpAndSettle();
+    expect(s.saved.key, 'updated');
+    expect(s.requests, isEmpty);
+  });
   testWidgets('首次手动配置同页完成，主动发送收到首答，重启后直接聊天', (w) async {
     final s = _Session(w);
     await s.start();
@@ -132,7 +160,7 @@ void main() {
     await s.type(_address, _url);
     await s.type(_credential, _key);
     await s.type(_model, ' demo ');
-    await s.tap(find.text('保存配置'));
+    await s.back();
     expect(s.saved.provider, '自定义');
     expect(s.saved.model, 'demo');
     expect(s.saved.key, _key);
@@ -142,7 +170,7 @@ void main() {
     await s.type(find.byType(TextField), '你好');
     expect(s.requests, isEmpty);
     await s.tap(find.byTooltip('发送'));
-    expect(s.taps, 9);
+    expect(s.taps, 8);
     expect(s.requests.single.gateway.model, 'demo');
     expect(s.requests.single.input.last['content'], '你好');
     expect(find.byTooltip('沉浸阅读'), findsOneWidget);
@@ -176,12 +204,12 @@ void main() {
     expect(find.text('Claude Messages'), findsOneWidget);
     expect(find.textContaining('可能产生费用'), findsOneWidget);
     await s.type(_credential, _key);
-    await s.tap(find.text('保存配置'));
+    await s.back();
     expect(s.saved.protocol, 'anthropic');
     expect(s.saved.defaultId, presetModels['Anthropic']!.first);
     expect(s.saved.key, _key);
     expect(s.requests, isEmpty);
-    expect(s.taps, 5);
+    expect(s.taps, 4);
   });
 
   for (final (family, protocol, endpoint) in [
@@ -212,7 +240,7 @@ void main() {
       expect(find.text('Responses'), findsNothing);
       await s.tap(find.widgetWithText(LumaChoice, family));
       expect(find.textContaining(endpoint), findsOneWidget);
-      await s.tap(find.text('保存配置'));
+      await s.back();
       expect(s.saved.provider, '自定义');
       expect(s.saved.protocol, protocol);
       expect(s.saved.url, _url);
@@ -235,7 +263,7 @@ void main() {
     final s = _Session(w);
     await s.start();
     await s.tap(find.text(_setup));
-    await s.tap(find.text('保存配置'));
+    await s.tap(find.text('能力测试'));
     expect(find.widgetWithText(LumaField, '请填写 API Key'), findsOneWidget);
     expect(s.vault.values['gateway'], isNull);
     expect(s.requests, isEmpty);
@@ -246,7 +274,7 @@ void main() {
     await s.vault.save('theme', {'mode': 'dark', 'zoom': 130});
     await s.start();
     await s.custom();
-    await s.tap(find.text('保存配置'));
+    await s.tap(find.text('能力测试'));
     expect(find.textContaining('请输入完整供应商地址').hitTestable(), findsOneWidget);
     expect(find.widgetWithText(LumaField, '请填写模型 ID 或拉取模型'), findsOneWidget);
     await s.type(_address, _url);
@@ -261,20 +289,22 @@ void main() {
     expect(find.textContaining('手动填写模型 ID'), findsOneWidget);
     expect(find.text(_url), findsOneWidget);
     await s.type(_model, 'demo');
-    await s.tap(find.text('保存配置'));
+    await s.back();
     expect(s.saved.model, 'demo');
     expect(s.saved.key, _key);
     expect(s.requests, isEmpty);
   });
 
-  testWidgets('新填密钥换址后整理空白，保存、拉取和测试仍需确认，放弃草稿不写入', (w) async {
+  testWidgets('新填密钥换址后整理空白，保存、拉取和测试仍需确认，取消不应用到新地址', (w) async {
     final s = _Session(w);
     await s.start();
     await s.tap(find.text(_setup));
     await s.type(_credential, ' $_key ');
+    await w.pump(const Duration(seconds: 1));
+    expect(s.saved.url, services['OpenAI']);
     await s.type(_address, _url);
     await s.type(_credential, _key);
-    for (final action in ['保存配置', '拉取模型', '能力测试']) {
+    for (final action in ['拉取模型', '能力测试']) {
       await s.tap(find.text(action));
       expect(find.text('确认更换供应商'), findsOneWidget);
       expect(find.textContaining(_url), findsWidgets);
@@ -289,9 +319,11 @@ void main() {
     await w.pumpAndSettle();
     await w.binding.handlePopRoute();
     await w.pumpAndSettle();
-    await s.tap(find.text('放弃'));
-    expect(find.text(_setup), findsOneWidget);
-    expect(s.vault.values['gateway'], isNull);
+    expect(find.text('确认更换供应商'), findsOneWidget);
+    await s.tap(find.text('取消'));
+    expect(find.text('供应商配置'), findsNothing);
+    expect(s.saved.url, services['OpenAI']);
+    expect(s.saved.key, _key);
     expect(s.requests, isEmpty);
   });
 
@@ -300,14 +332,16 @@ void main() {
     await s.start();
     await s.type(find.byType(TextField), '先写好问题');
     await s.tap(find.byTooltip('发送'));
-    await s.type(find.widgetWithText(LumaField, services['OpenAI']!), _url);
     s.vault.reject = true;
-    await s.tap(find.text('保存配置'));
+    await s.type(find.widgetWithText(LumaField, services['OpenAI']!), _url);
+    await s.back();
     expect(find.text('供应商配置保存失败'), findsOneWidget);
-    expect(find.text(_url), findsOneWidget);
     expect(s.vault.values['gateway'], isNull);
+    expect(find.text('先写好问题'), findsOneWidget);
     s.vault.reject = false;
-    await s.tap(find.text('保存配置'));
+    await s.tap(find.text(_setup));
+    expect(find.text(_url), findsOneWidget);
+    await s.back();
     expect(find.text('先写好问题'), findsOneWidget);
     expect(s.saved.url, _url);
     expect(s.requests, isEmpty);

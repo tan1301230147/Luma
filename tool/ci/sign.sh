@@ -16,6 +16,8 @@ python3 - "$apk" "$ARCH" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
     libs={p for p in apk.namelist() if p.startswith('lib/') and p.endswith('.so')}
-    assert libs=={'lib/'+sys.argv[2]+'/lib'+name+'.so' for name in ('app','flutter','aimux_dart','aimux_ffi','luma_core')},libs
+    assert all(apk.getinfo(p).compress_type == zipfile.ZIP_DEFLATED for p in libs), 'Uncompressed native library'
+    assert libs=={'lib/'+sys.argv[2]+'/lib'+name+'.so' for name in ('app','flutter','aimux_dart','aimux_ffi','luma_core',
+        'dartjni','flutter_soloud_plugin','onnxruntime','sherpa-onnx-c-api','sherpa-onnx-cxx-api')},libs
 PY
 

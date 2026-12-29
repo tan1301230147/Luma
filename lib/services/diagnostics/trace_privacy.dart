@@ -90,7 +90,18 @@ class _Scrubber {
     for (final secret in secrets) {
       // Short local placeholders (e.g. "1") are common in request numbers
       // and timestamps. Explicit auth fields are removed regardless of size.
-      if (secret.length < 6 && safe != secret) continue;
+      if (secret.length < 6 && safe != secret) {
+        if (secret.length >= 3 && safe.contains(secret)) {
+          final token = RegExp(
+            r'(?<![\p{L}\p{N}_.:-])' +
+                RegExp.escape(secret) +
+                r'(?![\p{L}\p{N}_.:-])',
+            unicode: true,
+          );
+          safe = safe.replaceAll(token, _hidden);
+        }
+        continue;
+      }
       safe = safe.replaceAll(secret, _hidden);
     }
     safe = safe

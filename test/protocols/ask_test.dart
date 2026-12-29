@@ -138,7 +138,7 @@ void main() {
       ('Anthropic', 'anthropic', 'claude-sonnet-4-6'),
       ('Gemini', 'gemini', 'gemini-4-carbon'),
     ]) {
-      test('Ask $protocol 关闭工具和历史，关闭详情仍保留用量', () async {
+      test('Ask $protocol 关闭工具和历史，日志只记录标题结果与用量', () async {
         final target = Gateway(
           provider: provider,
           protocol: protocol,
@@ -148,7 +148,7 @@ void main() {
           prompt: 'private persona',
           reasoning: {model: protocol == 'responses' ? 'persistent' : 'high'},
         );
-        final thread = Thread(g.url)..debugLogging = false;
+        final thread = Thread(g.url);
         final requests = <Json>[];
         server.listen((req) async {
           requests.add(jsonDecode(await utf8.decoder.bind(req).join()));
@@ -208,7 +208,7 @@ void main() {
           expect(body.containsKey(key), isFalse, reason: key);
         }
         final store = TraceStore.from(ledger.vault)!;
-        expect(await store.read(thread.id), isEmpty);
+        expect(await store.read(thread.id), hasLength(1));
         final disk = Ledger(ledger.vault);
         await disk.load();
         final row = disk.forSession(thread.id).single;
@@ -219,7 +219,8 @@ void main() {
           disk.rows,
           requestId: row.id,
         );
-        expect(preview.files.values.single, isNot(contains('短标题')));
+        expect(preview.files.values.single, contains('短标题'));
+        expect(preview.files.values.single, isNot(contains('示例正文')));
         expect(preview.missingUsage, 0);
       });
     }

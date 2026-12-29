@@ -15,6 +15,10 @@ Future<void> main() async {
       'Lucide Icons',
     ], await rootBundle.loadString('notices/lucide.txt'));
     yield LicenseEntryWithLineBreaks(const [
+      'ONNX Runtime',
+      'flutter_soloud',
+    ], await rootBundle.loadString('notices/speech.txt'));
+    yield LicenseEntryWithLineBreaks(const [
       'prism_ui',
     ], await rootBundle.loadString('notices/prism_ui-NOTICE.txt'));
   });

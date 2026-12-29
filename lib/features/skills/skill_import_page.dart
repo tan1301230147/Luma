@@ -168,7 +168,6 @@ class _SkillImportState extends State<_SkillImportPage> {
             controller: c,
             enabled: !busy,
             autocorrect: false,
-            enableSuggestions: false,
             decoration: InputDecoration(labelText: label, hintText: hint),
           ),
         );
@@ -206,7 +205,6 @@ class _SkillImportState extends State<_SkillImportPage> {
           enabled: !busy,
           keyboardType: TextInputType.url,
           autocorrect: false,
-          enableSuggestions: false,
           decoration: const InputDecoration(
             labelText: '技能地址',
             hintText: 'https://github.com/owner/repo',

@@ -197,10 +197,9 @@ void main() {
     expect(inherited.missing, 0);
   });
 
-  test('关闭详细采集时有用量就只提示缺详情，清除后关联按请求去重', () async {
+  test('旧记录有用量就只提示缺详情，清除后关联按请求去重', () async {
     final turn = Turn('Q', g.model)..answer = 'A';
     thread.turns.add(turn);
-    thread.debugLogging = false;
     final meter = Meter(
       g,
       false,

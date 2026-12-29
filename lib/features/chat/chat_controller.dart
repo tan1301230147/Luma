@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show Listenable, ValueNotifier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agent.dart';
+import '../../services/speech/controller.dart';
 import '../../services/agent/interactive_tools.dart';
 import '../../data.dart';
 import '../../file_vault.dart';
@@ -51,7 +52,6 @@ class ChatState {
   final bool busy;
   final String? notice;
   final String? effort;
-  final bool compress;
   final bool? search;
   const ChatState(
     this.phase,
@@ -59,14 +59,14 @@ class ChatState {
     this.thread,
     this.busy,
     this.effort,
-    this.search,
-    this.compress, {
+    this.search, {
     this.notice,
   });
 }
 
 class ChatController extends Notifier<ChatState> {
   late final Vault vault;
+  late final SpeechController speech;
   late final ConversationStore store;
   late final Ledger ledger;
   late final AssistantStore assistants;
@@ -82,7 +82,6 @@ class ChatController extends Notifier<ChatState> {
   Thread? current;
   String? effort;
   bool? search;
-  bool compress = false;
   final _runs = <String, _ChatRun>{};
   final _backgroundTemporary = <Thread>{};
   final _options = Expando<_ChatOptions>();
@@ -192,10 +191,13 @@ class ChatController extends Notifier<ChatState> {
   ChatState build() {
     vault = ref.watch(vaultProvider);
     ledger = ref.watch(ledgerProvider);
+    speech = SpeechController(vault, notice: (message) => refresh(message));
+    unawaited(speech.load());
     store = ConversationStore(vault);
     assistants = AssistantStore(vault, reload: _reloadAssistants);
     skills = SkillStore(vault);
     ref.onDispose(() {
+      speech.dispose();
       _draftRevision.dispose();
       _draft?.cancel();
       _anchor?.cancel();
@@ -209,16 +211,8 @@ class ChatController extends Notifier<ChatState> {
     return _view();
   }
 
-  ChatState _view([String? notice]) => ChatState(
-    _phase,
-    book,
-    current,
-    busy,
-    effort,
-    search,
-    compress,
-    notice: notice,
-  );
+  ChatState _view([String? notice]) =>
+      ChatState(_phase, book, current, busy, effort, search, notice: notice);
   void refresh([String? notice]) {
     _sections = null;
     if (alive) state = _view(notice);
@@ -264,11 +258,6 @@ class ChatController extends Notifier<ChatState> {
       if (!alive) return;
       await McpService.instance.load(vault);
       if (!alive) return;
-      try {
-        compress = await vault.read('summarize') == true;
-      } catch (_) {
-        compress = false;
-      }
       final threads = await store.load();
       if (!alive) return;
       all
@@ -334,16 +323,6 @@ class ChatController extends Notifier<ChatState> {
     effort = level.isEmpty || level == defaults.effort ? null : level;
     search = webSearch == false && defaults.uses('web_search') ? false : null;
     refresh();
-  }
-
-  Future<void> toggleSummary() async {
-    try {
-      await vault.save('summarize', !compress);
-      compress = !compress;
-      refresh();
-    } catch (_) {
-      refresh('无法保存上下文设置');
-    }
   }
 
   Future<void> applyBook(
@@ -418,28 +397,33 @@ class ChatController extends Notifier<ChatState> {
     }
   }
 
-  Future<void> favorite(int i, String id) async {
-    if (assistants.migrationPending) {
-      refresh('请先在助手页重试保存配置迁移');
-      return;
-    }
-    final copy = [...book.items];
-    copy[i] = copy[i].toggleFavorite(id);
-    final next = Book(copy, book.index, book.titleGeneration);
+  Future<void> saveModelOrder(Book next) async {
+    if (assistants.migrationPending) throw StateError('助手配置待迁移');
+    final before = book;
     await vault.save('gateway', next.toJson());
     if (!alive) return;
-    final updated = next.items[i];
-    book = Book(
-      [
-        for (final g in book.items)
-          if (g.id == updated.id)
-            Gateway.from({...g.toJson(), 'favorites': updated.favorites})
-          else
-            g,
-      ],
-      book.index,
-      book.titleGeneration,
-    );
+    if (identical(before, book)) {
+      book = next;
+    } else {
+      // A different conversation may have become active during the write.
+      final updated = {for (final g in next.items) g.id: g};
+      book = Book(
+        [
+          for (final g in book.items)
+            if (updated[g.id] case final change?)
+              Gateway.from({
+                ...g.toJson(),
+                'models': change.ids,
+                'favorites': change.favorites,
+                'favoriteRanks': change.favoriteRanks,
+              })
+            else
+              g,
+        ],
+        book.index,
+        book.titleGeneration,
+      );
+    }
     refresh();
   }
 
@@ -492,6 +476,7 @@ class ChatController extends Notifier<ChatState> {
   void _activate(Thread? value) {
     _submission++;
     final old = current;
+    speech.stop();
     current = value;
     if (value != null) _backgroundTemporary.remove(value);
     if (old != null && !identical(old, value)) {
@@ -707,7 +692,10 @@ class ChatController extends Notifier<ChatState> {
     refresh();
   }
 
-  void stop() => _runs[current?.id]?.stop();
+  void stop() {
+    speech.stop();
+    _runs[current?.id]?.stop();
+  }
 
   Future<void> undoContinuation(Turn turn) async {
     final thread = current;
@@ -718,6 +706,7 @@ class ChatController extends Notifier<ChatState> {
         !turn.canUndoContinuation) {
       return;
     }
+    speech.stop();
     turn.undoContinuation();
     await save(thread);
   }
@@ -905,7 +894,6 @@ class ChatController extends Notifier<ChatState> {
       retry: retry,
       partial: partial,
       functions: functions,
-      compress: compress,
     );
     if (needs) t.confirmEndpoint(g.url);
     final turn =
@@ -968,6 +956,7 @@ class ChatController extends Notifier<ChatState> {
     if (selected.isNotEmpty) skills.addListener(checkGrants);
     if (mcpTools.isNotEmpty) McpService.instance.addListener(checkGrants);
     final version = turn.current;
+    if (current == t) speech.begin(version);
     if (plan.compacted != null) version.compacted = plan.compacted;
     _draft?.cancel();
     var error = '';
@@ -1024,6 +1013,7 @@ class ChatController extends Notifier<ChatState> {
         (delta) {
           if (!accepting()) return;
           version.appendText(delta);
+          if (current == t) speech.append(version, delta);
           changed();
         },
         (note) {
@@ -1079,6 +1069,7 @@ class ChatController extends Notifier<ChatState> {
       McpService.instance.removeListener(checkGrants);
       session.stop();
       run.finish();
+      speech.finish(version, stopped: agent.stopped || error.isNotEmpty);
       turn.finish(error: error, stopped: agent.stopped);
       if (all.contains(t)) await save(t, repaint: false);
       _runs.remove(t.id);

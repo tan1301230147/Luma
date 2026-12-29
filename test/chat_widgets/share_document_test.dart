@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import '../support/fixtures.dart' show Memory;
 import '../support/test_page.dart';
+import '../support/text_input.dart';
 import '../support/viewports.dart';
 
 class _Title {
@@ -125,6 +126,14 @@ void main() {
     await w.tap(find.text('打开'));
     await w.pumpAndSettle();
   }
+
+  testWidgets('分享 Markdown 文件名使用普通键盘，支持组字和复制粘贴', (w) async {
+    await open(w, configured: false);
+    await checkTextEditing(w, find.byType(EditableText));
+    await w.tap(find.text('保存文档'));
+    await w.pumpAndSettle();
+    expect(files.single.$1, '中文.md');
+  });
 
   for (final size in Viewports.all) {
     testWidgets('分享面板底部只有一个通栏保存按钮，键盘打开仍可操作 $size', (w) async {

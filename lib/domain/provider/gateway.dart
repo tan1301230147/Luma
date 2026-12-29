@@ -85,6 +85,7 @@ class Gateway {
 
   final Map<String, ModelOptions> modelOptions;
   final List<String> favorites, recent;
+  final Map<String, int> favoriteRanks;
   final Map<String, String> reasoning;
   final Map<String, List<String>> levels;
   final List<String>? _apiTools;
@@ -135,6 +136,7 @@ class Gateway {
     String? protocol,
     this.modelOptions = const {},
     this.favorites = const [],
+    this.favoriteRanks = const {},
     this.recent = const [],
     this.url = 'https://api.openai.com/v1',
     this.model = defaultModel,
@@ -185,6 +187,7 @@ class Gateway {
       'protocol': protocol,
     'modelOptions': _savedOptions,
     'favorites': favorites,
+    if (favoriteRanks.isNotEmpty) 'favoriteRanks': favoriteRanks,
     'recent': recent,
     'provider': provider,
     'label': label,
@@ -287,6 +290,7 @@ class Gateway {
       protocol: j['protocol'],
       modelOptions: options,
       favorites: List<String>.from(j['favorites'] ?? const []),
+      favoriteRanks: Map<String, int>.from(j['favoriteRanks'] ?? const {}),
       recent: List<String>.from(j['recent'] ?? const []),
       provider: provider,
       label: j['label'] ?? '',

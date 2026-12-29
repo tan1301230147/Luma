@@ -35,7 +35,7 @@ void main() {
     ]);
     expect(find.text('已换算成本'), findsOneWidget);
     expect(find.text('¥0.0005012568'), findsWidgets);
-    expect(find.textContaining('另有 1 笔请求未换算'), findsOneWidget);
+    expect(find.textContaining('另有 1 笔请求未换算'), findsNothing);
     expect(find.textContaining(' · \$0.0580'), findsNothing);
   });
   testWidgets('时段分组标注用量不全，点时段标签能取消柱形筛选', (tester) async {
@@ -47,7 +47,7 @@ void main() {
     await tester.tapVisible(find.byKey(ValueKey(today)));
     for (final label in ['供应商', '模型']) {
       await tester.tapVisible(find.text(label).last);
-      expect(find.textContaining('22（部分） Tokens'), findsOneWidget);
+      expect(find.textContaining('22 Tokens'), findsOneWidget);
     }
     await tester.tapVisible(find.byTooltip('取消时段筛选'));
     expect(find.byTooltip('上一时段'), findsNothing);
@@ -120,7 +120,7 @@ void main() {
         'model': 'second',
       }),
     ]);
-    expect(find.text('420（部分）'), findsOneWidget);
+    expect(find.text('420'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('总成本')).dy,
       tester.getTopLeft(find.text('缓存命中率')).dy,
@@ -128,12 +128,12 @@ void main() {
     expect(fallback.data['total'], isNull);
     expect(find.text('15.0%'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
-    expect(find.text(r'$0.2500（部分）'), findsOneWidget);
+    expect(find.text(r'$0.2500'), findsNWidgets(2));
     await tester.tapVisible(find.byKey(ValueKey(day)));
-    expect(find.textContaining(r'总成本 $0.2500（部分）'), findsOneWidget);
+    expect(find.textContaining(r'总成本 $0.2500'), findsOneWidget);
     for (final (label, value) in [
       ('总请求数', '3'),
-      ('真实消耗 Tokens', '420（部分）'),
+      ('真实消耗 Tokens', '420'),
       ('缓存命中率', '15.0%'),
     ]) {
       await tester.tapVisible(find.text(label));
@@ -276,13 +276,13 @@ void main() {
     await tester.tapVisible(find.text('缓存命中率'));
     expect(find.textContaining('缓存命中率 0.0%'), findsOneWidget);
     await tester.tapVisible(find.byKey(ValueKey(yesterday)));
-    expect(find.textContaining('缓存命中率 —'), findsOneWidget);
+    expect(find.textContaining('缓存命中率 —'), findsNothing);
     await tester.tapVisible(find.text('真实消耗 Tokens'));
-    expect(find.textContaining('真实消耗 Tokens —'), findsOneWidget);
+    expect(find.textContaining('真实消耗 Tokens —'), findsNothing);
     await tester.tapVisible(find.byKey(ValueKey(today)));
     expect(find.textContaining('真实消耗 Tokens 0'), findsOneWidget);
     await tester.tapVisible(find.byTooltip('上一时段'));
-    expect(find.text('真实消耗 Tokens —'), findsOneWidget);
+    expect(find.text('真实消耗 Tokens —'), findsNothing);
     await tester.tapVisible(find.byTooltip('下一时段'));
     expect(find.text('真实消耗 Tokens 0'), findsOneWidget);
     await tester.tapVisible(find.byTooltip('更早的日期'));

@@ -5,13 +5,19 @@ extension _Composer on _ChatPageState {
     focus.unfocus();
     final view = _view;
     final defaults = chat.assistant.apply(book.active);
-    final options = await panel<ChatOptions>(
+    await panel<void>(
       context,
-      EffortPanel(defaults, selected: g.effort, search: g.uses('web_search')),
+      EffortPanel(
+        defaults,
+        selected: g.effort,
+        search: g.uses('web_search'),
+        onChanged: (options) {
+          if (mounted && view == _view) {
+            chat.applyChatOptions(options.effort, options.search);
+          }
+        },
+      ),
     );
-    if (options != null && mounted && view == _view) {
-      chat.applyChatOptions(options.effort, options.search);
-    }
   }
 
   Widget composer({

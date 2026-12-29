@@ -12,7 +12,6 @@ class ReplyUsage extends StatelessWidget {
   final String turnId;
   final String? sessionId;
   final String? attemptId;
-  final ValueChanged<String>? onTrace;
   final Widget Function(Widget? duration, VoidCallback? requests)?
   actionsBuilder;
   const ReplyUsage({
@@ -22,7 +21,6 @@ class ReplyUsage extends StatelessWidget {
     required this.turnId,
     this.sessionId,
     this.attemptId,
-    this.onTrace,
   });
 
   @override
@@ -56,7 +54,7 @@ class ReplyUsage extends StatelessWidget {
             fitContent: true,
           ),
           requests: () =>
-              panel<void>(context, _Requests(rows, onTrace), fitContent: true),
+              panel<void>(context, _Requests(rows), fitContent: true),
           style: context.small.copyWith(
             fontSize: 13,
             fontWeight: FontWeight.w500,
@@ -114,22 +112,26 @@ class _MetricSheet extends StatelessWidget {
     };
     final small = context.small.copyWith(fontFeatures: _figures, fontSize: 14);
     final strong = context.strong.copyWith(fontFeatures: _figures);
-    String partial(int n) => n > 0 && n < rows.length ? '（部分）' : '';
-    Widget line(String name, String value, {bool sub = false}) => Padding(
-      padding: EdgeInsets.only(left: sub ? 14 : 0, top: 7, bottom: 7),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        spacing: 12,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(name, style: sub ? small : strong),
-          _quantity(
-            value,
-            sub ? small.copyWith(color: context.ink, fontSize: 15) : strong,
-          ),
-        ],
-      ),
-    );
+    Widget line(String name, String value, {bool sub = false}) =>
+        value == '—' || value == '— s'
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: EdgeInsets.only(left: sub ? 14 : 0, top: 7, bottom: 7),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(name, style: sub ? small : strong),
+                _quantity(
+                  value,
+                  sub
+                      ? small.copyWith(color: context.ink, fontSize: 15)
+                      : strong,
+                ),
+              ],
+            ),
+          );
     Widget note(String text) => Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(text, style: small),
@@ -179,14 +181,11 @@ class _MetricSheet extends StatelessWidget {
         final values = rows.map(value).whereType<int>().toList();
         return values.isEmpty
             ? '—'
-            : '${tokenCount(values.reduce((a, b) => a + b))}${partial(values.length)}';
+            : tokenCount(values.reduce((a, b) => a + b));
       }
 
       final total = t.input + t.output;
-      if (total > 0 &&
-          t.measuredInputs == t.count &&
-          t.measuredOutputs == t.count &&
-          t.tokens == total) {
+      if (t.hasDistribution) {
         yield ratio('输入', '输出', t.input, total);
       }
       yield line('输入', count((r) => r.input));
@@ -238,10 +237,7 @@ class _MetricSheet extends StatelessWidget {
       ]) {
         final values = rows.map(part.amount).whereType<double>().toList();
         final amount = values.isEmpty ? null : values.reduce((a, b) => a + b);
-        yield line(
-          part.title.replaceFirst('金额', ''),
-          '${componentAmount(amount)}${partial(values.length)}',
-        );
+        yield line(part.title.replaceFirst('金额', ''), componentAmount(amount));
         for (final formula in part.formulas(rows)) {
           yield note(formula);
         }
@@ -250,11 +246,8 @@ class _MetricSheet extends StatelessWidget {
       final amounts = rows.map((r) => r.cost).whereType<double>().toList();
       yield line(
         t.reported == 1 && t.count == 1 ? '实报合计（美元）' : '美元合计',
-        '${exactAmount(t.breakdown.total)}${partial(t.priced)}',
+        exactAmount(t.breakdown.total),
       );
-      if (t.count > 1 && (t.reported > 0 || t.priced < t.count)) {
-        yield note(t.costSources);
-      }
       if (amounts.length > 1 && amounts.length <= 4) {
         yield note(
           '${amounts.map(exactAmount).join(' + ')} = ${exactAmount(t.amount)}',
@@ -299,16 +292,13 @@ class _MetricSheet extends StatelessWidget {
           ? rows.fold<int>(0, (n, r) => n + r.firstToken!)
           : rows.singleOrNull?.firstToken;
       if (complete) yield ratio('等待', '生成', wait!, t.elapsed);
-      yield line('总用时', _duration(t.duration));
+      if (replySpeed(rows) != null) yield line('总用时', _duration(t.duration));
       yield line('首字等待', seconds(wait));
       yield line('首字后用时', seconds(complete ? t.elapsed - wait! : null));
-      yield line(
-        '输出量',
-        '${tokenCount(t.measuredOutputs == 0 ? null : t.output)}${partial(t.measuredOutputs)}',
-      );
+      yield line('输出量', tokenCount(t.measuredOutputs == 0 ? null : t.output));
       if (ms > 0) {
         yield divider();
-        if (timed.length < t.count) yield note('仅计入 ${timed.length} 次有完整计时的请求');
+
         final measured = (output * 1000 / ms).toStringAsFixed(1);
         if (measured == replySpeed(rows)?.toStringAsFixed(1)) {
           yield note(
@@ -319,11 +309,12 @@ class _MetricSheet extends StatelessWidget {
     }
 
     final headline = switch (metric) {
-      _Metric.tokens =>
-        '${tokenCount(t.known == 0 ? null : t.tokens)}${partial(t.known)}',
-      _Metric.cost => '${t.payment(exactAmount)}${partial(t.priced)}',
+      _Metric.tokens => tokenCount(t.known == 0 ? null : t.tokens),
+      _Metric.cost => t.payment(exactAmount),
       _Metric.speed =>
-        "${replySpeed(rows)?.toStringAsFixed(1) ?? '—'} Tokens/s",
+        replySpeed(rows) == null
+            ? _duration(t.duration)
+            : '${replySpeed(rows)!.toStringAsFixed(1)} Tokens/s',
     };
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 10, 24, 24),
@@ -360,8 +351,7 @@ class _MetricSheet extends StatelessWidget {
 
 class _Requests extends StatelessWidget {
   final List<RecordRow> rows;
-  final ValueChanged<String>? onTrace;
-  const _Requests(this.rows, this.onTrace);
+  const _Requests(this.rows);
 
   @override
   Widget build(BuildContext context) => ListView.builder(
@@ -381,7 +371,7 @@ class _Requests extends StatelessWidget {
         hint: '查看第 $index 次请求详情',
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () => requestDetails(context, row, onTrace: onTrace),
+          onTap: () => requestDetails(context, row),
           child: Container(
             constraints: const BoxConstraints(minHeight: 48),
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -429,141 +419,94 @@ class _Equation extends StatelessWidget {
   Widget build(BuildContext context) {
     final footer = onDetails != null;
     final t = Totals(rows);
-    String partial(int count) => count > 0 && count < t.count ? '（部分）' : '';
-    final count = t.known == 0
-        ? '—'
-        : footer
-        ? compact(t.tokens)
-        : digits(t.tokens);
-    final tokens = '$count Tokens${partial(t.known)}';
-    final money = t.payment(exactAmount);
-    final amount = '$money${partial(t.priced)}';
-    final duration = _duration(t.duration);
+    final tokens = t.known == 0
+        ? null
+        : '${footer ? compact(t.tokens) : digits(t.tokens)} Tokens';
+    final amount = t.priced == 0 ? null : t.payment(exactAmount);
+    final duration = t.duration == null ? null : _duration(t.duration);
     final speed = replySpeed(rows)?.toStringAsFixed(1);
     if (footer) {
-      final dark = context.dark;
-      Widget tag(
-        _Metric metric,
-        String text,
-        String hint,
-        int lightInk,
-        int darkInk,
-      ) {
-        final ink = Color(dark ? darkInk : lightInk);
-        return prism.Tooltip(
-          message: hint,
-          child: TextButton(
-            onPressed: () => onDetails!(metric),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(48, 26),
-              tapTargetSize: context.compactDesktopControls
-                  ? MaterialTapTargetSize.shrinkWrap
-                  : MaterialTapTargetSize.padded,
-              visualDensity: VisualDensity.standard,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(7),
-              ),
-              foregroundColor: ink,
-              backgroundColor: ink.withValues(alpha: dark ? .13 : .085),
-              textStyle: style.copyWith(height: 1.25),
-            ),
-            child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+      Widget tag(_Metric metric, String text, String hint) => prism.Tooltip(
+        message: hint,
+        child: TextButton(
+          onPressed: () => onDetails!(metric),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 26),
+            tapTargetSize: context.compactDesktopControls
+                ? MaterialTapTargetSize.shrinkWrap
+                : MaterialTapTargetSize.padded,
+            visualDensity: VisualDensity.standard,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+            foregroundColor: context.secondary,
+            textStyle: style.copyWith(height: 1.25),
           ),
-        );
-      }
-
-      final usage = tag(
-        _Metric.tokens,
-        tokens.toLowerCase(),
-        '本次回答的总用量',
-        0xff255b9d,
-        0xff99caff,
-      );
-      final cost = tag(_Metric.cost, amount, '查看计价算式', 0xff006957, 0xff76dfbf);
-      final time = prism.Tooltip(
-        message: '请求总用时，包含等待首字的时间',
-        child: Semantics(
-          button: true,
-          child: InkWell(
-            onTap: () => onDetails!(_Metric.speed),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: context.compactDesktopControls ? 0 : 48,
-                minHeight: context.compactDesktopControls ? 30 : 48,
-              ),
-              child: Align(
-                widthFactor: 1,
-                heightFactor: 1,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  duration,
-                  style: context.timestampStyle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          ),
+          child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
       );
-      final rate = tag(
-        _Metric.speed,
-        '${speed ?? '—'} tok/s',
-        '每秒输出的 Tokens 数，按可计时请求的首字至结束时间计算',
-        0xff6946a3,
-        0xffcbb1ff,
-      );
+      final time = duration == null
+          ? null
+          : prism.Tooltip(
+              message: '请求总用时，包含等待首字的时间',
+              child: Semantics(
+                button: true,
+                child: InkWell(
+                  onTap: () => onDetails!(_Metric.speed),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minWidth: context.compactDesktopControls ? 0 : 48,
+                      minHeight: context.compactDesktopControls ? 30 : 48,
+                    ),
+                    child: Align(
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        duration,
+                        style: context.timestampStyle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
       final actions = actionsBuilder;
-      final tags = Wrap(
-        spacing: 6,
-        runSpacing: context.compactDesktopControls ? 5 : 0,
-        children: [usage, cost, if (actions == null) time, rate],
-      );
-      if (actions == null) return tags;
+      final tags = <Widget>[
+        if (tokens != null)
+          tag(_Metric.tokens, tokens.toLowerCase(), '本次回答的总用量'),
+        if (amount != null) tag(_Metric.cost, amount, '查看计价算式'),
+        if (actions == null && time != null) time,
+        if (speed != null) tag(_Metric.speed, '$speed tok/s', '每秒输出的 Tokens 数'),
+      ];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [actions(time, requests), tags],
+        children: [
+          if (actions != null) actions(time, requests),
+          if (tags.isNotEmpty)
+            Wrap(
+              spacing: 6,
+              runSpacing: context.compactDesktopControls ? 5 : 0,
+              children: tags,
+            ),
+        ],
       );
     }
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 8,
+      spacing: 10,
       children: [
-        Text(tokens, style: style),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (t.priced > 0) ...[
-              Text('·', style: style),
-              const SizedBox(width: 6),
-            ],
-            Flexible(
-              child: Text(
-                amount,
-                style: style.copyWith(
-                  color: context.accent,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
+        if (tokens != null) Text(tokens, style: style),
+        if (amount != null)
+          Text(
+            amount,
+            style: style.copyWith(
+              color: context.accent,
+              fontWeight: FontWeight.w600,
             ),
-          ],
-        ),
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 10,
-          children: [
-            prism.Tooltip(
-              message: '请求总用时，包含等待首字的时间',
-              child: Text('用时 $duration', style: context.small),
-            ),
-            prism.Tooltip(
-              message: '每秒输出的 Tokens 数，按可计时请求的首字至结束时间计算',
-              child: Text('输出 ${speed ?? '—'} Tokens/s', style: context.small),
-            ),
-          ],
-        ),
+          ),
+        if (duration != null) Text('用时 $duration', style: context.small),
+        if (speed != null) Text('输出 $speed Tokens/s', style: context.small),
       ],
     );
   }

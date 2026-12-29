@@ -77,13 +77,9 @@ void main() {
     await tap(find.text('OpenAI'));
     await w.enterText(find.byType(LumaField).at(0), '主供应商');
     expect(find.text('保存'), findsNothing);
-    await w.scrollUntilVisible(
-      find.text('保存配置'),
-      220,
-      scrollable: find.byType(Scrollable).first,
-    );
+    expect(find.text('保存配置'), findsNothing);
+    await w.binding.handlePopRoute();
     await w.pumpAndSettle();
-    await tap(find.text('保存配置'));
     expect(v.values['gateway']['items'][0]['label'], '主供应商');
     await w.tap(find.byTooltip('返回'));
     await w.pumpAndSettle();

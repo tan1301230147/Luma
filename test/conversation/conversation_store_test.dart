@@ -253,9 +253,8 @@ void main() {
   });
 
   test(
-    'Opting out still journals turn boundaries and replays the selected version',
+    'Rollout journals turn boundaries and replays the selected version',
     () async {
-      first.debugLogging = false;
       final turn = first.turns.single;
       await store.save([first]);
       turn.regenerate('new', endpoint: 'b');
@@ -270,7 +269,7 @@ void main() {
       expect(types.where((v) => v == 'task_complete'), hasLength(1));
       expect(types.where((v) => v == 'turn_aborted'), hasLength(1));
       final loaded = (await store.load()).single;
-      expect(loaded.debugLogging, isFalse);
+      expect(loaded.metadata().containsKey('debugLogging'), isFalse);
       expect(loaded.turns.single.answer, 'answer1');
       expect(loaded.turns.single.versions.last.answer, 'partial');
     },

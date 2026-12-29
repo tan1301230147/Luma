@@ -45,6 +45,9 @@ class Totals {
       output = 0,
       input = 0;
   double get amount => breakdown.total ?? 0;
+  bool _consistent = true;
+  bool get hasDistribution =>
+      tokens > 0 && _consistent && tokens == input + output;
   Totals(Iterable<RecordRow> records) {
     for (final r in records) {
       count++;
@@ -63,6 +66,12 @@ class Totals {
         known++;
         tokens += total;
       }
+      if (r.input != null || r.output != null || r.total != null) {
+        _consistent &=
+            r.input != null &&
+            r.output != null &&
+            r.total == r.input! + r.output!;
+      }
       if (r.input != null) measuredInputs++;
       if (r.output != null) measuredOutputs++;
       input += r.input ?? 0;
@@ -80,22 +89,10 @@ class Totals {
   String get ratio =>
       eligible == 0 ? '—' : '${(hits * 100 / eligible).toStringAsFixed(1)}%';
   String get cost => payment(money);
-  String get costSummary {
-    if (priced == 0) return '费用未知';
-    return '$cost${priced == count ? '' : '（部分）'}';
-  }
-
-  String get costSources =>
-      '实报 $reported · 计价 ${priced - reported} · 未知 ${count - priced}';
-
-  String get tokensSummary =>
-      known == 0 ? '—' : '${compact(tokens)}${known == count ? '' : '+'}';
-  String get inputSummary => measuredInputs == 0
-      ? '—'
-      : '${digits(input)}${measuredInputs == count ? '' : '+'}';
-  String get outputSummary => measuredOutputs == 0
-      ? '—'
-      : '${digits(output)}${measuredOutputs == count ? '' : '+'}';
+  String get costSummary => priced == 0 ? '' : cost;
+  String get tokensSummary => known == 0 ? '' : compact(tokens);
+  String get inputSummary => measuredInputs == 0 ? '' : digits(input);
+  String get outputSummary => measuredOutputs == 0 ? '' : digits(output);
   int? get duration => measuredTimes == count ? elapsed : null;
 }
 

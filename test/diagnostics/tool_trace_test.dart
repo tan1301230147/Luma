@@ -72,9 +72,7 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     now = DateTime.utc(2026, 12, 21);
     store = TraceStore(FileVault(dir), now: () => now);
-    thread = Thread(_gateway.url)
-      ..turns.add(Turn('测试工具', _gateway.model))
-      ..debugLogging = true;
+    thread = Thread(_gateway.url)..turns.add(Turn('测试工具', _gateway.model));
     api = _Api();
     agent = Agent.withApi((_, _, _) => api)..trace = store.forThread(thread);
   });
@@ -512,16 +510,15 @@ void main() {
     });
   }
 
-  test('Temporary and opted-out threads do not capture tool data', () async {
+  test('Only temporary threads omit tool data', () async {
     for (final temporary in [true, false]) {
       thread = Thread(_gateway.url, temporary: temporary)
-        ..turns.add(Turn('测试工具', _gateway.model))
-        ..debugLogging = temporary;
+        ..turns.add(Turn('测试工具', _gateway.model));
       api = _Api()..calls.add(ToolCall('a', _name, {}));
       agent = Agent.withApi((_, _, _) => api)..trace = store.forThread(thread);
       await run((_, _) async => '仅回传');
       expect(api.appended, ['仅回传']);
-      expect(await store.read(thread.id), isEmpty);
+      expect(await store.read(thread.id), temporary ? isEmpty : isNotEmpty);
     }
   });
 }

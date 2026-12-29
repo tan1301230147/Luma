@@ -26,6 +26,9 @@ GLIBC_MIN=$(LC_ALL=C readelf --version-info "$bundle/luma_agent" "$bundle/lib/"*
 test -n "$GLIBC_MIN"
 export GLIBC_MIN
 echo "Linux $ARCH requires glibc >= $GLIBC_MIN"
+for lib in libonnxruntime.so libsherpa-onnx-c-api.so libflutter_soloud_plugin.so; do
+  test -s "$bundle/lib/$lib"
+done
 for plugin in file_selector_linux url_launcher_linux; do
   test -s "$bundle/lib/lib${plugin}_plugin.so"
 done

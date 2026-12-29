@@ -1,6 +1,7 @@
+import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,17 +28,14 @@ Future<void> showTracePage(
   BuildContext context,
   Thread thread,
   Ledger ledger, {
-  String? requestId,
   List<String> secrets = const [],
-  Future<bool> Function(Thread)? save,
 }) async {
   final store = TraceStore.from(ledger.vault);
   if (store == null || thread.temporary) return;
   await Navigator.push<void>(
     context,
     MaterialPageRoute(
-      builder: (_) =>
-          _TracePage(store, thread, ledger, requestId, secrets, save),
+      builder: (_) => _TracePage(store, thread, ledger, secrets),
     ),
   );
 }
@@ -46,17 +44,8 @@ class _TracePage extends StatefulWidget {
   final TraceStore store;
   final Thread thread;
   final Ledger ledger;
-  final String? requestId;
   final List<String> secrets;
-  final Future<bool> Function(Thread)? save;
-  const _TracePage(
-    this.store,
-    this.thread,
-    this.ledger,
-    this.requestId,
-    this.secrets,
-    this.save,
-  );
+  const _TracePage(this.store, this.thread, this.ledger, this.secrets);
 
   @override
   State<_TracePage> createState() => _TracePageState();
@@ -65,8 +54,8 @@ class _TracePage extends StatefulWidget {
 class _TracePageState extends State<_TracePage> {
   bool busy = false;
   TracePreview? pack;
+  TracePages? pages;
   String? error;
-  String get scope => widget.requestId != null ? '本次请求' : '整个会话';
 
   @override
   void initState() {
@@ -81,75 +70,22 @@ class _TracePageState extends State<_TracePage> {
       error = null;
     });
     try {
-      await widget.ledger.load();
-      final preview = await widget.store.preview(
+      await widget.ledger.ensureLoaded();
+      final source = await widget.store.openPages(
         widget.thread,
         widget.ledger.rows,
-        requestId: widget.requestId,
         secrets: widget.secrets,
       );
+      final preview = await source.page(0);
       if (!mounted) return;
-      setState(() => pack = preview);
+      setState(() {
+        pages = source;
+        pack = preview;
+      });
     } catch (_) {
       if (mounted) setState(() => error = '无法读取完整记录，请检查本机存储后重试。');
     } finally {
       if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> toggle(bool value) async {
-    final thread = widget.thread;
-    if (value &&
-        !await confirm(
-          context,
-          '开启本机调试记录？',
-          '普通问答已保存在本机。开启后会额外保存请求和工具活动详情，直至清除记录或删除会话。记录排除认证信息、私密推理和附件正文，仍可能包含个人信息。',
-          '开启',
-        )) {
-      return;
-    }
-    if (!mounted) return;
-    setState(() {
-      busy = true;
-      thread.debugLogging = value;
-    });
-    var saved = false;
-    try {
-      saved = await widget.save!(thread);
-    } catch (_) {
-      saved = false;
-    }
-    if (!saved) thread.debugLogging = !value;
-    if (!mounted) return;
-    setState(() => busy = false);
-    if (!saved) toast(context, '设置未能保存');
-  }
-
-  Future<void> clear() async {
-    if (!await confirm(
-          context,
-          '清除本会话的调试记录和用量？',
-          '普通问答会保留。调试记录和用量将一并删除，无法恢复，也无法重新计算这部分用量。',
-          '清除',
-        ) ||
-        !mounted) {
-      return;
-    }
-    setState(() => busy = true);
-    try {
-      await widget.ledger.clearSession(
-        widget.thread.id,
-        () => widget.store.clear(widget.thread.id),
-      );
-      if (mounted) await load();
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          busy = false;
-          pack = null;
-          error = '清除失败，请检查设备存储后重试。';
-        });
-      }
     }
   }
 
@@ -158,9 +94,13 @@ class _TracePageState extends State<_TracePage> {
     if (preview == null || busy) return;
     setState(() => busy = true);
     try {
-      if (await saveTraceJsonl(preview) && mounted) toast(context, '已保存对话记录');
+      final snapshot = await pages!.collect();
+      if (!mounted) return;
+      if (await saveTraceJsonl(snapshot) && mounted) toast(context, '已保存对话记录');
+    } on FormatException {
+      if (mounted) toast(context, '会话已更改，请重新打开后再保存');
     } catch (_) {
-      if (mounted) toast(context, '无法保存调试记录，请检查目标和可用空间');
+      if (mounted) toast(context, '无法保存会话，请检查目标和可用空间');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -170,82 +110,45 @@ class _TracePageState extends State<_TracePage> {
   Widget build(BuildContext context) {
     final preview = pack;
     final file = preview?.files.entries.single;
-    final body = file?.value ?? '';
     return Scaffold(
       appBar: AppBar(
-        title: const Text('导出对话记录'),
+        title: const Text('导出会话'),
         actions: [
-          IconButton(
-            tooltip: '刷新记录',
-            icon: const Icon(LumaIcons.refresh),
-            onPressed: busy ? null : load,
-          ),
+          if (file != null)
+            TextButton(
+              onPressed: busy ? null : saveJsonl,
+              child: const Text('保存 JSONL 文件'),
+            ),
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+        child: Column(
           children: [
-            if (widget.save != null) ...[
-              Group([
-                LumaSwitchRow(
-                  title: const Text('记录后续请求'),
-                  subtitle: Text(
-                    '本机长期明文保存。关闭后仍保留普通问答和用量。',
-                    style: context.small,
-                  ),
-                  value: widget.thread.debugLogging,
-                  onChanged: busy ? null : toggle,
-                ),
-                const LumaRowDivider(),
-                LumaRow(
-                  title: const Text('清除调试记录'),
-                  subtitle: Text('同时移除本会话的用量', style: context.small),
-                  leading: Icon(
-                    LumaIcons.delete,
-                    color: Theme.of(context).colorScheme.error,
-                    size: 20,
-                  ),
-                  onTap: busy ? null : clear,
-                ),
-              ]),
-              const SizedBox(height: 20),
-            ],
-            Text('$scope · 导出预览', style: context.strong),
-            const SizedBox(height: 8),
-            Text(
-              widget.requestId == null
-                  ? 'JSONL 包含所选范围的普通问答和回答版本，以及已记录的工具活动和用量。明文内容可能包含个人信息，分享前请核对。'
-                  : 'JSONL 只包含本次请求已记录的事件和用量。明文内容可能包含个人信息，分享前请核对。',
-              style: context.small,
-            ),
-            if (busy)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: LinearProgressIndicator(),
-              ),
+            if (busy) const LinearProgressIndicator(),
             if (error != null) ...[
               Text(error!),
               TextButton(onPressed: load, child: const Text('重试')),
             ],
-            if (preview != null && file != null) ...[
-              const SizedBox(height: 12),
-              Text(file.key, style: context.strong.copyWith(fontSize: 14)),
-              const SizedBox(height: 4),
-              Text(
-                '${preview.requests} 笔请求有详细记录 · ${utf8.encode(body).length} 字节',
-                style: context.small,
+            if (file != null && preview != null)
+              Expanded(
+                child: RolloutViewer(
+                  file.value,
+                  pages: pages,
+                  key: ObjectKey(pages),
+                  header: [
+                    Text(file.key, style: context.small),
+                    Text('含会话原文，分享前请核对。', style: context.small),
+                    ..._warnings(context, preview, widget.ledger.loadFailed),
+                    for (final location in pages!.damage)
+                      Text(
+                        '$location 无法解析，已跳过。',
+                        style: context.small.copyWith(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-              ..._warnings(context, preview, widget.ledger.loadFailed),
-              const SizedBox(height: 12),
-              _JsonlPreview(file),
-              const SizedBox(height: 16),
-              prism.FilledButton.icon(
-                onPressed: busy ? null : saveJsonl,
-                icon: const Icon(LumaIcons.download),
-                label: const Text('保存 JSONL 文件'),
-              ),
-            ],
           ],
         ),
       ),
@@ -259,49 +162,385 @@ Iterable<Widget> _warnings(
   bool loadFailed,
 ) sync* {
   if (preview.missing > 0) {
-    yield Text('${preview.missing} 笔请求缺少详细记录，无法补回未记录的内容。');
+    yield Text('${preview.missing} 笔请求缺少详细记录');
   }
   if (preview.missingUsage > 0) {
     yield Text(
-      '部分请求缺少用量记录，导出文件中的累计用量可能不完整。',
+      '${preview.missingUsage} 笔请求缺少用量记录',
       style: TextStyle(color: Theme.of(context).colorScheme.error),
     );
   }
   if (preview.incomplete > 0 || preview.writeFailed || loadFailed) {
     yield Text(
-      '部分内容未保存、已截断或读取失败，导出文件可能不完整。',
+      '存在未保存、截断或读取失败的事件。',
       style: TextStyle(color: Theme.of(context).colorScheme.error),
     );
   }
 }
 
-class _JsonlPreview extends StatelessWidget {
-  const _JsonlPreview(this.file);
-  final MapEntry<String, String> file;
+/// Render the sanitized export only. Never re-read raw session files for display.
+class RolloutViewer extends StatefulWidget {
+  const RolloutViewer(
+    this.body, {
+    this.pages,
+    this.header = const [],
+    super.key,
+  });
+  final String body;
+  final TracePages? pages;
+  final List<Widget> header;
+  @override
+  State<RolloutViewer> createState() => _RolloutViewerState();
+}
+
+class _RolloutViewerState extends State<RolloutViewer> {
+  final storage = PageStorageBucket();
+  final search = TextEditingController();
+  final scroll = ScrollController(keepScrollOffset: false);
+  final collapsed = <int>{};
+  final lines = <String>[];
+  final matches = <({int page, int local, int number})>[];
+  final warnings = <int, TracePreview>{};
+  int cursor = 0, nextPage = 1, revision = 0;
+  bool reading = false, searching = false, failed = false;
+  String? selected;
+  Timer? debounce;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  @override
+  void didUpdateWidget(RolloutViewer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.body != oldWidget.body || widget.pages != oldWidget.pages) {
+      load();
+    }
+  }
+
+  void load() {
+    lines
+      ..clear()
+      ..addAll(const LineSplitter().convert(widget.body));
+    collapsed.clear();
+    warnings.clear();
+    nextPage = 1;
+    filter(search.text);
+  }
+
+  Future<void> more() async {
+    final source = widget.pages;
+    if (!mounted ||
+        reading ||
+        failed ||
+        source == null ||
+        nextPage >= source.length ||
+        search.text.trim().isNotEmpty) {
+      return;
+    }
+    reading = true;
+    try {
+      final part = await source.page(nextPage);
+      if (!mounted || source != widget.pages) return;
+      setState(() {
+        if (part.missing + part.missingUsage + part.incomplete > 0) {
+          warnings[lines.length] = part;
+        }
+        lines.addAll(const LineSplitter().convert(part.files.values.single));
+        nextPage++;
+      });
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    } finally {
+      reading = false;
+    }
+  }
+
+  void filter(String raw) {
+    debounce?.cancel();
+    final ticket = ++revision;
+    final q = raw.trim().toLowerCase();
+    matches.clear();
+    selected = null;
+    cursor = 0;
+    failed = false;
+    searching = q.isNotEmpty;
+    if (searching) {
+      debounce = Timer(
+        const Duration(milliseconds: 180),
+        () => scan(q, ticket),
+      );
+    }
+    resetPosition();
+  }
+
+  Future<void> scan(String q, int ticket) async {
+    final source = widget.pages;
+    var number = 0;
+    String? first;
+    final found = <({int page, int local, int number})>[];
+    try {
+      for (var n = 0; n < (source?.length ?? 1); n++) {
+        final body = n == 0
+            ? widget.body
+            : (await source!.page(n)).files.values.single;
+        if (!mounted || ticket != revision) return;
+        for (final (i, line) in const LineSplitter().convert(body).indexed) {
+          number++;
+          if (line.toLowerCase().contains(q)) {
+            first ??= line;
+            found.add((page: n, local: i, number: number));
+          }
+        }
+        if (n % 16 == 15) await Future<void>.delayed(Duration.zero);
+      }
+      if (!mounted || ticket != revision) return;
+      setState(() {
+        matches.addAll(found);
+        selected = first;
+        searching = false;
+      });
+    } catch (_) {
+      if (mounted && ticket == revision) {
+        setState(() {
+          failed = true;
+          searching = false;
+        });
+      }
+    }
+  }
+
+  void resetPosition() {
+    if (scroll.hasClients) scroll.jumpTo(0);
+  }
+
+  Future<void> step(int delta) async {
+    final ticket = ++revision;
+    final index = (cursor + delta) % matches.length;
+    final hit = matches[index];
+    try {
+      final body = hit.page == 0
+          ? widget.body
+          : (await widget.pages!.page(hit.page)).files.values.single;
+      if (!mounted || ticket != revision) return;
+      setState(() {
+        cursor = index;
+        selected = const LineSplitter().convert(body)[hit.local];
+      });
+      resetPosition();
+    } catch (_) {
+      if (mounted && ticket == revision) setState(() => failed = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    debounce?.cancel();
+    revision++;
+    search.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final body = file.value;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: context.mist,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      constraints: const BoxConstraints(maxHeight: 290),
-      child: SingleChildScrollView(
-        key: PageStorageKey(file.key),
-        child: SelectableText(
-          body.length > 12000
-              ? '${body.substring(0, 12000)}\n… 预览仅展示前 12,000 个字符'
-              : body,
-          style: const TextStyle(
-            fontFamily: 'monospace',
-            fontSize: 13,
-            height: 1.5,
+    final filtering = search.text.trim().isNotEmpty;
+    return PageStorage(
+      bucket: storage,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+            child: prism.SearchField(
+              controller: search,
+              hintText: '搜索事件或字段',
+              height: 48,
+              onChanged: (v) => setState(() => filter(v)),
+            ),
           ),
-        ),
+          if (failed) const Text('记录读取失败，请重新打开会话。'),
+          if (searching) const LinearProgressIndicator(),
+          if (filtering && !searching && !failed)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: '上一个事件',
+                  onPressed: matches.length < 2 ? null : () => step(-1),
+                  icon: const Icon(LumaIcons.previous),
+                ),
+                Text(
+                  matches.isEmpty
+                      ? '没有匹配的事件'
+                      : '${cursor + 1} / ${matches.length}',
+                  style: context.small,
+                ),
+                IconButton(
+                  tooltip: '下一个事件',
+                  onPressed: matches.length < 2 ? null : () => step(1),
+                  icon: const Icon(LumaIcons.next),
+                ),
+              ],
+            ),
+          Expanded(
+            child: ListView.builder(
+              controller: scroll,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+              itemCount: filtering
+                  ? (matches.isEmpty ? 0 : 1)
+                  : lines.length +
+                        1 +
+                        (nextPage < (widget.pages?.length ?? 1) && !failed
+                            ? 1
+                            : 0),
+              itemBuilder: (ctx, n) {
+                if (!filtering && n == 0) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: widget.header,
+                  );
+                }
+                if (!filtering && n > lines.length) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) => more());
+                  return const LinearProgressIndicator();
+                }
+                final i = filtering ? matches[cursor].number - 1 : n - 1;
+                final line = filtering ? selected! : lines[i];
+                final item = _JsonEvent(
+                  key: ValueKey((i, line)),
+                  number: i + 1,
+                  line: line,
+                  expanded: filtering || !collapsed.contains(i),
+                  onToggle: filtering
+                      ? null
+                      : () => setState(() {
+                          if (!collapsed.remove(i)) collapsed.add(i);
+                        }),
+                );
+                final warning = warnings[i];
+                if (warning == null) return item;
+                return Column(
+                  children: [..._warnings(context, warning, false), item],
+                );
+              },
+            ),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+class _JsonEvent extends StatefulWidget {
+  const _JsonEvent({
+    required this.line,
+    required this.number,
+    required this.expanded,
+    required this.onToggle,
+    super.key,
+  });
+  final int number;
+  final String line;
+  final bool expanded;
+  final VoidCallback? onToggle;
+  @override
+  State<_JsonEvent> createState() => _JsonEventState();
+}
+
+class _JsonEventState extends State<_JsonEvent> {
+  late final Object? event = _decode();
+  Object? _decode() {
+    try {
+      return jsonDecode(widget.line);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  late final String formatted = event == null
+      ? widget.line
+      : const JsonEncoder.withIndent('  ').convert(event);
+  static final field = RegExp(r'^ *"[^"\n]+":', multiLine: true);
+  TextSpan highlighted(BuildContext context) {
+    final spans = <TextSpan>[];
+    var last = 0;
+    for (final part in field.allMatches(formatted)) {
+      spans.add(TextSpan(text: formatted.substring(last, part.start)));
+      spans.add(
+        TextSpan(
+          text: part.group(0),
+          style: TextStyle(color: context.accent),
+        ),
+      );
+      last = part.end;
+    }
+    spans.add(TextSpan(text: formatted.substring(last)));
+    return TextSpan(children: spans);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final type = event is Map ? (event as Map)['type'] ?? 'JSON' : '无法解析';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextButton(
+                onPressed: widget.onToggle,
+                style: TextButton.styleFrom(
+                  alignment: Alignment.centerLeft,
+                  padding: EdgeInsets.zero,
+                  disabledForegroundColor: context.ink,
+                ),
+                child: Row(
+                  children: [
+                    if (widget.onToggle != null)
+                      Icon(
+                        widget.expanded ? LumaIcons.down : LumaIcons.next,
+                        size: 16,
+                      ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        '${widget.number}  $type',
+                        style: const TextStyle(fontFamily: 'monospace'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: '复制事件',
+              icon: const CopyIcon(),
+              onPressed: () async {
+                try {
+                  await Clipboard.setData(ClipboardData(text: formatted));
+                  if (context.mounted) toast(context, '已复制');
+                } catch (_) {
+                  if (context.mounted) toast(context, '复制失败');
+                }
+              },
+            ),
+          ],
+        ),
+        if (widget.expanded)
+          SelectableText.rich(
+            highlighted(context),
+            style: TextStyle(
+              color: context.ink,
+              fontFamily: 'monospace',
+              fontSize: 13,
+              height: 1.5,
+            ),
+          ),
+        Divider(height: 20, color: context.line),
+      ],
     );
   }
 }

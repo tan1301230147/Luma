@@ -176,6 +176,34 @@ class LumaSwitchRow extends StatelessWidget {
   );
 }
 
+/// 仅遮挡显示。Android 会把 obscureText 和关闭输入建议都映射为密码键盘。
+class MaskedTextController extends TextEditingController {
+  MaskedTextController({super.text});
+
+  bool _hidden = true;
+  bool get hidden => _hidden;
+  set hidden(bool value) {
+    if (_hidden == value) return;
+    _hidden = value;
+    notifyListeners();
+  }
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    // 与 Flutter 选区保持相同的 UTF-16 偏移，原文和组字范围留在控制器中。
+    if (hidden) return TextSpan(style: style, text: '•' * text.length);
+    return super.buildTextSpan(
+      context: context,
+      style: style,
+      withComposing: withComposing,
+    );
+  }
+}
+
 class LumaField extends StatelessWidget {
   const LumaField({
     super.key,
@@ -186,8 +214,6 @@ class LumaField extends StatelessWidget {
     this.enabled = true,
     this.readOnly = false,
     this.autocorrect = true,
-    this.enableSuggestions = true,
-    this.obscureText = false,
     this.keyboardType,
     this.validator,
     this.autovalidateMode,
@@ -199,7 +225,7 @@ class LumaField extends StatelessWidget {
   final InputDecoration decoration;
   final FocusNode? focusNode;
   final ValueChanged<String>? onChanged;
-  final bool enabled, readOnly, autocorrect, enableSuggestions, obscureText;
+  final bool enabled, readOnly, autocorrect;
   final TextInputType? keyboardType;
   final FormFieldValidator<String>? validator;
   final AutovalidateMode? autovalidateMode;
@@ -224,10 +250,8 @@ class LumaField extends StatelessWidget {
             focusNode: focusNode,
             enabled: enabled,
             readOnly: readOnly,
-            obscureText: obscureText,
             autocorrect: autocorrect,
-            enableSuggestions: enableSuggestions,
-            enableIMEPersonalizedLearning: enableSuggestions,
+            enableIMEPersonalizedLearning: controller is! MaskedTextController,
             keyboardType: keyboardType,
             textInputAction: textInputAction,
             validator: validator,
@@ -258,6 +282,7 @@ class LumaField extends StatelessWidget {
 class LumaSlider extends StatelessWidget {
   const LumaSlider({
     super.key,
+    this.shape,
     required this.min,
     required this.max,
     required this.divisions,
@@ -266,6 +291,7 @@ class LumaSlider extends StatelessWidget {
     this.onChangeEnd,
     required this.semanticFormatterCallback,
   });
+  final prism.SliderShape? shape;
   final double min, max, value;
   final int divisions;
   final ValueChanged<double> onChanged;
@@ -277,6 +303,7 @@ class LumaSlider extends StatelessWidget {
     child: SizedBox(
       height: 48,
       child: prism.Slider(
+        shape: shape,
         min: min,
         max: max,
         value: value,

@@ -81,9 +81,10 @@ void main() {
           defaultModel: [0, 0, 0],
         },
       );
+      final activity = <Json>[];
       final executor = ToolExecutor(
         g,
-        ToolActivity((_) {}),
+        ToolActivity((_) {}, activity.add),
         () => false,
         () => ledger.checkBudget(
           g,
@@ -99,6 +100,9 @@ void main() {
         ToolCall('1', 'skill_python', input),
       ]);
       expect(await executor.execute(batch), ['42\n']);
+      expect(activity.last['label'], 'Python · demo/scripts/demo.py');
+      expect(activity.last.containsKey('args'), isFalse);
+      expect(activity.last.containsKey('stdin'), isFalse);
       expect(approvals, 1);
     },
   );

@@ -134,21 +134,42 @@ class _Page {
 
 void main() {
   setUpMobileViewport();
+  testWidgets('首条提问发送后才显示新对话，切到空会话后再次隐藏', (w) async {
+    final page = _Page(w);
+    await page.start();
+    final action = find.byTooltip('新对话');
+    expect(action, findsNothing);
+    await w.enterText(page.field, '草稿');
+    await w.pumpAndSettle();
+    expect(action, findsNothing);
+    await page.send('第一问');
+    expect(action.hitTestable(), findsOneWidget);
+    await page.tap(action);
+    expect(action, findsNothing);
+    expect(page.input.text, isEmpty);
+    page.requests.single.result.complete('回答');
+    await w.pumpAndSettle();
+    expect(action, findsNothing);
+  });
   testWidgets('生成中可用对话选项，预选模型和强度只改变下一轮', (w) async {
     final page = _Page(w);
     await page.start(gateway: const Gateway(url: 'https://example.invalid/v1'));
     await page.send('第一轮');
     await w.enterText(page.field, '下一轮草稿');
     await page.tap(find.byTooltip('对话选项'));
-    expect(find.text('保留早期摘录'), findsOneWidget);
-    await page.tap(find.text('保留早期摘录'));
-    expect(page.vault.values['summarize'], isA<bool>());
+    expect(find.text('保留早期摘录'), findsNothing);
+    expect(find.text('本机调试记录'), findsNothing);
+    await w.binding.handlePopRoute();
+    await w.pump(const Duration(milliseconds: 400));
     await page.tap(find.byTooltip('切换模型 · OpenAI · $defaultModel'));
     await page.tap(find.text('gpt-6.2-sol'));
     await page.tap(find.text('中'));
-    await page.tap(find.text('高'));
+    await w.tapAt(w.getCenter(find.byType(LumaSlider)));
+    await w.pump();
     await page.tap(find.text('联网搜索'));
-    await page.tap(find.text('应用 · 高'));
+    await w.binding.handlePopRoute();
+    await w.pump();
+    await w.pump(const Duration(milliseconds: 650));
     expect(find.text('高'), findsOneWidget);
     expect(page.input.text, '下一轮草稿');
     expect(find.byTooltip('停止生成'), findsOneWidget);
@@ -234,6 +255,7 @@ void main() {
     await page.start();
     await page.menu();
     await page.tap(page.row('临时对话'));
+    expect(find.byTooltip('新对话'), findsNothing);
     await page.send('临时提问');
     expect(page.requests, hasLength(1));
     await page.tap(find.byTooltip('新对话'));
@@ -263,7 +285,8 @@ void main() {
     await w.enterText(page.field, '第一份草稿');
     const selected = TextSelection(baseOffset: 1, extentOffset: 3);
     page.input.selection = selected;
-    await page.tap(find.byTooltip('新对话'));
+    await page.menu();
+    await page.tap(page.row('新对话'));
     await w.enterText(page.field, '别的内容');
     await page.menu();
     await page.tap(page.row('第一份草稿'));
@@ -317,16 +340,9 @@ void main() {
     await w.pumpAndSettle();
     expect(find.byTooltip('显示密钥'), findsOneWidget);
     await w.enterText(find.byType(LumaField).first, '新的名称');
-    await w.scrollUntilVisible(
-      find.text('保存配置'),
-      220,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await w.pumpAndSettle();
-    await w.ensureVisible(find.text('保存配置'));
-    await w.pumpAndSettle();
-    expect(find.text('保存配置').hitTestable(), findsOneWidget);
-    await page.tap(find.text('保存配置'));
+    await w.pump(const Duration(seconds: 1));
+    expect(find.text('保存配置'), findsNothing);
+    await w.binding.handlePopRoute();
     await w.pumpAndSettle();
     expect(parseConfig(page.vault.values['gateway']).active.label, '新的名称');
     expect(page.requests.single.gateway.name, g.name);

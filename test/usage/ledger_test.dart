@@ -347,7 +347,7 @@ void main() {
       final vault = _Vault()..reading.complete([]);
       final ledger = Ledger(vault);
       await ledger.saveBudget(const CostBudget(session: 1));
-      final thread = Thread(gratis.url)..debugLogging = false;
+      final thread = Thread(gratis.url);
       final turn = Turn('问题', 'm')..answer = '正文';
       thread.turns.add(turn);
       ledger.trackHistory(thread);

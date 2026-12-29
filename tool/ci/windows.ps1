@@ -15,6 +15,7 @@ Copy-Item -LiteralPath 'vendor/aimux/LICENSE' -Destination "$bundle/AIMux-LICENS
 Copy-Item LICENSE $bundle
 foreach ($file in 'Luma.exe','luma_core.dll','flutter_windows.dll',
                   'aimux_ffi.dll','aimux_dart.dll',
+                  'onnxruntime.dll','sherpa-onnx-c-api.dll','flutter_soloud_plugin.dll',
                   'file_selector_windows_plugin.dll','url_launcher_windows_plugin.dll') {
     $bytes = [IO.File]::ReadAllBytes((Resolve-Path "$bundle/$file"))
     $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes,60) + 4)

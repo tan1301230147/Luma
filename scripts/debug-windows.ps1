@@ -70,6 +70,7 @@ try {
         Copy-Item -LiteralPath 'core/target/debug/luma_core.dll',"$aimux/aimux_ffi.dll","$aimux/aimux_dart.dll" -Destination $bundle
     }
     foreach ($file in 'Luma.exe','flutter_windows.dll','luma_core.dll','data/flutter_assets/kernel_blob.bin',
+                      'onnxruntime.dll','sherpa-onnx-c-api.dll','flutter_soloud_plugin.dll',
                       'data/icudtl.dat','file_selector_windows_plugin.dll','url_launcher_windows_plugin.dll') {
         if (!(Test-Path -LiteralPath "$bundle/$file" -PathType Leaf)) { throw "Missing Debug file $file." }
     }

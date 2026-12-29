@@ -4,12 +4,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../luma_icons.dart';
 import '../../data.dart';
 import '../../style.dart';
+import '../providers/provider_edits.dart';
 
 class Providers extends StatefulWidget {
   final Book Function() read;
   final Future<void> Function(int) open;
   final Future<void> Function(Book) commit;
-  const Providers(this.read, this.open, this.commit, {super.key});
+  final Vault vault;
+  const Providers(this.read, this.open, this.commit, this.vault, {super.key});
   @override
   State<Providers> createState() => _ProvidersState();
 }
@@ -40,7 +42,15 @@ class _ProvidersState extends State<Providers> {
     final book = widget.read();
     final index = book.items.indexWhere((item) => item.id == g.id);
     if (index < 0 || book.items.length < 2) return;
-    await update(() => widget.commit(book.remove(index)));
+    await update(() async {
+      await widget.commit(book.remove(index));
+      if (widget.read().items.any((item) => item.id == g.id)) return;
+      try {
+        await ProviderEdits.remove(widget.vault, g.id);
+      } catch (_) {
+        if (mounted) toast(context, '未能清理未完成的供应商配置');
+      }
+    });
   }
 
   @override
@@ -59,10 +69,15 @@ class _ProvidersState extends State<Providers> {
           if (i > 0) const LumaRowDivider(leadingWidth: 24),
           LumaRow(
             leading: Brand(g.provider),
-            title: Text(g.name),
-            subtitle: Text(
-              '${Uri.parse(g.url).host} · ${g.ids.length} 个模型',
-              style: context.small,
+            title: Text(g.name, style: context.strong),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '${Uri.parse(g.url).host} · ${g.ids.length} 个模型',
+                style: context.small,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             trailing: book.items.length == 1
                 ? const Icon(LumaIcons.next, size: 18)

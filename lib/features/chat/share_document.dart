@@ -233,7 +233,6 @@ class _ShareSheetState extends State<_ShareSheet> {
           focusNode: focus,
           enabled: !saving,
           autocorrect: false,
-          enableSuggestions: false,
           enableIMEPersonalizedLearning: false,
           contextMenuBuilder: editingToolbar,
           textInputAction: TextInputAction.done,

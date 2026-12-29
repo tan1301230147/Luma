@@ -222,6 +222,59 @@ extension ActiveModel on Gateway {
   Gateway toggleFavorite(String id) {
     final copy = [...favorites];
     if (!copy.remove(id) && ids.contains(id)) copy.add(id);
-    return Gateway.from({...toJson(), 'favorites': copy});
+    return Gateway.from({
+      ...toJson(),
+      'favorites': copy,
+      'favoriteRanks': {...favoriteRanks}..remove(id),
+    });
+  }
+}
+
+typedef PickerModel = (int, String);
+
+extension ModelOrder on Book {
+  List<PickerModel> get orderedFavorites {
+    final rows = <PickerModel>[
+      for (final (i, g) in items.indexed)
+        for (final id in g.favorites) (i, id),
+    ];
+    final fallback = {for (final (i, row) in rows.indexed) row: i};
+    int? rank(PickerModel row) => items[row.$1].favoriteRanks[row.$2];
+    rows.sort((a, b) {
+      final x = rank(a), y = rank(b);
+      if (x == y) return fallback[a]!.compareTo(fallback[b]!);
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return x.compareTo(y);
+    });
+    return rows;
+  }
+
+  Book withFavorites(List<PickerModel> rows) {
+    final groups = List.generate(items.length, (_) => <String, int>{});
+    for (final (rank, (i, id)) in rows.indexed) {
+      groups[i][id] = rank;
+    }
+    return Book(
+      [
+        for (final (i, g) in items.indexed)
+          if (groups[i].isEmpty && g.favorites.isEmpty)
+            g
+          else
+            Gateway.from({
+              ...g.toJson(),
+              'favorites': groups[i].keys.toList(),
+              'favoriteRanks': groups[i],
+            }),
+      ],
+      index,
+      titleGeneration,
+    );
+  }
+
+  Book withModelOrder(int i, List<String> ids) {
+    final next = [...items];
+    next[i] = Gateway.from({...items[i].toJson(), 'models': ids});
+    return Book(next, index, titleGeneration);
   }
 }

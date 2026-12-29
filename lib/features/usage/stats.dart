@@ -404,7 +404,7 @@ class _StatsState extends State<Stats> {
                             const SingleChildScrollView(
                               padding: EdgeInsets.fromLTRB(24, 0, 24, 24),
                               child: Text(
-                                '统计包含标题生成、连接测试、手动重试和工具回传。每次请求分别记录。\n\n真实消耗 Tokens 以供应商实报的总量为准。缺少总量时，只在输入和输出均已返回时相加，不按字数计算。\n\n缓存命中率使用有效请求的缓存命中量之和除以这些请求的输入量之和。缺失或冲突的缓存数据不参与计算。\n\n缺失值显示「—」，部分请求缺少用量或成本时标注「部分」。\n\n成本优先采用供应商实报，其余费用按当前模型单价计算。调整单价、汇率或折扣倍率会改变历史费用，分项按对应单价计算。未报告缓存命中量时，按未命中计。分项与总额可能因阶梯价、折扣或舍入有差异。',
+                                '统计包含标题生成、连接测试、手动重试和工具回传。每次请求分别记录。\n\n真实消耗 Tokens 以供应商实报的总量为准。缺少总量时，只在输入和输出均已返回时相加，不按字数计算。\n\n缓存命中率使用有效请求的缓存命中量之和除以这些请求的输入量之和。缺失或冲突的缓存数据不参与计算。\n\n各项指标分别汇总有效记录。\n\n成本优先采用供应商实报，其余费用按当前模型单价计算。调整单价、汇率或折扣倍率会改变历史费用，分项按对应单价计算。未报告缓存命中量时，按未命中计。分项与总额可能因阶梯价、折扣或舍入有差异。',
                                 style: TextStyle(height: 1.65),
                               ),
                             ),
@@ -510,13 +510,26 @@ class _StatsState extends State<Stats> {
                           Text(k, style: context.strong),
                           const SizedBox(height: 6),
                           Text(
-                            '${v.count} 次  ·  ${_Metric.tokens.format(v)} Tokens',
+                            [
+                              '${v.count} 次',
+                              if (v.known > 0)
+                                '${_Metric.tokens.format(v)} Tokens',
+                            ].join('  ·  '),
                             style: context.small,
                           ),
-                          Text(
-                            '输入 ${v.inputSummary}   输出 ${v.outputSummary}   命中率 ${v.ratio}',
-                            style: context.small,
-                          ),
+                          if (v.measuredInputs > 0 ||
+                              v.measuredOutputs > 0 ||
+                              v.eligible > 0)
+                            Text(
+                              [
+                                if (v.measuredInputs > 0)
+                                  '输入 ${v.inputSummary}',
+                                if (v.measuredOutputs > 0)
+                                  '输出 ${v.outputSummary}',
+                                if (v.eligible > 0) '命中率 ${v.ratio}',
+                              ].join('   '),
+                              style: context.small,
+                            ),
                           const SizedBox(height: 10),
                           PaymentLines(v),
                         ],
@@ -574,7 +587,11 @@ Widget _request(BuildContext context, RecordRow r) => Padding(
         },
       ),
       subtitle: Text(
-        '${r.time.toString().substring(5, 19)}  ·  ${r.state}  ·  ${digits(r.total)} Tokens${r.cost == null ? '\n${r.costNote}' : ''}',
+        [
+          r.time.toString().substring(5, 19),
+          r.state,
+          if (r.total != null) '${digits(r.total)} Tokens',
+        ].join('  ·  '),
         style: context.small,
       ),
       trailing: Icon(LumaIcons.next, size: 18, color: context.secondary),

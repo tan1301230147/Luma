@@ -44,7 +44,18 @@ void main() {
     await tester.tap(find.text('日历'));
     await tester.pumpAndSettle();
     final fields = find.byType(LumaField);
-    expect(tester.widget<LumaField>(fields.at(2)).obscureText, isTrue);
+    final token = find.descendant(
+      of: fields.at(2),
+      matching: find.byType(EditableText),
+    );
+    final editor = tester.widget<EditableText>(token);
+    expect(editor.obscureText, isFalse);
+    expect(editor.enableSuggestions, isTrue);
+    expect(editor.enableIMEPersonalizedLearning, isFalse);
+    expect(
+      tester.state<EditableTextState>(token).renderEditable.text!.toPlainText(),
+      '•' * 'test-token'.length,
+    );
     await tester.enterText(fields.at(1), 'https://other.invalid/mcp');
     await tester.pumpAndSettle();
     await tester.enterText(fields.at(2), 'second-token');

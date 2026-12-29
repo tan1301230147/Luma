@@ -75,7 +75,7 @@ Widget threadActionMenu(
         if (search)
           option(ThreadAction.search, '在对话中查找', const Icon(LumaIcons.search)),
         if (export)
-          option(ThreadAction.export, '导出对话记录', const Icon(LumaIcons.download)),
+          option(ThreadAction.export, '导出会话', const Icon(LumaIcons.download)),
       ],
       if (delete)
         option(

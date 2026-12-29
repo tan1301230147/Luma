@@ -19,7 +19,7 @@ class _Header {
   final TextEditingController key, value;
   _Header([String name = '', String content = ''])
     : key = TextEditingController(text: name),
-      value = TextEditingController(text: content);
+      value = MaskedTextController(text: content);
   void dispose() {
     key.dispose();
     value.dispose();
@@ -32,7 +32,7 @@ class _McpEditorState extends State<McpEditor> {
   late final original = widget.server ?? McpServer(name: '', url: '');
   late final name = TextEditingController(text: original.name);
   late final url = TextEditingController(text: original.url);
-  late final token = TextEditingController(text: original.token);
+  late final token = MaskedTextController(text: original.token);
   late final startup = TextEditingController(
     text: original.startupTimeoutSeconds.toString(),
   );
@@ -170,7 +170,6 @@ class _McpEditorState extends State<McpEditor> {
   Widget field(
     String label,
     TextEditingController c, {
-    bool secret = false,
     bool seconds = false,
     String? hint,
     VoidCallback? onChanged,
@@ -179,8 +178,6 @@ class _McpEditorState extends State<McpEditor> {
     child: LumaField(
       controller: c,
       enabled: !busy,
-      obscureText: secret,
-      enableSuggestions: !secret,
       autocorrect: false,
       keyboardType: seconds
           ? TextInputType.number
@@ -290,12 +287,7 @@ class _McpEditorState extends State<McpEditor> {
                     hint: 'https://example.com/mcp',
                     onChanged: () => invalidate(address: true),
                   ),
-                  field(
-                    'Bearer 令牌（可选）',
-                    token,
-                    secret: true,
-                    onChanged: invalidate,
-                  ),
+                  field('Bearer 令牌（可选）', token, onChanged: invalidate),
                   Text(
                     '令牌和请求头以明文保存在本机。测试连接会把它们发往上方地址，请先确认地址可信。',
                     style: context.small,
@@ -327,12 +319,7 @@ class _McpEditorState extends State<McpEditor> {
                             ),
                           ],
                         ),
-                        field(
-                          '请求头值',
-                          header.value,
-                          secret: true,
-                          onChanged: invalidate,
-                        ),
+                        field('请求头值', header.value, onChanged: invalidate),
                       ],
                     ),
                   Align(

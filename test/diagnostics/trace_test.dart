@@ -95,22 +95,24 @@ void main() {
     final pack = await store.preview(a, [row]);
     expect(pack.files.values.single, contains('response_item'));
   });
-  test(
-    'Disabling capture prevents a later tool continuation of the same answer',
-    () async {
-      final run = store.forThread(a)!;
-      final m = meter(a);
-      final captured = run.begin(m, 0)!;
-      captured.sent(utf8.encode('{}'));
-      captured.end();
-      captured.finish(m.finish('成功').data);
-      a.debugLogging = false;
-      expect(run.begin(meter(a), 1), isNull);
-      expect((await store.read(a.id)).single['id'], m.id);
-    },
-  );
+  test('Regular conversations keep logging tool continuations', () async {
+    final run = store.forThread(a)!;
+    final m = meter(a);
+    final captured = run.begin(m, 0)!;
+    captured.sent(utf8.encode('{}'));
+    captured.end();
+    captured.finish(m.finish('成功').data);
+    final next = meter(a);
+    final continuation = run.begin(next, 1)!;
+    continuation.sent(utf8.encode('{}'));
+    continuation.end();
+    continuation.finish(next.finish('成功').data);
+    expect(
+      (await store.read(a.id)).map((r) => r['id']),
+      unorderedEquals([m.id, next.id]),
+    );
+  });
   test('One request cannot include the rest of its answer version', () async {
-    a.debugLogging = true;
     final m = meter(a);
     final x = store.forThread(a)!.begin(m, 0)!;
     final row = m.finish('失败');
@@ -124,7 +126,6 @@ void main() {
     expect(whole.files.values.single, contains('later-content'));
   });
   test('Split text deltas cannot reconstruct the credential', () async {
-    a.debugLogging = true;
     final m = meter(a);
     final x = store.forThread(a)!.begin(m, 0)!;
     x.sent(utf8.encode('{}'));
@@ -141,7 +142,6 @@ void main() {
   });
 
   test('Text attachments are metadata only in Rollout', () async {
-    a.debugLogging = true;
     for (final responses in [false, true]) {
       final m = meter(a);
       final trace = store.forThread(a)!.begin(m, 0)!;
@@ -178,7 +178,6 @@ void main() {
   test(
     'Private wire content cannot survive partial frames or redaction keys',
     () async {
-      a.debugLogging = true;
       final m = meter(a);
       final x = store.forThread(a)!.begin(m, 0)!;
       x.sent(
@@ -223,18 +222,12 @@ void main() {
     },
   );
   test(
-    'Regular conversations record automatically, explicit opt out survives reload and logs persist until cleared',
+    'Regular conversations record automatically, including after reload and logs persist until cleared',
     () async {
       expect(store.forThread(a), isNotNull);
-      a.debugLogging = false;
-      expect(store.forThread(a), isNull);
-      expect(restartSession(a).debugLogging, isFalse);
-      expect(
-        store.forThread(Thread(g.url, temporary: true)..debugLogging = true),
-        isNull,
-      );
-      a.debugLogging = true;
-      expect(restartSession(a).debugLogging, isTrue);
+      expect(store.forThread(restartSession(a)), isNotNull);
+      expect(store.forThread(Thread(g.url, temporary: true)), isNull);
+      expect(store.forThread(restartSession(a)), isNotNull);
       final m = meter(a);
       final capture = store.forThread(a)!.begin(m, 0)!;
       capture.sent(utf8.encode('{}'));
@@ -249,7 +242,6 @@ void main() {
     },
   );
   test('Rollout excludes wire prompts for each protocol', () async {
-    a.debugLogging = true;
     for (final (field, value) in <(String, Object)>[
       ('instructions', '最终指令'),
       (
@@ -290,7 +282,6 @@ void main() {
   test(
     'Clearing cancels late writes without touching another session or billing',
     () async {
-      a.debugLogging = b.debugLogging = true;
       final first = store.forThread(a)!;
       final ma = meter(a), mb = meter(b);
       final x = first.begin(ma, 0)!;
@@ -308,7 +299,6 @@ void main() {
   test(
     'Scrub before persistence, preserve split Chinese SSE, versions and scope',
     () async {
-      a.debugLogging = true;
       a.turns.single.attachments.add({
         'name': 'photo.png',
         'path': 'private-directory',

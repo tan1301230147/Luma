@@ -2,20 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../luma_icons.dart';
 import 'details.dart';
-import 'cost_lines.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import '../../meter.dart';
 import '../../style.dart';
 
 export 'reply_usage.dart' show ReplyUsage;
-
-String _duration(int? ms) => ms == null
-    ? '—'
-    : ms < 1000
-    ? '$ms ms'
-    : '${(ms / 1000).toStringAsFixed(1)} s';
-
-String _speed(RecordRow r) =>
-    r.speed == null ? '—' : '≈ ${r.speed!.toStringAsFixed(1)} Tokens/s';
 
 Future<void> showSessionUsage(
   BuildContext context,
@@ -47,10 +38,12 @@ class SessionUsage extends StatelessWidget {
         rows: rows,
         label: '会话用量',
         values: [
-          '会话 ${total.tokensSummary} Tokens',
-          limit == null || total.hasCny
-              ? total.costSummary
-              : '${total.costSummary} / ${money(limit)}',
+          if (total.known > 0) '会话 ${total.tokensSummary} Tokens',
+          if (total.known == 0 && total.priced == 0) '${total.count} 次请求',
+          if (total.priced > 0)
+            limit == null || total.hasCny
+                ? total.costSummary
+                : '${total.costSummary} / ${money(limit)}',
         ],
       );
     },
@@ -129,38 +122,66 @@ class _SummaryPanel extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(label, style: context.strong.copyWith(fontSize: 18)),
-              const SizedBox(height: 12),
+              const SizedBox(height: 18),
               Wrap(
                 spacing: 12,
-                runSpacing: 4,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(
-                    '${summary.known == 0 ? '—' : digits(summary.tokens)} Tokens',
-                    style: context.strong,
-                  ),
+                  if (summary.known > 0)
+                    Text(
+                      '${digits(summary.tokens)} Tokens',
+                      style: context.strong.copyWith(fontSize: 24),
+                    ),
+                  if (summary.priced > 0)
+                    Text(
+                      summary.cost,
+                      style: context.strong.copyWith(fontSize: 20),
+                    ),
                 ],
               ),
-              const SizedBox(height: 4),
-              Text(
-                '累计输入 ${summary.inputSummary} · 输出 ${summary.outputSummary} · 耗时 ${_duration(summary.duration)}',
-                style: context.small,
-              ),
-              Text(
-                '${summary.count} 次请求 · ${summary.costSources}',
-                style: context.small,
-              ),
-              if (summary.known < summary.count)
-                Text('仅 ${summary.known} 次请求返回完整用量', style: context.small),
-              const SizedBox(height: 16),
-              PaymentLines(summary),
-              const SizedBox(height: 16),
-              Text('最近一次请求', style: context.strong),
-              const SizedBox(height: 6),
-              Text(
-                '上下文 ${digits(used)} / ${digits(window)} · $percent',
-                style: context.small,
-              ),
-              if (ratio != null)
+              if (summary.hasDistribution)
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: prism.ProportionBar(
+                    segments: [
+                      (value: summary.input, color: context.accent),
+                      (
+                        value: summary.output,
+                        color: context.accent.withValues(alpha: .34),
+                      ),
+                    ],
+                  ),
+                ),
+              if (summary.measuredInputs > 0 || summary.measuredOutputs > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Wrap(
+                    spacing: 14,
+                    alignment: WrapAlignment.spaceBetween,
+                    children: [
+                      if (summary.measuredInputs > 0)
+                        Text(
+                          '输入 ${summary.inputSummary}',
+                          style: context.small.copyWith(color: context.accent),
+                        ),
+                      if (summary.measuredOutputs > 0)
+                        Text(
+                          '输出 ${summary.outputSummary}',
+                          style: context.small,
+                        ),
+                    ],
+                  ),
+                ),
+              if (ratio != null) ...[
+                const Divider(height: 32),
+                Text('最近一次请求', style: context.strong),
+                const SizedBox(height: 10),
+                Text(
+                  '上下文 ${digits(used)} / ${digits(window)} · $percent',
+                  style: context.small,
+                ),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: LinearProgressIndicator(
@@ -172,35 +193,32 @@ class _SummaryPanel extends StatelessWidget {
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
-              Text(
-                '输入 ${digits(latest.input)} · 输出 ${digits(latest.output)} · 缓存命中 ${digits(latest.cache)}',
-                style: context.small,
+              ],
+              const Divider(height: 32),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Text('请求明细', style: context.strong),
+                  Text('${rows.length} 次', style: context.small),
+                ],
               ),
-              Text(
-                '首字 ${_duration(latest.firstToken)} · 耗时 ${_duration(latest.duration)} · ${_speed(latest)}',
-                style: context.small,
-              ),
-              const SizedBox(height: 16),
-              Text('请求明细', style: context.strong),
             ],
           );
         }
         final row = rows[index - 1];
-        final source = row.cost == null
-            ? row.costNote
-            : row.billed
-            ? '供应商实报'
-            : '计价 · ${row.rateSource}';
+        final values = [
+          if (row.total != null) '${digits(row.total)} Tokens',
+          if (row.cost != null) Totals([row]).cost,
+        ];
         return LumaRow(
           contentPadding: EdgeInsets.zero,
           title: Text(
             "${row.isTitle ? '标题生成 · ' : ''}${row.model} · ${row.state}",
             style: context.strong,
           ),
-          subtitle: Text(
-            '${digits(row.total)} Tokens · ${Totals([row]).costSummary} · $source',
-            style: context.small,
-          ),
+          subtitle: values.isEmpty
+              ? null
+              : Text(values.join(' · '), style: context.small),
           trailing: Icon(LumaIcons.next, size: 18, color: context.secondary),
           onTap: () => requestDetails(context, row),
         );

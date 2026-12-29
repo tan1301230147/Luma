@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../luma_icons.dart';
+import '../../../services/speech/controller.dart';
 import '../../../domain/conversation/conversation.dart';
 import '../../../popover.dart';
 import '../../../services/usage/ledger.dart';
@@ -17,25 +18,25 @@ import 'version_comparison.dart';
 
 class Exchange extends StatefulWidget {
   final Turn t;
+  final SpeechController? speech;
   final bool waiting, busy;
   final String? runStatus;
   final ValueNotifier<String?>? connection;
   final Thread? thread;
   final Ledger? ledger;
   final VoidCallback? retry, onBranch, onContinue, onShare, onChanged;
-  final ValueChanged<String>? onTrace;
   const Exchange(
     this.t,
     this.waiting,
     this.retry, {
     super.key,
+    this.speech,
     this.thread,
     this.ledger,
     this.onBranch,
     this.onContinue,
     this.onShare,
     this.onChanged,
-    this.onTrace,
     this.busy = false,
     this.runStatus,
     this.connection,
@@ -62,6 +63,7 @@ class _ExchangeState extends State<Exchange> {
 
   void select(int index) {
     if (locked || index == t.versionIndex) return;
+    if (widget.speech?.playing == t.current) widget.speech?.stop();
     setState(() => t.selectVersion(index));
     widget.onChanged?.call();
   }
@@ -103,16 +105,18 @@ class _ExchangeState extends State<Exchange> {
     );
   }
 
+  bool get interrupted =>
+      t.canContinue ||
+      t.status == AnswerStatus.failed ||
+      t.status == AnswerStatus.interrupted ||
+      t.status == AnswerStatus.stopped;
+
   Future<void> more(BuildContext anchor, VoidCallback? requests) async {
     final turn = t;
     final version = turn.current;
     final options = <(String, Widget, VoidCallback)>[
-      if (!locked && widget.retry != null)
-        (
-          t.error.isEmpty ? '重新生成' : '重试',
-          const Icon(LumaIcons.refresh, size: 20),
-          widget.retry!,
-        ),
+      if (!locked && widget.retry != null && !interrupted)
+        ('重新生成', const Icon(LumaIcons.refresh, size: 20), widget.retry!),
       if (!locked && widget.onBranch != null)
         ('从此处分支', const Icon(LumaIcons.branch), widget.onBranch!),
       if (requests != null) ('请求明细', const Icon(LumaIcons.receipt), requests),
@@ -274,6 +278,34 @@ class _ExchangeState extends State<Exchange> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (interrupted &&
+              (widget.retry != null ||
+                  widget.onContinue != null && t.canContinue))
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  if (widget.onContinue != null && t.canContinue)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        backgroundColor: context.mist,
+                        foregroundColor: context.accent,
+                        minimumSize: const Size(104, 44),
+                      ),
+                      onPressed: locked ? null : widget.onContinue,
+                      child: const Text('继续生成'),
+                    ),
+                  if (widget.retry != null)
+                    TextButton(
+                      style: textStyle,
+                      onPressed: locked ? null : widget.retry,
+                      child: Text(t.canContinue ? '重新生成' : '重试'),
+                    ),
+                ],
+              ),
+            ),
           if (t.versions.length > 1) versions(textStyle),
           Padding(
             padding: EdgeInsets.only(
@@ -289,6 +321,24 @@ class _ExchangeState extends State<Exchange> {
                     onPressed: () => copy(t.answer, '已复制 Markdown'),
                     icon: const CopyIcon(),
                   ),
+                if (t.answer.isNotEmpty && widget.speech != null)
+                  ListenableBuilder(
+                    listenable: widget.speech!,
+                    builder: (_, child) {
+                      final speech = widget.speech!;
+                      if (!speech.configured) return const SizedBox.shrink();
+                      final playing = speech.playing == t.current;
+                      return IconButton(
+                        tooltip: playing ? '停止朗读' : '朗读回复',
+                        onPressed: () => speech.read(t.current, t.answer),
+                        icon: Icon(
+                          playing ? LumaIcons.stop : LumaIcons.speech,
+                          size: 18,
+                          color: playing ? context.accent : null,
+                        ),
+                      );
+                    },
+                  ),
                 if (t.answer.isNotEmpty && widget.onShare != null)
                   IconButton(
                     tooltip: '分享',
@@ -303,7 +353,8 @@ class _ExchangeState extends State<Exchange> {
                   ),
                 if (requests != null ||
                     !locked &&
-                        (widget.retry != null || widget.onBranch != null))
+                        (widget.retry != null && !interrupted ||
+                            widget.onBranch != null))
                   Builder(
                     builder: (anchor) => IconButton(
                       tooltip: '更多操作',
@@ -332,12 +383,6 @@ class _ExchangeState extends State<Exchange> {
               ],
             ),
           ),
-          if (widget.onContinue != null && t.canContinue)
-            TextButton(
-              style: textStyle,
-              onPressed: locked ? null : widget.onContinue,
-              child: const Text('继续生成'),
-            ),
         ],
       ),
     );
@@ -493,7 +538,6 @@ class _ExchangeState extends State<Exchange> {
             ReplyUsage(
               actionsBuilder: actions,
               ledger: ledger,
-              onTrace: widget.onTrace,
               sessionId: widget.thread?.id,
               turnId: t.id,
               attemptId: t.current.id,

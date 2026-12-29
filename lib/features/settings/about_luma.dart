@@ -9,7 +9,7 @@ import '../../style.dart';
 class AboutLuma extends StatelessWidget {
   const AboutLuma({super.key});
 
-  static const version = '0.6.0';
+  static const version = '0.7.0';
 
   @override
   Widget build(BuildContext context) => ReadingPage('关于 Luma', [

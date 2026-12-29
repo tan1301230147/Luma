@@ -94,7 +94,7 @@ void main() {
       await w.pumpWidget(screen());
       await w.tap(find.text('¥0.03171168'));
       await w.pumpAndSettle();
-      for (final label in ['新增输入', '缓存命中', '缓存写入', '输出', '汇率', '折扣倍率']) {
+      for (final label in ['新增输入', '输出', '汇率', '折扣倍率']) {
         expect(find.text(label), findsOneWidget);
       }
       expect(find.text('请求明细'), findsNothing);
@@ -194,7 +194,7 @@ void main() {
     );
     await w.tap(money);
     await w.pumpAndSettle();
-    expect(find.text('缓存写入'), findsOneWidget);
+    expect(find.text('缓存写入'), findsNothing);
     expect(find.text('首字等待'), findsNothing);
     await w.binding.handlePopRoute();
     await w.pumpAndSettle();
@@ -208,7 +208,7 @@ void main() {
     await w.pumpAndSettle();
     await w.tap(tokens);
     await w.pumpAndSettle();
-    expect(find.text('缓存命中'), findsOneWidget);
+    expect(find.text('缓存命中'), findsNothing);
     expect(find.text('452 Tokens'), findsOneWidget);
     expect(find.text('首字等待'), findsNothing);
     expect(find.textContaining(r'$'), findsOneWidget);
@@ -248,7 +248,7 @@ void main() {
       expect(button, findsOneWidget);
       expect(
         w.getSize(button).width,
-        closeTo(w.getSize(find.text(label)).width + (isDuration ? 0 : 16), 1),
+        closeTo(w.getSize(find.text(label)).width + (isDuration ? 0 : 10), 1),
       );
       await w.tap(button);
       await w.pumpAndSettle();
@@ -258,8 +258,8 @@ void main() {
           label == labels.first
               ? '23,104 Tokens'
               : label == labels[1]
-              ? '缓存写入'
-              : '首字等待',
+              ? '实报合计（美元）'
+              : '总用时',
         ),
         findsOneWidget,
       );
@@ -294,7 +294,7 @@ void main() {
     await w.tap(find.text('请求明细'));
     await w.pumpAndSettle();
     expect(find.text('输出 30.0 Tokens/s'), findsOneWidget);
-    expect(find.text('输出 — Tokens/s'), findsOneWidget);
+    expect(find.text('输出 — Tokens/s'), findsNothing);
     expect(find.text('用时 25.0 s'), findsOneWidget);
     expect(find.text('输出 60.0 Tokens/s'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
@@ -311,8 +311,14 @@ void main() {
       ledger = Ledger(Memory())..rows = [entry];
       addTearDown(ledger.dispose);
       await w.pumpWidget(screen());
-      expect(find.text(duration), findsOneWidget);
-      expect(find.text(expected), findsOneWidget);
+      expect(
+        find.text(duration),
+        duration.startsWith('—') ? findsNothing : findsOneWidget,
+      );
+      expect(
+        find.text(expected),
+        expected.startsWith('—') ? findsNothing : findsOneWidget,
+      );
     }
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
@@ -322,7 +328,7 @@ void main() {
       row('2', output: 12),
     ];
     await w.pumpWidget(screen());
-    expect(find.text('— s'), findsOneWidget);
+    expect(find.text('— s'), findsNothing);
     expect(find.text('50.0 tok/s'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 

@@ -5,6 +5,35 @@ import 'package:luma_agent/meter.dart';
 Meter _meter() => Meter(const Gateway(), false);
 
 void main() {
+  test('相同输入总量按每次实报命中计数，分项相加冲突不覆盖总命中', () {
+    for (final (hit, attributed, fresh) in [(0, 0, 4193), (3773, 4096, 420)]) {
+      final meter = _meter()
+        ..raw({
+          'input_tokens': 4193,
+          'output_tokens': 714,
+          'input_tokens_details': {
+            'cached_tokens': hit,
+            'cache_write_tokens': 0,
+          },
+          'attribution': {
+            'request_fields': {
+              'instructions': {
+                'input_tokens': 4083,
+                'cached_tokens': attributed,
+              },
+              'tools': {'input_tokens': 0, 'cached_tokens': 0},
+            },
+          },
+        })
+        ..usage({
+          'inputTokens': 4193,
+          'inputTokenDetails': {'cacheReadTokens': 0},
+        });
+      final row = RecordRow.restore(meter.finish('成功').data)!;
+      expect((row.cache, row.measuredFresh, row.total), (hit, fresh, 4907));
+      if (attributed > hit) expect(row.freshParts, isNull);
+    }
+  });
   test('指令与工具归因只展示可对账的新增部分，冲突时不改变账单', () {
     final row =
         (_meter()..raw({

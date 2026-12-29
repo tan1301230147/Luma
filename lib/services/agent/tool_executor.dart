@@ -300,7 +300,7 @@ class ToolExecutor {
         'local_time' => '本地时间',
         'ask_user' => '询问用户',
         'show_result' => '展示结果卡片',
-        'skill_python' => '本地 Python',
+        'skill_python' => "Python · ${call.input['entry']}",
         _ => '计算器',
       };
       final query = type == 'web_search' ? call.input['query'] : null;
@@ -352,7 +352,7 @@ class ToolExecutor {
           call.id,
           type,
           'completed',
-          label: summary ?? label,
+          label: type == 'skill_python' ? label : summary ?? label,
           summary: summary,
           sources: sources,
           card: type == 'show_result'

@@ -1,9 +1,12 @@
+import 'package:flutter/painting.dart' show AssetImage;
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 /// Shared application actions. Select icons at https://lucide.dev/icons/.
 /// Keep direct Lucide references here so all surfaces use the same symbols.
 abstract final class LumaIcons {
   // Common actions
+  static const speech = LucideIcons.volume_2;
+  static const muted = LucideIcons.volume_x;
   static const copy = LucideIcons.copy;
   static const share = LucideIcons.share_2;
   static const fullscreen = LucideIcons.maximize;
@@ -38,7 +41,6 @@ abstract final class LumaIcons {
   static const arrowUp = LucideIcons.arrow_up;
   static const arrowDown = LucideIcons.arrow_down;
   static const forward = LucideIcons.arrow_right;
-  static const insert = LucideIcons.arrow_up_left;
 
   // Selection and status
   static const done = LucideIcons.check;
@@ -53,8 +55,12 @@ abstract final class LumaIcons {
   static const unselected = LucideIcons.circle;
   static const selectAll = LucideIcons.square_dashed_mouse_pointer;
   static const deselect = LucideIcons.square_dashed;
-  static const favorite = LucideIcons.star;
-  static const favorited = LucideIcons.star_check;
+  static const welcomeStar = LucideIcons.star;
+  static const favorite = LucideIcons.heart;
+  static const effortOrbit = LucideIcons.orbit;
+  static const modelGrip = LucideIcons.grip_horizontal;
+  // Filled silhouette of flutter_lucide 1.96.0's heart glyph. See notices/lucide.txt.
+  static const favorited = AssetImage('assets/lucide-heart-filled.png');
   static const pin = LucideIcons.pin;
   static const unpin = LucideIcons.pin_off;
   static const archive = LucideIcons.archive;
@@ -66,7 +72,6 @@ abstract final class LumaIcons {
   static const messages = LucideIcons.messages_square;
   static const assistant = LucideIcons.sparkles;
   static const profile = LucideIcons.user_round;
-  static const idea = LucideIcons.lightbulb;
   static const branch = LucideIcons.git_fork;
   static const history = LucideIcons.rotate_ccw_clock;
   static const contents = LucideIcons.table_of_contents;

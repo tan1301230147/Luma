@@ -9,11 +9,7 @@ import 'cost_formula.dart' show tokenCount, paymentFormula;
 import 'cost_lines.dart';
 export 'cost_lines.dart' show usd;
 
-Future<void> requestDetails(
-  BuildContext context,
-  RecordRow r, {
-  ValueChanged<String>? onTrace,
-}) async {
+Future<void> requestDetails(BuildContext context, RecordRow r) async {
   await showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -32,7 +28,7 @@ Future<void> requestDetails(
       alignment: Alignment.centerRight,
       child: SizedBox(
         width: (MediaQuery.sizeOf(ctx).width * .94).clamp(0, 510),
-        child: RequestPage(r, onTrace: onTrace),
+        child: RequestPage(r),
       ),
     ),
   );
@@ -40,8 +36,7 @@ Future<void> requestDetails(
 
 class RequestPage extends StatelessWidget {
   final RecordRow r;
-  final ValueChanged<String>? onTrace;
-  const RequestPage(this.r, {super.key, this.onTrace});
+  const RequestPage(this.r, {super.key});
   @override
   Widget build(BuildContext context) {
     final d = r.data;
@@ -52,88 +47,93 @@ class RequestPage extends StatelessWidget {
     final fraction = window != null && window > 0 && used != null
         ? used / window
         : null;
-    Widget section(String title, Map<String, String> items) => Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 9, left: 4),
-            child: Text(title, style: context.strong.copyWith(fontSize: 15)),
-          ),
-          Group([
-            for (final e in items.entries)
-              Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: e.key.endsWith('ID') && e.value != '—' ? 0 : 9,
-                ),
-                child: LayoutBuilder(
-                  builder: (ctx, c) {
-                    final id = e.key.endsWith('ID') || e.key == '本机流水号';
-                    final label = Text(e.key, style: context.small);
-                    final value = id && e.value.length > 14
-                        ? prism.Tooltip(
-                            message: e.value,
-                            child: Text(
-                              '${e.value.substring(0, 7)}…${e.value.substring(e.value.length - 5)}',
-                              textAlign: TextAlign.right,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontFamily: 'monospace',
+    Widget section(String title, Map<String, String> items) {
+      items.removeWhere((_, v) => v == '—' || v.isEmpty);
+      if (items.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 9, left: 4),
+              child: Text(title, style: context.strong.copyWith(fontSize: 15)),
+            ),
+            Group([
+              for (final e in items.entries)
+                Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: e.key.endsWith('ID') && e.value != '—' ? 0 : 9,
+                  ),
+                  child: LayoutBuilder(
+                    builder: (ctx, c) {
+                      final id = e.key.endsWith('ID') || e.key == '本机流水号';
+                      final label = Text(e.key, style: context.small);
+                      final value = id && e.value.length > 14
+                          ? prism.Tooltip(
+                              message: e.value,
+                              child: Text(
+                                '${e.value.substring(0, 7)}…${e.value.substring(e.value.length - 5)}',
+                                textAlign: TextAlign.right,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontFamily: 'monospace',
+                                ),
                               ),
+                            )
+                          : SelectableText(
+                              e.value,
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            );
+                      final content = Row(
+                        children: [
+                          Expanded(child: value),
+                          if (id && e.value != '—')
+                            IconButton(
+                              tooltip: '复制${e.key}',
+                              icon: const CopyIcon(),
+                              onPressed: () {
+                                Clipboard.setData(ClipboardData(text: e.value));
+                                toast(context, '已复制${e.key}');
+                              },
                             ),
-                          )
-                        : SelectableText(
-                            e.value,
-                            textAlign: TextAlign.right,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          );
-                    final content = Row(
-                      children: [
-                        Expanded(child: value),
-                        if (id && e.value != '—')
-                          IconButton(
-                            tooltip: '复制${e.key}',
-                            icon: const CopyIcon(),
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(text: e.value));
-                              toast(context, '已复制${e.key}');
-                            },
-                          ),
-                      ],
-                    );
-                    if (c.maxWidth < 260 ||
-                        MediaQuery.textScalerOf(context).scale(14) > 19) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [label, content],
+                        ],
                       );
-                    }
-                    return Row(
-                      children: [
-                        Flexible(
-                          flex: 2,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: label,
+                      if (c.maxWidth < 260 ||
+                          MediaQuery.textScalerOf(context).scale(14) > 19) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [label, content],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Flexible(
+                            flex: 2,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: label,
+                            ),
                           ),
-                        ),
-                        Expanded(flex: 4, child: content),
-                      ],
-                    );
-                  },
+                          Expanded(flex: 4, child: content),
+                        ],
+                      );
+                    },
+                  ),
                 ),
-              ),
-          ]),
-        ],
-      ),
-    );
+            ]),
+          ],
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -150,12 +150,6 @@ class RequestPage extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
           children: [
-            if (onTrace != null)
-              LumaRow(
-                title: const Text('导出本次请求'),
-                leading: const Icon(LumaIcons.download),
-                onTap: () => onTrace!(r.id),
-              ),
             section('基本信息', {
               '时间': r.time.toString(),
               '应用': d['app'] ?? 'Luma',
@@ -187,23 +181,28 @@ class RequestPage extends StatelessWidget {
                   ? '<0.1%'
                   : '${(fraction * 100).toStringAsFixed(1)}%',
             }),
-            Text(
-              r.cnyPerUsd == null ? '费用明细 · USD' : '费用明细 · CNY',
-              style: context.strong,
-            ),
-            const SizedBox(height: 9),
-            Group([
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: r.cnyPerUsd == null
-                    ? CostLines(r.breakdown, request: r)
-                    : _RequestPayment(r),
+            if (r.cost != null ||
+                r.breakdown.input != null ||
+                r.breakdown.output != null ||
+                r.breakdown.cache != null) ...[
+              Text(
+                r.cnyPerUsd == null ? '费用明细 · USD' : '费用明细 · CNY',
+                style: context.strong,
               ),
-            ]),
-            const SizedBox(height: 8),
-            Text("单价来源 · ${r.rateSource}", style: context.small),
-            if (r.costNote.isNotEmpty) Text(r.costNote, style: context.small),
-            const SizedBox(height: 20),
+              const SizedBox(height: 9),
+              Group([
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: r.cnyPerUsd == null
+                      ? CostLines(r.breakdown, request: r)
+                      : _RequestPayment(r),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              Text("单价来源 · ${r.rateSource}", style: context.small),
+              if (r.costNote.isNotEmpty) Text(r.costNote, style: context.small),
+              const SizedBox(height: 20),
+            ],
             section('性能', {
               '生成速度': speed == null
                   ? '—'

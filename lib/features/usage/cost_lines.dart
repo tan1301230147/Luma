@@ -40,20 +40,18 @@ class CostLines extends StatelessWidget {
   Widget build(BuildContext context) {
     final b = amounts;
     final input = request?.inputAmounts;
-    Widget line(CostPart part, double? amount, int count) {
+    Widget line(CostPart part, double? amount) {
       final total = part == CostPart.total;
-      final partial = count > 0 && count < b.count;
+      if (amount == null) return const SizedBox.shrink();
       final label = Text(
         part.title,
         style: total ? context.strong : context.small,
       );
-      final formatted = switch (amount) {
-        null => '—',
+      final value = switch (amount) {
         _ when cny => yuan(amount),
         _ when request?.cnyPerUsd != null => exactAmount(amount),
         _ => usd(amount),
       };
-      final value = '$formatted${partial ? '（部分）' : ''}';
       final number = Text(
         value,
         textAlign: TextAlign.end,
@@ -88,24 +86,14 @@ class CostLines extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        line(
-          CostPart.input,
-          input == null ? b.input : input.fresh,
-          b.inputCount,
-        ),
-        line(CostPart.cache, b.cache, b.cacheCount),
-        if (input != null)
-          line(CostPart.write, input.write, input.write == null ? 0 : 1),
-        line(CostPart.output, b.output, b.outputCount),
-        Divider(height: 14, color: context.line),
-        line(CostPart.total, b.total, b.totalCount),
-        if (input == null && b.hasWrites)
-          Text('新增输入金额含缓存写入费用。', style: context.small),
-        if (b.hasReported)
-          Text(
-            b.hasEstimates ? '总金额优先采用实报，缺失时按单价计算。' : '总金额采用供应商实报，分项按单价计算。',
-            style: context.small,
-          ),
+        line(CostPart.input, input == null ? b.input : input.fresh),
+        line(CostPart.cache, b.cache),
+        if (input != null) line(CostPart.write, input.write),
+        line(CostPart.output, b.output),
+        if (b.total != null &&
+            (b.input != null || b.output != null || b.cache != null))
+          Divider(height: 14, color: context.line),
+        line(CostPart.total, b.total),
       ],
     );
   }

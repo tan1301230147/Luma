@@ -409,8 +409,11 @@ TracePreview _prepare(
   Set<String> bills,
   bool failed,
   Iterable<String> secrets,
-  String? requestId,
-) {
+  String? requestId, {
+  Json? previousTotals,
+  bool includeHeader = true,
+  String? timestamp,
+}) {
   final records = _requests(events);
   final turns = thread.turns;
   final missing = _missingRecords(
@@ -422,12 +425,13 @@ TracePreview _prepare(
     requestId,
   );
   final at =
+      timestamp ??
       events.firstOrNull?['timestamp'] as String? ??
       (turns.firstOrNull?.versions.first.time ?? thread.time)
           .toUtc()
           .toIso8601String();
   final id = rolloutId(thread.id);
-  if (events.isEmpty) {
+  if (includeHeader && events.isEmpty) {
     events.add(
       event(
         'session_meta',
@@ -437,7 +441,7 @@ TracePreview _prepare(
       ),
     );
   }
-  final sums = <String, dynamic>{};
+  final sums = previousTotals ?? <String, dynamic>{};
   final scrub = _Scrubber(secrets);
   final out = StringBuffer();
   final output = requestId == null

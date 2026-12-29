@@ -5,6 +5,7 @@ mod markdown;
 mod python;
 mod route;
 mod schedule;
+mod speech;
 mod storage;
 mod tool_policy;
 mod transport;

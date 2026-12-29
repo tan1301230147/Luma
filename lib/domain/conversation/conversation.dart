@@ -596,7 +596,6 @@ class Thread {
 
   DateTime time = DateTime.now();
   bool temporary, pinned = false, archived = false;
-  late bool debugLogging = !temporary;
   String _title = '', draft = '';
   String? assistantId, forkedFrom;
   double? lineHeight;
@@ -645,7 +644,6 @@ class Thread {
     final count = index + 1;
     final child = Thread(url, temporary: temporary)
       ..forkedFrom = id
-      ..debugLogging = !temporary && debugLogging
       ..turns.addAll(
         turns.take(count).map((t) => Turn.from(jsonDecode(jsonEncode(t)))),
       )
@@ -676,7 +674,6 @@ class Thread {
     'pinned': pinned,
     'archived': archived,
     'temporary': temporary,
-    if (!temporary) 'debugLogging': debugLogging,
     'draft': draft,
     'draftAttachments': draftAttachments,
     'assistantId': assistantId,
@@ -706,7 +703,6 @@ class Thread {
             temporary: data['temporary'],
           )
           ..time = DateTime.parse(data['time'])
-          ..debugLogging = data['debugLogging']
           ..title = data['title']
           ..pinned = data['pinned']
           ..archived = data['archived']

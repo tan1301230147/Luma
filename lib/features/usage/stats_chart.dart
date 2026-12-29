@@ -20,9 +20,9 @@ enum _Metric {
     if (this == cost && t.hasCny) return t.costSummary;
     if (value(t) == null) return '—';
     return switch (this) {
-      cost => '${usd(t.amount)}${t.priced < t.count ? '（部分）' : ''}',
+      cost => usd(t.amount),
       requests => digits(t.count),
-      tokens => '${digits(t.tokens)}${t.known < t.count ? '（部分）' : ''}',
+      tokens => digits(t.tokens),
       cache => t.ratio,
     };
   }
@@ -66,7 +66,15 @@ class _StatsChart extends StatefulWidget {
 
 class _StatsChartState extends State<_StatsChart>
     with AutomaticKeepAliveClientMixin {
-  _Metric metric = _Metric.cost;
+  _Metric selectedMetric = _Metric.cost;
+  List<_Metric> get available => [
+    for (final m in _Metric.values)
+      if (m.value(trend.totals) != null) m,
+  ];
+  _Metric get metric => selectedMetric.value(trend.totals) != null
+      ? selectedMetric
+      : available.first;
+
   _ChartRange get range => widget.range;
   UsageTrend get trend => widget.trend;
   PeriodScale get scale => trend.scale;
@@ -77,7 +85,7 @@ class _StatsChartState extends State<_StatsChart>
     if (item != _Metric.cost || !trend.totals.hasCny) return item.format(t);
     final b = t.cny;
     if (b.total == null) return '—';
-    return '${yuan(b.total!)}${b.totalCount < b.count ? '（部分）' : ''}';
+    return yuan(b.total!);
   }
 
   Widget _metric(_Metric item) {
@@ -89,17 +97,12 @@ class _StatsChartState extends State<_StatsChart>
         selected: active,
         child: Ink(
           decoration: BoxDecoration(
-            color: active ? Color.lerp(context.card, context.mist, .85) : null,
-            border: Border.all(
-              color: active
-                  ? context.accent.withValues(alpha: context.dark ? .65 : .5)
-                  : Colors.transparent,
-            ),
+            color: active ? context.mist : context.line.withValues(alpha: .25),
             borderRadius: radius,
           ),
           child: InkWell(
             borderRadius: radius,
-            onTap: () => setState(() => metric = item),
+            onTap: () => setState(() => selectedMetric = item),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               child: Column(
@@ -144,12 +147,12 @@ class _StatsChartState extends State<_StatsChart>
           : 2;
       return Column(
         children: [
-          for (var i = 0; i < _Metric.values.length; i += columns)
+          for (var i = 0; i < available.length; i += columns)
             IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final item in _Metric.values.skip(i).take(columns))
+                  for (final item in available.skip(i).take(columns))
                     _metric(item),
                 ],
               ),
@@ -203,7 +206,9 @@ class _StatsChartState extends State<_StatsChart>
       child: Semantics(
         button: true,
         selected: active,
-        label: '${_label(i, full: true)}，${metric.label} ${_format(metric, t)}',
+        label: value == null
+            ? _label(i, full: true)
+            : '${_label(i, full: true)}，${metric.label} ${_format(metric, t)}',
         child: InkWell(
           key: ValueKey(date),
           onTap: () => _select(active ? null : date),
@@ -225,23 +230,15 @@ class _StatsChartState extends State<_StatsChart>
                     ? 4
                     : double.infinity,
                 height: value == null
-                    ? 2
+                    ? 0
                     : value == 0
                     ? 4
                     : math.max(6, 108 * (value / peak)),
                 decoration: BoxDecoration(
                   color: active
                       ? context.accent
-                      : t.count == 0
-                      ? context.line
-                      : value == null
-                      ? context.secondary
-                      : range.selected == null
-                      ? context.chart
-                      : Color.lerp(
-                          context.card,
-                          context.chart,
-                          context.dark ? .56 : .72,
+                      : context.accent.withValues(
+                          alpha: range.selected == null ? .64 : .35,
                         ),
                   borderRadius: BorderRadius.circular(3),
                 ),
@@ -361,11 +358,12 @@ class _StatsChartState extends State<_StatsChart>
                               style: context.small,
                               textAlign: TextAlign.center,
                             ),
-                            Text(
-                              value,
-                              style: context.strong,
-                              textAlign: TextAlign.center,
-                            ),
+                            if (_barValue(trend.at(index)) != null)
+                              Text(
+                                value,
+                                style: context.strong,
+                                textAlign: TextAlign.center,
+                              ),
                           ],
                         ),
                       ),
@@ -420,11 +418,6 @@ class _StatsChartState extends State<_StatsChart>
                 ],
               ),
             ),
-            if (metric == _Metric.cost && trend.totals.mixed)
-              Text(
-                '另有 ${trend.totals.unconverted.count} 笔请求未换算，未计入人民币成本',
-                style: context.small,
-              ),
             _plot(first, last),
             if (pick != null)
               Padding(

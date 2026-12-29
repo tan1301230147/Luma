@@ -237,7 +237,7 @@ void main() {
       activity.update('a', 'web_search', 'completed', action: 'search');
       activity.update('b', 'web_search', 'running', action: 'open_page');
       await frame();
-      final group = find.text('联网活动 · 2 项');
+      final group = find.textContaining('2 项操作');
       expect(group, findsOneWidget);
       expect(
         w.getTopLeft(group).dy,
@@ -276,7 +276,7 @@ void main() {
         );
         await w.pump(const Duration(milliseconds: 20));
       }
-      final header = find.text('联网活动 · 3 项');
+      final header = find.textContaining('3 项操作');
       expect(
         w.getTopLeft(header).dy,
         lessThan(w.getTopLeft(find.text('后文')).dy),
@@ -284,7 +284,7 @@ void main() {
       expect(find.text('https://example.org/b'), findsOneWidget);
       expect(find.textContaining('进行中'), findsNothing);
       await tap(w, header);
-      expect(find.text('查找内容'), findsNothing);
+      expect(find.text('查找内容'), findsOneWidget);
       expect(find.text('https://example.org/a'), findsNothing);
       expect(find.textContaining('2 个来源'), findsOneWidget);
       await tap(w, header);
@@ -336,7 +336,8 @@ void main() {
       screen(Exchange(turn, true, null, runStatus: '待确认', onChanged: () {})),
     );
     final labels = [
-      '工具调用 · 2 项',
+      '调用一',
+      '调用二',
       '分界',
       '工具三',
       '已提交回答',
@@ -399,7 +400,7 @@ void main() {
     turn.finish();
     await frame(false);
     expect(scroll.offset, held);
-    expect(find.text('联网活动 · 2 项'), findsOneWidget);
+    expect(find.textContaining('2 项操作'), findsOneWidget);
   });
 
   testWidgets('网页步骤跟随已有正文并显示完整地址', (w) async {
@@ -446,6 +447,31 @@ void main() {
     expect(find.text('部分回复'), findsOneWidget);
     expect(find.text('连接失败'), findsOneWidget);
     expect(find.text('继续生成'), findsOneWidget);
+  });
+
+  testWidgets('中断操作在正文下方同一行，无正文只显示重试', (w) async {
+    final turn = Turn('问题', '模型', status: AnswerStatus.interrupted)
+      ..answer = '收到的文字';
+    int retry = 0, more = 0;
+    Widget build() =>
+        screen(Exchange(turn, false, () => retry++, onContinue: () => more++));
+    await w.pumpWidget(build());
+    final resume = find.text('继续生成'), restart = find.text('重新生成');
+    expect(w.getCenter(resume).dy, closeTo(w.getCenter(restart).dy, 2));
+    expect(w.getCenter(resume).dx, lessThan(w.getCenter(restart).dx));
+    expect(
+      w.getCenter(resume).dy,
+      lessThan(w.getCenter(find.byTooltip('复制回复')).dy),
+    );
+    await tap(w, restart);
+    expect(retry, 1);
+    expect(more, 0);
+    turn.answer = '';
+    await w.pumpWidget(build());
+    expect(resume, findsNothing);
+    expect(restart, findsNothing);
+    await tap(w, find.text('重试'));
+    expect(retry, 2);
   });
 
   testWidgets('继续生成只对有正文的中断回答开放，且需提供续写操作', (tester) async {
@@ -605,8 +631,8 @@ void main() {
       ],
     );
     await tester.pumpWidget(screen(Exchange(turn, false, null)));
-    expect(find.text('计算器'), findsNothing);
-    await tap(tester, find.text('工具调用 · 3 项'));
+    expect(find.text('计算器'), findsOneWidget);
+    await tap(tester, find.textContaining('3 项操作'));
     expect(find.text('联网搜索'), findsNWidgets(2));
     expect(find.text('旧标题'), findsOneWidget);
     activity.citations([
@@ -704,7 +730,7 @@ void main() {
       ]);
     await tester.pumpWidget(screen(Exchange(turn, false, null)));
     expect(find.textContaining('失败'), findsOneWidget);
-    await tap(tester, find.text('联网活动 · 2 项'));
+    await tap(tester, find.textContaining('2 项操作'));
     expect(find.text('联网搜索'), findsOneWidget);
     expect(find.text('搜索失败'), findsOneWidget);
     expect(find.textContaining('1 个来源'), findsOneWidget);
@@ -724,8 +750,9 @@ void main() {
         },
       ]);
     await w.pumpWidget(screen(Exchange(turn, true, null)));
-    final header = find.text('联网活动 · 2 项');
-    expect(find.text('进行中 · 失败'), findsOneWidget);
+    final header = find.textContaining('2 项操作');
+    expect(find.text('进行中'), findsOneWidget);
+    expect(find.text('失败'), findsOneWidget);
     expect(find.text('无法搜索'), findsNothing);
     await w.tap(header);
     await w.pump();
@@ -733,7 +760,7 @@ void main() {
     expect(find.text('进行中'), findsOneWidget);
     turn.finish(stopped: true);
     await w.pumpWidget(screen(Exchange(turn, false, null)));
-    expect(find.text('失败 · 已中断'), findsOneWidget);
+    expect(find.text('2 项操作'), findsOneWidget);
     expect(find.text('已中断'), findsOneWidget);
     expect(find.text('失败'), findsOneWidget);
     expect(find.text('进行中'), findsNothing);

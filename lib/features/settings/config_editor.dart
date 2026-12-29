@@ -197,7 +197,6 @@ class _ConfigEditorState extends State<ConfigEditor>
                               maxLines: null,
                               keyboardType: TextInputType.multiline,
                               autocorrect: false,
-                              enableSuggestions: false,
                               enableIMEPersonalizedLearning: false,
                               smartDashesType: SmartDashesType.disabled,
                               smartQuotesType: SmartQuotesType.disabled,

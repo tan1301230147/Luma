@@ -13,6 +13,25 @@ import '../support/fixtures.dart' show Memory, g;
 
 void main() {
   setUpMobileViewport();
+  testWidgets('空会话顶栏助手居中，欢迎区只保留问候', (w) async {
+    final vault = Memory();
+    await vault.save('gateway', Book([g]).toJson());
+    await w.pumpWidget(Luma(vault));
+    for (final size in Viewports.all) {
+      w.useViewport(size);
+      await w.pumpAndSettle();
+      final title = find.descendant(
+        of: find.byType(prism.TextButton),
+        matching: find.text('Luma'),
+      );
+      final greeting = find.text('今天想聊点什么？');
+      expect(w.getCenter(title).dx, closeTo(w.getCenter(greeting).dx, 1));
+      expect(find.text('帮我润色一段文字'), findsNothing);
+      expect(find.text('解释代码并找出问题'), findsNothing);
+      expect(find.text('一起构思新点子'), findsNothing);
+      expect(find.byTooltip('新对话'), findsNothing);
+    }
+  });
   testWidgets('管理与导出在一级菜单左侧展开，返回先收起子菜单', (w) async {
     final vault = Memory();
     await vault.save('gateway', Book([g]).toJson());
@@ -53,7 +72,7 @@ void main() {
       expect(menu.left, lessThanOrEqualTo(anchor.center.dx));
       expect(menu.right, greaterThanOrEqualTo(anchor.center.dx));
       expect(find.text('导出 Markdown'), findsNothing);
-      expect(find.text('导出对话记录'), findsOneWidget);
+      expect(find.text('导出会话'), findsOneWidget);
       expect(w.getRect(branch), original);
       final child = w.getRect(find.byKey(const ValueKey('submenu-popup')));
       expect(child.left, greaterThanOrEqualTo(15.9));
@@ -61,7 +80,7 @@ void main() {
       expect(w.getCenter(find.text('重命名')).dy, closeTo(original.center.dy, 2));
       await w.binding.handlePopRoute();
       await w.pumpAndSettle();
-      expect(find.text('导出对话记录'), findsNothing);
+      expect(find.text('导出会话'), findsNothing);
       expect(branch, findsOneWidget);
       await w.tap(branch);
       await w.pumpAndSettle();

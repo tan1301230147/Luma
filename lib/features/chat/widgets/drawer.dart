@@ -14,6 +14,7 @@ extension _Drawer on _ChatPageState {
           setup,
           c.applyBook,
           c.vault,
+          speech: c.speech,
           assistants: c.assistants,
           skills: c.skills,
           ledger: c.ledger,

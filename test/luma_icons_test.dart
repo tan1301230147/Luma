@@ -51,6 +51,8 @@ void main() {
     expect(find.byIcon(LumaIcons.back), findsOneWidget);
     expect(find.byIcon(LumaIcons.close), findsOneWidget);
     expect(find.byIcon(LumaIcons.menu), findsNWidgets(2));
+    final heart = await rootBundle.load(LumaIcons.favorited.assetName);
+    expect(heart.lengthInBytes, greaterThan(0));
     expect(LumaIcons.copy.fontPackage, 'flutter_lucide');
     expect(LumaIcons.copy.fontFamily, LumaIcons.fullscreen.fontFamily);
     final fonts =

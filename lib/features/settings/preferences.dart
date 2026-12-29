@@ -18,6 +18,8 @@ import '../mcp/mcp_page.dart';
 import '../pricing/pricing_page.dart';
 import '../skills/skills_page.dart';
 import '../usage/usage.dart';
+import '../../services/speech/controller.dart';
+import 'speech_page.dart';
 import 'about_luma.dart';
 import 'providers.dart';
 
@@ -26,6 +28,7 @@ class Preferences extends StatefulWidget {
   final Future<void> Function(int) configure;
   final Future<void> Function(Book) commit;
   final Vault vault;
+  final SpeechController? speech;
   final AssistantStore? assistants;
   final SkillStore? skills;
   final Ledger? ledger;
@@ -34,6 +37,7 @@ class Preferences extends StatefulWidget {
     this.configure,
     this.commit,
     this.vault, {
+    this.speech,
     this.assistants,
     this.skills,
     this.ledger,
@@ -193,6 +197,15 @@ class _PreferencesState extends State<Preferences> {
                     ),
                     info: assistants?.active.name ?? 'Luma',
                   ),
+                  if (widget.speech case final speech?) ...[
+                    const LumaRowDivider(leadingWidth: 20),
+                    entry(
+                      LumaIcons.speech,
+                      '语音朗读',
+                      () => open(SpeechPage(speech)),
+                      info: speech.selected?.title ?? '下载本机语音模型',
+                    ),
+                  ],
                 ]),
                 heading('模型与服务'),
                 Group([
@@ -200,7 +213,12 @@ class _PreferencesState extends State<Preferences> {
                     LumaIcons.server,
                     '供应商',
                     () => open(
-                      Providers(widget.read, widget.configure, widget.commit),
+                      Providers(
+                        widget.read,
+                        widget.configure,
+                        widget.commit,
+                        widget.vault,
+                      ),
                     ),
                     info: b.active.ready
                         ? '${b.items.length} 家 · ${b.items.fold<int>(0, (a, g) => a + g.ids.length)} 个模型'

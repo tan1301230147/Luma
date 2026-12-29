@@ -257,6 +257,9 @@ class Ledger extends ChangeNotifier {
   }
 
   bool get loading => _loading != null;
+  Future<void> ensureLoaded() async {
+    if (!_loaded || loading || loadFailed) await load();
+  }
 
   @override
   void dispose() {

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_agent/data.dart';
+import 'package:luma_agent/luma_icons.dart';
 import 'package:luma_agent/features/providers/chooser.dart';
 import 'package:luma_agent/features/settings/effort_panel.dart';
 import 'package:luma_agent/style.dart';
@@ -34,29 +35,84 @@ void main() {
     TargetPlatform.windows,
   });
 
-  testWidgets('推理面板的操作贴近底部安全区', (t) async {
+  testWidgets('推理面板的滑条贴近底部安全区', (t) async {
     t.view.padding = const FakeViewPadding(bottom: 24);
-    await open(t, (ctx) => panel<ChatOptions>(ctx, const EffortPanel(gateway)));
-    final gap = Viewports.mobile.height - t.getBottomLeft(find.text('恢复设置')).dy;
+    await open(t, (ctx) => panel<void>(ctx, const EffortPanel(gateway)));
+    final gap =
+        Viewports.mobile.height - t.getBottomLeft(find.byType(LumaSlider)).dy;
     expect(gap, inInclusiveRange(44, 72));
+    expect(find.text('恢复设置'), findsNothing);
   }, variant: platforms);
 
-  testWidgets('大字号推理面板内容增长后仍能滚动到应用按钮', (t) async {
-    t.useAccessibility(scale: 2);
+  testWidgets('拖动滑条即时生效，只展示当前档位', (t) async {
     ChatOptions? result;
-    await open(t, (ctx) async {
-      result = await panel<ChatOptions>(ctx, const EffortPanel(gateway));
-    });
-    await t.ensureVisible(find.text('持续'));
-    await t.tap(find.text('持续'));
-    await t.pumpAndSettle();
-    final apply = find.text('应用 · 持续');
-    await t.ensureVisible(apply);
-    await t.pumpAndSettle();
-    expect(apply.hitTestable(), findsOneWidget);
-    await t.tap(apply);
+    await open(
+      t,
+      (ctx) =>
+          panel<void>(ctx, EffortPanel(gateway, onChanged: (v) => result = v)),
+    );
+    final slider = find.byType(LumaSlider);
+    expect(find.text('默认'), findsNothing);
+    expect(find.text('中'), findsOneWidget);
+    final heading = t.getRect(find.text('推理强度'));
+    final current = t.getRect(find.text('中'));
+    expect(
+      t.getCenter(find.byIcon(LumaIcons.effortOrbit)).dy,
+      closeTo((heading.top + current.bottom) / 2, 1),
+    );
+    expect(heading.left, closeTo(current.left, 1));
+    expect(find.text('持续'), findsNothing);
+    final rect = t.getRect(slider);
+    await t.dragFrom(rect.center, Offset(rect.width / 2, 0));
     await t.pumpAndSettle();
     expect(result?.effort, 'persistent');
+    expect(find.text('持续'), findsOneWidget);
+    await t.tapAt(rect.centerLeft + Offset(18 + (rect.width - 36) / 5, 0));
+    await t.pumpAndSettle();
+    expect(result?.effort, gateway.effort);
+  }, variant: platforms);
+
+  testWidgets('七档使用同一滑条，不并排显示选项', (t) async {
+    const g = Gateway(model: 'gpt-5');
+    expect(g.choices(g.model), hasLength(7));
+    final changes = <String>[];
+    await open(
+      t,
+      (ctx) => panel<void>(
+        ctx,
+        EffortPanel(g, onChanged: (value) => changes.add(value.effort)),
+      ),
+    );
+    final rect = t.getRect(find.byType(LumaSlider));
+    for (var i = 0; i < 7; i++) {
+      await t.tapAt(
+        rect.centerLeft + Offset(18 + (rect.width - 36) * i / 6, 0),
+      );
+      await t.pumpAndSettle();
+      expect(find.text(efforts[g.choices(g.model)[i]]!), findsOneWidget);
+    }
+    expect(changes, g.choices(g.model));
+    expect(find.text('默认'), findsNothing);
+  });
+  testWidgets('大字号推理面板可直接选择持续模式，费用说明可见', (t) async {
+    t.useAccessibility(scale: 2);
+    ChatOptions? result;
+    await open(
+      t,
+      (ctx) =>
+          panel<void>(ctx, EffortPanel(gateway, onChanged: (v) => result = v)),
+    );
+    await t.ensureVisible(find.byType(LumaSlider));
+    await t.tapAt(
+      t.getRect(find.byType(LumaSlider)).centerRight - const Offset(10, 0),
+    );
+    await t.pumpAndSettle();
+    expect(result?.effort, 'persistent');
+    final warning = find.textContaining('可能产生较高费用');
+    await t.ensureVisible(warning);
+    await t.pumpAndSettle();
+    expect(warning.hitTestable(), findsOneWidget);
+    expect(find.textContaining('应用 ·'), findsNothing);
   });
 
   testWidgets('切换模型和空收藏按内容收起', (t) async {
@@ -71,13 +127,9 @@ void main() {
       t.getBottomLeft(find.text('second')).dy,
       greaterThan(Viewports.mobile.height - 64),
     );
-    await t.tap(find.text('收藏'));
-    await t.pumpAndSettle();
-    expect(
-      t.getBottomLeft(find.text('点模型右侧的星标即可收藏')).dy,
-      greaterThan(Viewports.mobile.height - 64),
-    );
-    await t.fling(find.text('切换模型'), const Offset(0, 155), 1300);
+    expect(find.text('收藏'), findsNothing);
+    expect(find.byType(EditableText), findsOneWidget);
+    await t.fling(find.text('second'), const Offset(0, 155), 1300);
     await t.pumpAndSettle();
     expect(find.byType(Chooser), findsNothing);
   }, variant: platforms);
@@ -107,7 +159,7 @@ void main() {
     });
     final list = find.descendant(
       of: find.byType(Chooser),
-      matching: find.byType(ListView),
+      matching: find.byType(CustomScrollView),
     );
     final height = t.getSize(list).height;
     await t.drag(list, const Offset(0, -270));

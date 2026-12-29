@@ -91,7 +91,12 @@ class _TraceArchivePageState extends State<_TraceArchivePage> {
                 ..._warnings(context, file.preview, widget.ledger.loadFailed),
               ],
             ),
-            children: [_JsonlPreview(file.preview.files.entries.single)],
+            children: [
+              SizedBox(
+                height: 290,
+                child: RolloutViewer(file.preview.files.values.single),
+              ),
+            ],
           ),
         const SizedBox(height: 16),
         prism.FilledButton.icon(

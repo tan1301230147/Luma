@@ -49,7 +49,12 @@ void main() {
     await first(w);
     await tap(w, find.byTooltip('对话选项'));
     await tap(w, find.textContaining('会话').first);
-    expect(find.text('最近一次请求'), findsOneWidget);
+    expect(find.text('最近一次请求'), findsNothing);
+    expect(find.text('100 Tokens'), findsNWidgets(2));
+    expect(find.text('请求明细'), findsOneWidget);
+    expect(find.text('输入 40'), findsOneWidget);
+    expect(find.text('输出 60'), findsOneWidget);
+    expect(find.textContaining('—'), findsNothing);
     await w.binding.handlePopRoute();
     await w.pumpAndSettle();
     expect(find.text('在对话中查找'), findsNothing);

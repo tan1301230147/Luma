@@ -93,6 +93,48 @@ void main() {
         c.book.index,
         c.book.active.withTools(web ? ['web_search'] : []),
       );
+      if (mode == 'cache') {
+        final traces = TraceStore.from(vault)!;
+        for (final text in [
+          '用中文介绍如何在 Flutter 中阅读长篇 Markdown。分成 6 个二级标题，每节约 120 字，包含一张表格、一个 Dart 代码块和一个列表。结尾写“阅读测试完成”。',
+          '请只回复“收到”。',
+        ]) {
+          await c
+              .submit(
+                text: text,
+                approve: (_) async => false,
+                approveScript: (_, _) async => false,
+                confirmTransfer: (_) async => false,
+                onSubmitted: () {},
+              )
+              .timeout(const Duration(seconds: 75));
+          final thread = c.current!;
+          final turn = thread.turns.last;
+          await traces.flush();
+          final rows = (await vault.loadRows())
+              .where((r) => r['turnId'] == turn.id)
+              .toList();
+          final records = await traces.read(thread.id);
+          expect(rows, hasLength(1));
+          final row = rows.single;
+          final trace = records.singleWhere((r) => r['id'] == row['id']);
+          final reported = trace['cache']?['reported'];
+          stdout.writeln(
+            'Terra cache turn=${thread.turns.length} input=${row["in"]} reported=$reported cache=${row["cache"]} fresh=${row["fresh"]} output=${row["out"]} total=${row["total"]} keySent=${trace["contextReuse"]?["requestKeySent"]}',
+          );
+          expect(turn.status, AnswerStatus.success);
+          expect(row['returned'], model);
+          expect(trace['declaredTools'], isEmpty);
+          if (reported != null) expect(row['cache'], reported);
+          if (row['cache'] != null && row['in'] != null) {
+            expect(
+              row['fresh'],
+              row['in'] - row['cache'] - (row['write'] ?? 0),
+            );
+          }
+        }
+        return;
+      }
       await c
           .submit(
             text: web
@@ -196,6 +238,6 @@ void main() {
       }
     },
     timeout: const Timeout(Duration(minutes: 3)),
-    skip: !const {'read', 'web', 'replay'}.contains(mode),
+    skip: !const {'read', 'web', 'replay', 'cache'}.contains(mode),
   );
 }

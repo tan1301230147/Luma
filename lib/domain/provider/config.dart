@@ -96,7 +96,13 @@ Json _trimIds(Json raw, String path) {
       ];
     }
   }
-  for (final name in ['rates', 'reasoning', 'levels', 'modelOptions']) {
+  for (final name in [
+    'rates',
+    'reasoning',
+    'levels',
+    'modelOptions',
+    'favoriteRanks',
+  ]) {
     final values = raw[name];
     if (values is! Map) continue;
     final entries = <String, dynamic>{};
@@ -178,6 +184,16 @@ Gateway _readGateway(Json item, String path) {
   for (final field in ['favorites', 'recent']) {
     if (!(item[field] as List? ?? []).every(ids.contains)) {
       fail(field, '包含未配置的模型');
+    }
+  }
+  if (item.containsKey('favoriteRanks')) {
+    final ranks = item['favoriteRanks'];
+    if (ranks is! Map) fail('favoriteRanks', '应为对象');
+    final favorites = Set<String>.from(item['favorites'] ?? const []);
+    for (final e in ranks.entries) {
+      if (!favorites.contains(e.key) || e.value is! int || e.value < 0) {
+        fail('favoriteRanks', '需要已收藏模型的非负整数顺序');
+      }
     }
   }
   for (final key in ['levels', 'reasoning', 'rates', 'modelOptions']) {

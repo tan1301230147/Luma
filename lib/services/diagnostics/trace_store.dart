@@ -16,6 +16,7 @@ import 'provider_response.dart';
 part 'trace_capture.dart';
 part 'trace_privacy.dart';
 part 'trace_export.dart';
+part 'trace_pages.dart';
 part 'trace_archive.dart';
 
 /// All operations on a directory, including deletion, share this queue.
@@ -36,7 +37,7 @@ final class TraceStore {
   Future<void> _tail = Future.value();
   bool failed(String session) => _failed.contains(session);
 
-  TraceRun? forThread(Thread thread) => thread.temporary || !thread.debugLogging
+  TraceRun? forThread(Thread thread) => thread.temporary
       ? null
       : TraceRun._(
           this,
@@ -65,6 +66,16 @@ final class TraceStore {
   Future<List<Json>> read(String session) => _queue(
     () async => _requests(_diagnostics(await _disk.log.read(session))),
   );
+
+  Future<TracePages> openPages(
+    Thread thread,
+    Iterable<RecordRow> rows, {
+    Iterable<String> secrets = const [],
+  }) async {
+    if (thread.temporary) throw StateError('临时对话不保留日志');
+    final index = await _queue(() => _disk.log.pages(thread.id));
+    return TracePages._(thread, index, rows, secrets, failed(thread.id));
+  }
 
   Future<TracePreview> preview(
     Thread thread,
@@ -164,7 +175,6 @@ final class TraceRun {
   // belongs in diagnostics, never the source excerpt or raw wire response.
   void recordAsk(Meter meter, RecordRow row, {String? result, String? reason}) {
     if (!_active ||
-        !_thread.debugLogging ||
         _thread.temporary ||
         meter.sessionId != _session ||
         meter.askPurpose == null) {
@@ -214,8 +224,7 @@ final class TraceRun {
   }
 
   RequestTrace? begin(Meter meter, int step) {
-    if (!_thread.debugLogging ||
-        _thread.temporary ||
+    if (_thread.temporary ||
         !_active ||
         meter.sessionId != _session ||
         meter.test) {

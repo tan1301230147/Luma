@@ -86,15 +86,19 @@ class RolloutLog implements SessionRepository {
           Map<String, bool> finalRows,
         })
       >{};
-  Future<File?> _known(String session) async {
-    final f = _paths[session];
-    if (f == null) return null;
+  Future<void> _checkFile(File f) async {
     var parent = f.parent;
     for (var i = 0; i < (_archived(f) ? 2 : 5); i++) {
       await _check(parent, FileSystemEntityType.directory);
       parent = parent.parent;
     }
     await _check(f, FileSystemEntityType.file);
+  }
+
+  Future<File?> _known(String session) async {
+    final f = _paths[session];
+    if (f == null) return null;
+    await _checkFile(f);
     if (await f.exists()) return f;
     _paths.remove(session);
     _usage.remove(session);
@@ -206,9 +210,16 @@ class RolloutLog implements SessionRepository {
     if (buffer.isNotEmpty) yield buffer.takeBytes();
   }
 
-  Stream<Json> _read(File f, {HistoryReplay? history}) async* {
+  Stream<Json> _read(
+    File f, {
+    HistoryReplay? history,
+    void Function(Json, int, List<int>, int)? locate,
+    void Function(int)? onDamage,
+  }) async* {
+    var number = 0;
     var offset = 0;
     await for (final raw in _lines(f)) {
+      number++;
       final start = offset;
       offset += raw.length + 1;
       if (raw.isEmpty) continue;
@@ -224,6 +235,7 @@ class RolloutLog implements SessionRepository {
           final id = line['luma']['sessionId'];
           if (id is! String || line['payload']['id'] != rolloutId(id)) {
             damaged++;
+            onDamage?.call(number);
             return;
           }
         }
@@ -248,12 +260,78 @@ class RolloutLog implements SessionRepository {
           }
         }
         history?.locate(line, start, raw.length);
+        locate?.call(line, start, raw, number);
         yield line;
       } on FormatException {
         damaged++;
+        onDamage?.call(number);
       }
     }
   }
+
+  // Reuse the ledger's mandatory scan for long files. Never persist these
+  // offsets, and bound the cache independently of the number of sessions.
+  final _directories = <String, _RolloutDirectory>{};
+
+  void _remember(_RolloutDirectory entry) {
+    _directories.remove(entry.file.path);
+    if (entry.count > 32768) return;
+    _directories[entry.file.path] = entry;
+    while (_directories.length > 32 ||
+        _directories.values.fold<int>(0, (n, e) => n + e.count) > 32768) {
+      _directories.remove(_directories.keys.first);
+    }
+  }
+
+  Future<RolloutPages> pages(String session) => _serial(() async {
+    final indexes = <_RolloutDirectory>[];
+    final broken = <String>[];
+    String? first;
+    await for (final f in _files(session)) {
+      final stat = await f.stat();
+      var entry = _directories[f.path];
+      if (entry == null || !entry.matches(stat)) {
+        entry = _RolloutDirectory(f, stat);
+        await _read(
+          f,
+          locate: entry.locate,
+          onDamage: entry.broken.add,
+        ).drain<void>();
+        _remember(entry);
+      }
+      indexes.add(entry);
+      first ??= entry.first;
+      for (final number in entry.broken) {
+        broken.add('文件 ${indexes.length} 第 $number 行');
+      }
+    }
+    return RolloutPages(
+      first,
+      broken,
+      (id) => _serial(() async {
+        final result = <Json>[];
+        for (final entry in indexes) {
+          final spans = entry.ranges[id];
+          if (spans == null) continue;
+          await _checkFile(entry.file);
+          final handle = await entry.file.open();
+          try {
+            for (final span in spans) {
+              await handle.setPosition(span.offset);
+              final bytes = await handle.read(span.length);
+              if (sha256.convert(bytes) != span.digest) {
+                throw const FormatException('日志已更改，请重新打开');
+              }
+              result.add(jsonDecode(utf8.decode(bytes)) as Json);
+            }
+          } finally {
+            await handle.close();
+          }
+        }
+        return result;
+      }),
+    );
+  });
 
   Future<List<Json>> read(String session) => _serial(() async {
     damaged = 0;
@@ -654,7 +732,15 @@ class RolloutLog implements SessionRepository {
     final result = <String, Json>{};
     await for (final f in _files()) {
       try {
-        await for (final line in _read(f)) {
+        final stat = await f.stat();
+        final index = stat.size >= 256 * 1024
+            ? _RolloutDirectory(f, stat)
+            : null;
+        await for (final line in _read(
+          f,
+          locate: index?.locate,
+          onDamage: index?.broken.add,
+        )) {
           final payload = line['payload'];
           if (payload['type'] != 'token_count') continue;
           final row = line['luma'] as Json;
@@ -673,6 +759,7 @@ class RolloutLog implements SessionRepository {
               if (usage?[_fields[k]] is int) k: usage[_fields[k]],
           };
         }
+        if (index != null) _remember(index);
       } on FormatException {
         damaged++;
       }
@@ -686,5 +773,57 @@ class RolloutLog implements SessionRepository {
     if (row == null && damaged == 0) return;
     if (row == null || row['state'] != '进行中') throw const FormatException();
     await put({...row, 'withdrawn': true, 'state': '撤回'});
+  }
+}
+
+final class RolloutPages {
+  const RolloutPages(this.firstTimestamp, this.damage, this.read);
+  final String? firstTimestamp;
+  final List<String> damage;
+  final Future<List<Json>> Function(String? turnId) read;
+}
+
+final class _RolloutDirectory {
+  _RolloutDirectory(this.file, this.stat);
+  final File file;
+  final FileStat stat;
+  final ranges = <String?, List<({int offset, int length, Digest digest})>>{};
+  final broken = <int>[];
+  String? first;
+  int get count => broken.length + _valid;
+  int _valid = 0;
+
+  bool matches(FileStat current) =>
+      stat.size == current.size && stat.modified == current.modified;
+
+  void locate(Json line, int offset, List<int> bytes, int number) {
+    final meta = line['luma'] as Json;
+    final type = line['payload']['type'];
+    if (meta['history'] == true &&
+        !const {
+          'message',
+          'task_started',
+          'task_complete',
+          'turn_aborted',
+          'error',
+        }.contains(type)) {
+      return;
+    }
+    final id = meta['turnId'];
+    final at = line['timestamp'];
+    if ((id != null && id is! String) ||
+        at is! String ||
+        at.length < 19 ||
+        DateTime.tryParse(at) == null) {
+      broken.add(number);
+      return;
+    }
+    first ??= at;
+    (ranges[id as String?] ??= []).add((
+      offset: offset,
+      length: bytes.length,
+      digest: sha256.convert(bytes),
+    ));
+    _valid++;
   }
 }

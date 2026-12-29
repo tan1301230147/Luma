@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data.dart';
 import '../../style.dart';
-import '../settings/draft_guard.dart';
 import 'model_tools.dart';
 
 typedef ModelEdit = ({
@@ -17,7 +16,15 @@ typedef ModelEdit = ({
 class ModelEditor extends StatefulWidget {
   final Gateway gateway;
   final String? id;
-  const ModelEditor(this.gateway, this.id, {super.key});
+  final Json? draft;
+  final void Function(ModelEdit? value, Json? incomplete)? onChanged;
+  const ModelEditor(
+    this.gateway,
+    this.id, {
+    this.draft,
+    this.onChanged,
+    super.key,
+  });
   @override
   State<ModelEditor> createState() => _ModelEditorState();
 }
@@ -25,7 +32,6 @@ class ModelEditor extends StatefulWidget {
 class _ModelEditorState extends State<ModelEditor>
     with SingleTickerProviderStateMixin {
   late final tabs = TabController(length: 3, vsync: this);
-  final form = GlobalKey<FormState>();
   late final controller = TextEditingController(text: widget.id);
   late final g = widget.gateway;
   late ModelOptions options = g.optionsFor(id);
@@ -33,7 +39,18 @@ class _ModelEditorState extends State<ModelEditor>
   late String initial = g.initial(id);
   late final window = _Length(options.contextWindow, const [256, 372, 1000]);
   late final output = _Length(options.outputBudget, const [32, 64, 128]);
-  bool edited = false;
+  @override
+  void initState() {
+    super.initState();
+    final draft = widget.draft;
+    if (draft == null) return;
+    controller.text = draft['id'];
+    options = ModelOptions.from(draft['options']);
+    selected = List<String>.from(draft['levels']);
+    initial = draft['effort'];
+    window.restore(draft['window']);
+    output.restore(draft['output']);
+  }
 
   String get id => controller.text.trim();
   ModelProfile get profile => g.profile(id);
@@ -51,10 +68,36 @@ class _ModelEditorState extends State<ModelEditor>
     super.dispose();
   }
 
-  void edit(VoidCallback update) => setState(() {
-    edited = true;
-    update();
-  });
+  void edit(VoidCallback update) {
+    setState(update);
+    final valid =
+        id.isNotEmpty &&
+        (widget.id == id || !g.ids.contains(id)) &&
+        (!window.custom || window.tokens != null) &&
+        (!output.custom || output.tokens != null) &&
+        proposed.budget(profile).error == null;
+    if (!valid) {
+      widget.onChanged?.call(null, {
+        'id': controller.text,
+        'options': options.toJson(),
+        'levels': selected,
+        'effort': initial,
+        'window': window.snapshot,
+        'output': output.snapshot,
+      });
+      return;
+    }
+    widget.onChanged?.call((
+      id: id,
+      levels: selected,
+      effort: initial,
+      options: proposed.edit({
+        'enabledTools': options.enabledTools
+            ?.where(profile.availableTools.contains)
+            .toList(),
+      }),
+    ), null);
+  }
 
   void updateLevels(List<String> next) {
     selected = profile.supported.where(next.contains).toList();
@@ -79,33 +122,6 @@ class _ModelEditorState extends State<ModelEditor>
       updateLevels(retained.isEmpty ? g.choices(id) : retained);
     }
   });
-
-  void save() {
-    final invalid = form.currentState!.validateGranularly();
-    final error = proposed.budget(profile).error;
-    if (invalid.isNotEmpty || error != null) {
-      tabs.index = 0;
-      final target =
-          invalid.firstOrNull?.context ??
-          (error?.$1 == 'contextWindow' ? window : output).key.currentContext;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (target != null && target.mounted) {
-          Scrollable.ensureVisible(target, alignment: .25);
-        }
-      });
-      return;
-    }
-    Navigator.pop(context, (
-      id: id,
-      levels: selected,
-      effort: initial,
-      options: proposed.edit({
-        'enabledTools': options.enabledTools
-            ?.where(profile.availableTools.contains)
-            .toList(),
-      }),
-    ));
-  }
 
   Widget title(String value) => Padding(
     padding: const EdgeInsets.only(top: 16, bottom: 4),
@@ -134,7 +150,6 @@ class _ModelEditorState extends State<ModelEditor>
     }
     if (!length.custom && !choices.contains(actual)) choices.add(actual);
     return Column(
-      key: length.key,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         title(label),
@@ -263,7 +278,6 @@ class _ModelEditorState extends State<ModelEditor>
       budget.window - 1,
     );
     return Form(
-      key: form,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -350,14 +364,7 @@ class _ModelEditorState extends State<ModelEditor>
   Widget page(Widget child) => SingleChildScrollView(
     primary: false,
     padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        child,
-        const SizedBox(height: 16),
-        Text('保存后返回供应商草稿，点击「保存配置」后生效。', style: context.small),
-      ],
-    ),
+    child: child,
   );
 
   @override
@@ -369,69 +376,57 @@ class _ModelEditorState extends State<ModelEditor>
       provider: g.provider,
       modelOptions: {id: options},
     );
-    return DraftGuard(
-      changed: edited,
-      busy: false,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(widget.id == null ? '添加模型' : '编辑模型'),
-          actions: [
-            TextButton(onPressed: save, child: const Text('保存')),
-            const SizedBox(width: 8),
-          ],
-        ),
-        body: SafeArea(
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: Column(
-                children: [
-                  LayoutBuilder(
-                    builder: (context, box) {
-                      final scale = MediaQuery.textScalerOf(context);
-                      final scroll = scale.scale(300) > box.maxWidth;
-                      return TabBar(
-                        controller: tabs,
-                        isScrollable: scroll,
-                        tabAlignment: scroll
-                            ? TabAlignment.start
-                            : TabAlignment.fill,
-                        labelPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                        ),
-                        onTap: (_) => FocusScope.of(context).unfocus(),
-                        tabs: [
-                          for (final name in ['基础配置', 'API 工具', '本地工具'])
-                            Tab(
-                              text: name,
-                              height: math.max(48, scale.scale(20) + 16),
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.id == null ? '添加模型' : '编辑模型')),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Column(
+              children: [
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final scale = MediaQuery.textScalerOf(context);
+                    final scroll = scale.scale(300) > box.maxWidth;
+                    return TabBar(
+                      controller: tabs,
+                      isScrollable: scroll,
+                      tabAlignment: scroll
+                          ? TabAlignment.start
+                          : TabAlignment.fill,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+                      onTap: (_) => FocusScope.of(context).unfocus(),
+                      tabs: [
+                        for (final name in ['基础配置', 'API 工具', '本地工具'])
+                          Tab(
+                            text: name,
+                            height: math.max(48, scale.scale(20) + 16),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                Expanded(
+                  child: ListenableBuilder(
+                    listenable: tabs,
+                    builder: (_, child) => IndexedStack(
+                      index: tabs.index,
+                      children: [
+                        page(basics(model)),
+                        for (final local in [false, true])
+                          page(
+                            ModelTools(
+                              model,
+                              local: local,
+                              onChanged: (v) => edit(() => options = v),
                             ),
-                        ],
-                      );
-                    },
-                  ),
-                  Expanded(
-                    child: ListenableBuilder(
-                      listenable: tabs,
-                      builder: (_, child) => IndexedStack(
-                        index: tabs.index,
-                        children: [
-                          page(basics(model)),
-                          for (final local in [false, true])
-                            page(
-                              ModelTools(
-                                model,
-                                local: local,
-                                onChanged: (v) => edit(() => options = v),
-                              ),
-                            ),
-                        ],
-                      ),
+                          ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -441,7 +436,6 @@ class _ModelEditorState extends State<ModelEditor>
 }
 
 class _Length {
-  final key = GlobalKey();
   final TextEditingController controller;
   final List<int> presets;
   bool custom;
@@ -451,6 +445,12 @@ class _Length {
       ),
       presets = [for (final n in k) n * tokensPerK],
       custom = value != null && !k.any((n) => n * tokensPerK == value);
+
+  Json get snapshot => {'text': controller.text, 'custom': custom};
+  void restore(Json saved) {
+    controller.text = saved['text'];
+    custom = saved['custom'];
+  }
 
   int? get tokens => parseTokenK(controller.text);
 
